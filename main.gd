@@ -2,6 +2,8 @@ extends CenterContainer
 
 const Story = preload("res://story.gd")
 const Demo = preload("res://demo.json")
+var data: Dictionary = Demo.data
+var caption := "П Е Р Р О Н     /     0 5 : 1 7"
 var story
 var box := VBoxContainer.new()
 
@@ -12,13 +14,13 @@ func _ready():
 	restart()
 
 func restart():
-	var problem := preload("res://validate.gd").check(Demo.data)
+	var problem := preload("res://validate.gd").check(data)
 	if not problem.is_empty():
 		var error_label := Label.new()
 		error_label.text = problem
 		box.add_child(error_label)
 		return
-	story = Story.new(Demo.data)
+	story = Story.new(data)
 	refresh()
 
 func refresh():
@@ -26,7 +28,7 @@ func refresh():
 		box.remove_child(item)
 		item.queue_free()
 	var chapter := Label.new()
-	chapter.text = "П Е Р Р О Н     /     0 5 : 1 7"
+	chapter.text = caption
 	chapter.modulate = Color("eabf85")
 	box.add_child(chapter)
 	var line := Label.new()
@@ -54,6 +56,10 @@ func refresh():
 			row.add_child(control)
 		notice = Label.new()
 		row.add_child(notice)
+		var edit := Button.new()
+		edit.text = "Редактор"
+		edit.pressed.connect(func(): get_tree().change_scene_to_file("res://editor/editor.tscn"))
+		row.add_child(edit)
 
 func button(title: String, action: Callable):
 	var control := Button.new()

@@ -1,0 +1,154 @@
+extends RefCounted
+
+const Storage = preload("res://storage.gd")
+const Schema = preload("res://validate.gd")
+const Story = preload("res://story.gd")
+const LIMIT = 50
+var nodes: Dictionary
+var selected := "start"
+var past := []
+var future := []
+var group := ""
+var saved := {}
+
+func _init(data: Dictionary):
+	nodes = data.duplicate(true)
+	saved = nodes.duplicate(true)
+
+func _snapshot() -> Array:
+	return [nodes.duplicate(true), selected]
+
+func _begin(key := ""):
+	if key != "" and group == key:
+		return
+	group = key
+	past.push_back(_snapshot())
+	if past.size() > LIMIT:
+		past.pop_front()
+	future.clear()
+
+func undo(redo := false):
+	group = ""
+	var source := future if redo else past
+	var target := past if redo else future
+	if source.is_empty():
+		return
+	target.push_back(_snapshot())
+	var prior: Array = source.pop_back()
+	nodes = prior[0]
+	selected = prior[1]
+
+func replace(data: Dictionary):
+	_begin()
+	nodes = data.duplicate(true)
+	selected = "start"
+
+func add_node(pos: Vector2) -> String:
+	_begin()
+	var i := 1
+	while nodes.has("scene_%d" % i):
+		i += 1
+	selected = "scene_%d" % i
+	nodes[selected] = {"text":"Новая сцена", "pos":[pos.x, pos.y]}
+	return selected
+
+func move(id: String, pos: Vector2):
+	_begin()
+	nodes[id].pos = [pos.x, pos.y]
+
+func remove_node() -> bool:
+	if selected == "start":
+		return false
+	for node in nodes.values():
+		for edge in node.get("choices", []):
+			if edge.to == selected:
+				return false
+	_begin()
+	nodes.erase(selected)
+	selected = "start"
+	return true
+
+func edit(field: String, value: String, index := -1):
+	var item: Dictionary = nodes[selected] if index < 0 else nodes[selected].choices[index]
+	if item.get(field, "") == value:
+		return
+	_begin("%s/%s/%d" % [selected, field, index])
+	if field == "speaker" and value == "":
+		item.erase(field)
+	else:
+		item[field] = value
+
+func link(target: String, index := -1):
+	if not nodes.has(target):
+		return
+	var node: Dictionary = nodes[selected]
+	var edges: Array = node.get("choices", [])
+	if index >= 0:
+		if edges[index].to != target:
+			_begin()
+			edges[index].to = target
+		return
+	_begin()
+	var i := 1
+	while edges.any(func(e): return e.id == "option_%d" % i):
+		i += 1
+	edges.append({"id":"option_%d" % i, "label":"Далее", "to":target})
+	node.choices = edges
+
+func unlink(index: int):
+	_begin()
+	var node: Dictionary = nodes[selected]
+	node.choices.remove_at(index)
+	if node.choices.is_empty():
+		node.erase("choices")
+
+func save_to(path: String) -> String:
+	var error := Schema.check(nodes)
+	if error != "":
+		return error
+	if not Storage.write(path, nodes):
+		return "Ошибка записи"
+	group = ""
+	saved = nodes.duplicate(true)
+	return ""
+
+func open_from(path: String) -> String:
+	var data = Storage.read(path)
+	if not data is Dictionary:
+		return "Нет читаемого черновика"
+	var error := Schema.check(data)
+	if error != "":
+		return error
+	for id in data:
+		var pos = data[id].get("pos", [0,0])
+		if not pos is Array or pos.size() != 2:
+			return "Ошибка координат " + id
+		for coord in pos:
+			if Schema.value_type(coord) != "number":
+				return "Ошибка координат " + id
+	replace(data)
+	saved = nodes.duplicate(true)
+	return ""
+
+# Find a real playable route. Two paths may share a node but differ in flags.
+func preview(target: String):
+	var queue := [Story.new(nodes)]
+	var visited := {}
+	var cursor := 0
+	while cursor < queue.size() and cursor < 512:
+		var session = queue[cursor]
+		cursor += 1
+		if session.current == target:
+			return session
+		var key := JSON.stringify([session.current, session.flags])
+		if visited.has(key):
+			continue
+		visited[key] = true
+		for edge in session.options():
+			var branch = Story.new(nodes)
+			branch.current = session.current
+			branch.flags = session.flags.duplicate()
+			branch.history = session.history.duplicate()
+			branch.choose_id(edge.id)
+			queue.append(branch)
+	return null

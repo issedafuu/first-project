@@ -29,3 +29,14 @@ func choose(index: int) -> bool:
 	flags.merge(edge.get("set", {}), true)
 	current = edge.to
 	return true
+
+func status() -> String:
+	if not nodes[current].has("choices"):
+		return "end"
+	return "blocked" if options().is_empty() else "active"
+
+func summary() -> Dictionary:
+	var ids := []
+	for edge in options():
+		ids.append(edge.id)
+	return {"node":current, "status":status(), "choices":ids, "flags":flags.duplicate(true)}

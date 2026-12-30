@@ -1,0 +1,101 @@
+"""Small local handoff for a Godot project. Python 3.9+, no external packages."""
+from pathlib import Path
+import argparse, hashlib, json, os, re, subprocess, sys
+
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+parser = argparse.ArgumentParser()
+parser.add_argument("query", nargs="?", default="")
+parser.add_argument("--verify", action="store_true")
+args = parser.parse_args()
+q = args.query.casefold()
+cache = Path("CONTEXT.md")
+
+
+def git(*cmd):
+    try:
+        return subprocess.check_output(["git", *cmd], stderr=subprocess.DEVNULL,
+                                       encoding="utf8").strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def inputs():
+    for path, folders, names in os.walk("."):
+        folders[:] = sorted(f for f in folders if f not in
+                            {".godot", ".git", "build", "__pycache__", "assets"})
+        for name in sorted(names):
+            p = Path(path) / name
+            if not p.is_symlink() and p.suffix in {".gd", ".tscn", ".godot", ".json", ".tres", ".py"}:
+                yield p
+
+
+def signature():
+    h = hashlib.sha256()
+    for p in inputs():
+        data = p.read_bytes().replace(b"\r\n", b"\n")
+        h.update(p.as_posix().encode() + b"\0" + hashlib.sha256(data).digest())
+    return h.hexdigest()[:16]
+
+
+def index():
+    for p in inputs():
+        if p.suffix != ".gd":
+            continue
+        src = p.read_text(encoding="utf8")
+        funcs = [f"{m[1]}@{i}" for i, line in enumerate(src.splitlines(), 1)
+                 if (m := re.match(r"(?:static )?func (\w+)", line))]
+        deps = sorted(set(re.findall(r'res://([^"]+)"', src)))
+        row = f"{p.as_posix()} " + " ".join(funcs)
+        if deps:
+            row += " → " + ", ".join(deps)
+        if q in row.casefold():
+            yield row
+    nodes = json.loads(Path("demo.json").read_text(encoding="utf8"))
+    for name, node in nodes.items():
+        edges = [e["id"] + "→" + e["to"] for e in node.get("choices", [])]
+        row = "demo.json " + name + " " + (", ".join(edges) or "END")
+        if q in row.casefold():
+            yield row
+
+
+def verify():
+    for script, route, expected in [
+        ("test.gd", [], "PASS both routes and restart"),
+        ("tools/trace.gd", ["go_pocket","go_train","go_left"], "left"),
+        ("tools/trace.gd", ["go_bench","go_train","go_right"], "right")
+    ]:
+        result = subprocess.run(["godot", "--headless", "-s", script, "--", *route],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                encoding="utf8", timeout=20)
+        log = result.stdout.strip()
+        if result.returncode or "ERROR:" in log or expected not in log:
+            sys.exit(log[-1200:] or "Godot failed")
+        if route:
+            state = json.loads(log.splitlines()[-1])
+            if state["node"] != expected or state["status"] != "end":
+                sys.exit("Unexpected route end")
+
+
+sig = signature()
+if args.verify:
+    verify()
+    if sig != signature():
+        sys.exit("Inputs changed during tests")
+    q = ""
+mark = "PASS Linux headless" if sys.platform.startswith("linux") else "PASS headless"
+old = cache.read_text(encoding="utf8") if cache.exists() else ""
+if not args.verify:
+    mark = next((line.split(" · ")[0] for line in old.splitlines()
+                 if line.startswith("PASS ") and line.endswith(" · " + sig)), "RETEST")
+lines = list(index())
+limit = 12 if q else 18
+report = [Path("WORK_CHECKPOINT.md").read_text(encoding="utf8").strip(),
+          f"{mark} · {sig}", "Карта (функция@строка)", *(lines[:limit] or ["Нет совпадений"])]
+if len(lines) > limit:
+    report.append(f"Ещё {len(lines)-limit}. Уточни запрос.")
+body = "\n".join(report) + "\n"
+if args.verify:
+    cache.write_text(body, encoding="utf8")
+print("HEAD", git("rev-parse","--short","HEAD") or "—", git("status","--short")[:300])
+print(body, end="")

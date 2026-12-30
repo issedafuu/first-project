@@ -12,6 +12,12 @@ func _ready():
 	restart()
 
 func restart():
+	var problem := preload("res://validate.gd").check(Demo.data)
+	if not problem.is_empty():
+		var error_label := Label.new()
+		error_label.text = problem
+		box.add_child(error_label)
+		return
 	story = Story.new(Demo.data)
 	refresh()
 
@@ -27,6 +33,10 @@ func refresh():
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.add_theme_font_size_override("font_size", 28)
 	line.text = story.nodes[story.current].text
+	if story.nodes[story.current].has("speaker"):
+		line.text = story.nodes[story.current].speaker + "\n" + line.text
+	if story.status() == "blocked":
+		line.text += "\nНет доступного перехода из " + story.current
 	box.add_child(line)
 	var options: Array = story.options()
 	if options.is_empty():

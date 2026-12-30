@@ -4,6 +4,23 @@ func _initialize():
 	call_deferred("run")
 
 func run():
+	var validate = preload("res://validate.gd")
+	var data = preload("res://demo.json").data.duplicate(true)
+	assert(validate.check(data) == "")
+	assert(validate.check({}) == "missing start")
+	data.start.choices[0].to = "bad"
+	assert(validate.check(data).contains("missing target"))
+	data.start.choices[0].to = "pocket"
+	data.start.choices[1].id = "go_pocket"
+	assert(validate.check(data).contains("duplicate"))
+	data.start.choices = []
+	assert(validate.check(data).contains("empty"))
+	var blocked = preload("res://story.gd").new(data)
+	blocked.current = "train"
+	assert(blocked.status() == "blocked")
+	assert(not blocked.choose(0))
+	blocked.current = "left"
+	assert(blocked.status() == "end")
 	var stage = preload("res://main.tscn").instantiate()
 	root.add_child(stage)
 	for i in 2:

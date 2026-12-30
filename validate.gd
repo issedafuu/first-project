@@ -3,7 +3,16 @@ extends RefCounted
 static func check(nodes: Dictionary) -> String:
 	if not nodes.has("start"):
 		return "missing start"
+	if not nodes.start is Dictionary or not nodes.start.get("vars", {}) is Dictionary:
+		return "start: invalid vars"
+	var strict: bool = nodes.start.has("vars")
+	var types: Dictionary = nodes.start.get("vars", {}).duplicate()
+	for key in types:
+		if not key is String or key.strip_edges().is_empty() or types[key] not in ["bool", "number", "string"]:
+			return "invalid variable: " + str(key)
 	for id in nodes:
+		if not id is String or id.strip_edges().is_empty():
+			return "invalid node id"
 		var n = nodes[id]
 		if not n is Dictionary or not n.get("text") is String:
 			return "%s: invalid text" % id
@@ -30,4 +39,21 @@ static func check(nodes: Dictionary) -> String:
 			for field in ["if", "set"]:
 				if not e.get(field, {}) is Dictionary:
 					return location + ": invalid " + field
+				for key in e.get(field, {}):
+					var kind := value_type(e[field][key])
+					if not key is String or key.strip_edges().is_empty() or kind == "":
+						return location + ": invalid value " + str(key)
+					if not strict and not types.has(key):
+						types[key] = kind
+					if types.get(key) != kind:
+						return location + ": wrong type or unknown variable " + key
+	return ""
+
+static func value_type(value: Variant) -> String:
+	if value is bool:
+		return "bool"
+	if value is String:
+		return "string"
+	if (value is float or value is int) and is_finite(float(value)):
+		return "number"
 	return ""

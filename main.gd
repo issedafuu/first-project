@@ -44,6 +44,16 @@ func refresh():
 	for i in options.size():
 		button(options[i].label, advance.bind(i))
 	box.get_child(2).grab_focus()
+	if not slot.is_empty():
+		var row := HBoxContainer.new()
+		box.add_child(row)
+		for entry in [["F5   Сохранить", quick_save], ["F9   Загрузить", quick_load]]:
+			var control := Button.new()
+			control.text = entry[0]
+			control.pressed.connect(entry[1])
+			row.add_child(control)
+		notice = Label.new()
+		row.add_child(notice)
 
 func button(title: String, action: Callable):
 	var control := Button.new()
@@ -56,3 +66,29 @@ func button(title: String, action: Callable):
 func advance(index: int):
 	if story.choose(index):
 		refresh()
+
+const Storage = preload("res://storage.gd")
+var slot := "user://perron.save"
+var notice: Label
+
+func quick_save():
+	notice.text = "Сохранено" if Storage.write(slot, story.snapshot()) else "Не удалось записать файл"
+
+func quick_load():
+	if story.restore(Storage.read(slot)):
+		refresh()
+		notice.text = "Загружено"
+	elif story.restore(Storage.read(slot + ".bak")):
+		refresh()
+		notice.text = "Загружена предыдущая копия"
+	else:
+		notice.text = "Нет подходящего сохранения"
+
+func _unhandled_key_input(event):
+	if not story or not event.pressed or event.echo or slot.is_empty():
+		return
+	match event.keycode:
+		KEY_F5: quick_save()
+		KEY_F9: quick_load()
+		_: return
+	get_viewport().set_input_as_handled()

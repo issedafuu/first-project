@@ -62,6 +62,7 @@ def index():
 def verify():
     for script, route, expected in [
         ("test.gd", [], "PASS both routes and restart"),
+        ("test_save.gd", [], "PASS save replay and types"),
         ("tools/trace.gd", ["go_pocket","go_train","go_left"], "left"),
         ("tools/trace.gd", ["go_bench","go_train","go_right"], "right")
     ]:

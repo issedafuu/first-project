@@ -23,6 +23,8 @@ func restart():
 	story = Story.new(data)
 	refresh()
 
+signal page_changed
+
 func refresh():
 	for item in box.get_children():
 		box.remove_child(item)
@@ -58,12 +60,14 @@ func refresh():
 		row.add_child(notice)
 		var edit := Button.new()
 		edit.text = "Редактор"
-		edit.pressed.connect(func(): get_tree().change_scene_to_file("res://editor/editor.tscn"))
+		edit.pressed.connect(open_editor)
 		row.add_child(edit)
+	page_changed.emit()
 
 func button(title: String, action: Callable):
 	var control := Button.new()
 	control.text = title
+	control.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	control.custom_minimum_size.y = 54
 	control.add_theme_font_size_override("font_size", 20)
 	control.pressed.connect(action)
@@ -91,10 +95,21 @@ func quick_load():
 		notice.text = "Нет подходящего сохранения"
 
 func _unhandled_key_input(event):
-	if not story or not event.pressed or event.echo or slot.is_empty():
+	if not is_visible_in_tree() or not story or not event.pressed or event.echo or slot.is_empty():
 		return
 	match event.keycode:
 		KEY_F5: quick_save()
 		KEY_F9: quick_load()
 		_: return
 	get_viewport().set_input_as_handled()
+
+func open_editor(draft_path := "user://draft.json"):
+	var editor = load("res://editor/editor.tscn").instantiate()
+	editor.path = draft_path
+	editor.return_to_game.connect(func():
+		editor.queue_free()
+		show()
+		box.get_child(2).grab_focus())
+	hide()
+	get_parent().add_child(editor)
+	return editor

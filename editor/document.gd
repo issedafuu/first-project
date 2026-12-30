@@ -152,3 +152,32 @@ func preview(target: String):
 			branch.choose_id(edge.id)
 			queue.append(branch)
 	return null
+
+func set_rule(index: int, field: String, key: String, value: Variant) -> String:
+	var kind := Schema.value_type(value)
+	if key.strip_edges() == "" or kind == "" or field not in ["if","set"]:
+		return "Проверьте имя и значение"
+	var edge: Dictionary = nodes[selected].choices[index]
+	var types: Dictionary = nodes.start.get("vars", {})
+	if types.has(key) and types[key] != kind:
+		return "У переменной другой тип. Ожидается " + str(types[key])
+	var trial := nodes.duplicate(true)
+	var item: Dictionary = trial[selected].choices[index]
+	item.get_or_add(field, {})[key] = value
+	if trial.start.has("vars"):
+		trial.start.vars[key] = kind
+	var error := Schema.check(trial)
+	if error:
+		return error
+	_begin()
+	edge.get_or_add(field, {})[key] = value
+	if nodes.start.has("vars"):
+		nodes.start.vars[key] = kind
+	return ""
+
+func remove_rule(index: int, field: String, key: String):
+	_begin()
+	var edge: Dictionary = nodes[selected].choices[index]
+	edge[field].erase(key)
+	if edge[field].is_empty():
+		edge.erase(field)

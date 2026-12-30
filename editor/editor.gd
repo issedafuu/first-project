@@ -34,6 +34,10 @@ func label_at(parent, value: String) -> Label:
 	return label
 
 func _ready():
+	previous_auto_quit = get_tree().auto_accept_quit
+	get_tree().auto_accept_quit = false
+	if return_to_game.get_connections().size() > 0:
+		action(bar, "← Игра", leave)
 	add_theme_constant_override("separation", 10)
 	add_child(bar)
 	label_at(bar, "   СЦЕНАРИЙ   ").modulate = Gold
@@ -54,6 +58,7 @@ func _ready():
 	workspace.add_child(graph)
 	graph.connection_request.connect(connect_cards)
 	var scroll := ScrollContainer.new()
+	scroll.name = "Inspector"
 	scroll.custom_minimum_size.x = 320
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.add_child(scroll)
@@ -64,6 +69,8 @@ func _ready():
 	add_child(info)
 	draw_all()
 	graph.scroll_offset = Vector2.ZERO
+	if FileAccess.file_exists(path):
+		open_doc()
 
 func report(message := ""):
 	dirty.text = "  • Изменено" if doc.saved != doc.nodes else ""
@@ -110,6 +117,7 @@ func short(value: String) -> String:
 func pick(event: InputEvent, id: String):
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		doc.selected = id
+		workspace.get_node("Inspector").scroll_vertical = 0
 		inspect_scene()
 
 func moved(_from: Vector2, to: Vector2, id: String):
@@ -141,7 +149,9 @@ func inspect_scene():
 	line.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	line.text = node.text
 	pane.add_child(line)
-	line.text_changed.connect(func(): update(line.text, "text", -1))
+	line.text_changed.connect(func():
+		if line.get_parent() == pane:
+			update(line.text, "text", -1))
 	action(pane, "▶   Играть отсюда", play_selected)
 	var edges: Array = node.get("choices", [])
 	label_at(pane, "ПЕРЕХОДЫ   /   %d" % edges.size()).modulate = Gold
@@ -154,8 +164,8 @@ func inspect_scene():
 		target_row(i, edge.to)
 		for key in ["if","set"]:
 			for variable in edge.get(key, {}):
-				var prefix := "Если" if key == "if" else "Задать"
-				label_at(pane, "%s  %s = %s" % [prefix,variable,edge[key][variable]]).modulate = Blue
+				rule_row(i, key, variable, edge[key][variable])
+		action(pane, "+ Условие или действие", rule_dialog.bind(i))
 	target_row(-1, "")
 	if doc.selected != "start":
 		action(pane, "Удалить сцену", remove_scene)
@@ -248,7 +258,12 @@ func play(target: String):
 	player.caption = "ПРЕДПРОСМОТР"
 	player.slot = ""
 	player.size_flags_vertical = SIZE_EXPAND_FILL
-	preview_panel.add_child(player)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	preview_panel.add_child(scroll)
+	player.size_flags_horizontal = SIZE_EXPAND_FILL
+	scroll.add_child(player)
+	player.page_changed.connect(func(): scroll.set_deferred("scroll_vertical", 0))
 	player.story = session
 	player.refresh()
 
@@ -259,3 +274,104 @@ func close_preview():
 	workspace.show()
 	bar.show()
 	info.show()
+
+func rule_row(index: int, field: String, key: String, value: Variant):
+	var row := HBoxContainer.new()
+	pane.add_child(row)
+	var prefix := "Если" if field == "if" else "Задать"
+	var title := "%s  %s = %s" % [prefix,key,value]
+	var edit = action(row, short(title), rule_dialog.bind(index, field, key, value))
+	edit.tooltip_text = title
+	edit.size_flags_horizontal = SIZE_EXPAND_FILL
+	edit.modulate = Blue
+	action(row, "×", func():
+		doc.remove_rule(index, field, key)
+		inspect_scene()
+		report())
+
+func rule_dialog(index: int, field := "", key := "", value: Variant = true):
+	var popup := ConfirmationDialog.new()
+	popup.title = "Правило перехода"
+	popup.ok_button_text = "Применить"
+	popup.cancel_button_text = "Отмена"
+	popup.dialog_hide_on_ok = false
+	add_child(popup)
+	var form := VBoxContainer.new()
+	form.add_theme_constant_override("separation", 8)
+	popup.add_child(form)
+	var mode := OptionButton.new()
+	mode.add_item("Показать ответ, только если…")
+	mode.add_item("Запомнить после выбора")
+	mode.select(0 if field == "if" else 1)
+	mode.disabled = field != ""
+	form.add_child(mode)
+	var variable := LineEdit.new()
+	variable.placeholder_text = "Имя переменной"
+	variable.text = key
+	variable.editable = key == ""
+	form.add_child(variable)
+	var kind := OptionButton.new()
+	for title in ["Да", "Нет", "Число", "Текст"]:
+		kind.add_item(title)
+	kind.select(0 if value is bool and value else 1 if value is bool else 3 if value is String else 2)
+	form.add_child(kind)
+	var input := LineEdit.new()
+	input.visible = kind.selected > 1
+	input.text = str(value) if input.visible else ""
+	input.placeholder_text = "Значение"
+	kind.item_selected.connect(func(i): input.visible = i > 1)
+	form.add_child(input)
+	var error := label_at(form, "")
+	error.modulate = Gold
+	error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	popup.confirmed.connect(func():
+		var result: Variant = kind.selected == 0
+		if kind.selected == 2:
+			var number := input.text.strip_edges().replace(",", ".")
+			if not number.is_valid_float():
+				error.text = "Введите число"
+				return
+			result = number.to_float()
+		elif kind.selected == 3:
+			result = input.text
+		error.text = doc.set_rule(index, ["if","set"][mode.selected], variable.text.strip_edges(), result)
+		if error.text == "":
+			popup.hide()
+			inspect_scene()
+			report())
+	popup.visibility_changed.connect(func():
+		if not popup.visible:
+			popup.queue_free())
+	popup.popup_centered(Vector2i(415,325))
+
+signal return_to_game
+var previous_auto_quit := true
+
+func _exit_tree():
+	get_tree().auto_accept_quit = previous_auto_quit
+
+func _notification(what):
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_inside_tree():
+		leave(true)
+
+func leave(quit_app := false):
+	if doc.nodes == doc.saved:
+		finish(quit_app)
+		return
+	if has_node("Unsaved"):
+		return
+	var prompt := ConfirmationDialog.new()
+	prompt.name = "Unsaved"
+	prompt.dialog_text = "В черновике есть изменения. Выйти без сохранения?"
+	prompt.ok_button_text = "Выйти без сохранения"
+	prompt.cancel_button_text = "Остаться"
+	prompt.confirmed.connect(finish.bind(quit_app))
+	prompt.canceled.connect(prompt.queue_free)
+	add_child(prompt)
+	prompt.popup_centered()
+
+func finish(quit_app: bool):
+	if quit_app:
+		get_tree().quit()
+	else:
+		return_to_game.emit()

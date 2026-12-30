@@ -17,6 +17,20 @@ func run():
 	assert(editor.graph.get_connection_list().size() == 6)
 	assert(editor.cards.start.get_output_port_count() == 3)
 	assert(editor.cards.train.get_input_port_count() == 1)
+	editor.rule_dialog(0)
+	var dialog = editor.get_child(-1)
+	var form = dialog.get_child(0)
+	form.get_child(1).text = "доверие"
+	form.get_child(2).select(2)
+	form.get_child(3).text = "2,5"
+	dialog.confirmed.emit()
+	assert(doc.nodes.start.choices[0].set["доверие"] == 2.5)
+	assert(doc.set_rule(0, "if", "доверие", "bad") != "")
+	doc.selected = "train"
+	assert(doc.set_rule(0, "if", "доверие", 2.5) == "")
+	assert(doc.preview("left").flags["доверие"] == 2.5)
+	doc.remove_rule(0, "if", "доверие")
+	editor.reset_demo()
 	editor.save_doc()
 	editor.blank()
 	assert(doc.nodes.size() == 1)
@@ -71,5 +85,31 @@ func run():
 	for suffix in ["", ".bak"]:
 		assert(DirAccess.remove_absolute(editor.path+suffix) == OK)
 	await process_frame
+	editor.queue_free()
+	await process_frame
+	var stage = preload("res://main.tscn").instantiate()
+	root.add_child(stage)
+	stage.advance(0)
+	var copy = stage.story.snapshot()
+	var overlay = stage.open_editor("user://test-overlay-%s.json" % Time.get_ticks_usec())
+	await process_frame
+	await process_frame
+	assert(overlay.size.x <= 1100)
+	overlay.blank()
+	overlay.doc.edit("text", "Длинная реплика. ".repeat(120))
+	overlay.play("start")
+	await process_frame
+	await process_frame
+	await process_frame
+	var scroll = overlay.player.get_parent()
+	assert(scroll.get_v_scroll_bar().max_value > scroll.size.y)
+	assert(overlay.size.y <= 640)
+	overlay.close_preview()
+	overlay.leave()
+	assert(overlay.has_node("Unsaved"))
+	overlay.get_node("Unsaved").confirmed.emit()
+	await process_frame
+	assert(stage.visible and stage.story.snapshot() == copy)
+	assert(auto_accept_quit)
 	print("PASS editor roundtrip")
 	quit()

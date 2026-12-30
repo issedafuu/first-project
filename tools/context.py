@@ -46,10 +46,16 @@ def index():
         funcs = [f"{m[1]}@{i}" for i, line in enumerate(src.splitlines(), 1)
                  if (m := re.match(r"(?:static )?func (\w+)", line))]
         deps = sorted(set(re.findall(r'res://([^"]+)"', src)))
+        if not q and len(funcs) > 10:
+            funcs = [f"{len(funcs)} функций (поиск по имени файла)"]
         row = f"{p.as_posix()} " + " ".join(funcs)
         if deps:
             row += " → " + ", ".join(deps)
         if q in row.casefold():
+            if q and q not in p.as_posix().casefold():
+                matches = [f for f in funcs if q in f.casefold()]
+                if matches:
+                    row = f"{p.as_posix()} " + " ".join(matches)
             yield row
     nodes = json.loads(Path("demo.json").read_text(encoding="utf8"))
     for name, node in nodes.items():

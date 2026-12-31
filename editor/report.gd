@@ -93,10 +93,28 @@ func show_record(i: int):
 							var actual := JSON.stringify(session.flags[key]) if session.flags.has(key) else "не задано"
 							rules.append("%s %s %s (сейчас %s)" % [key,audit.Schema.CONDITIONS[field],JSON.stringify(edge[field][key]),actual])
 					text += "\n«%s»: не выполнено: %s" % [edge.label,", ".join(rules)]
+					for pair in incompatible_pairs(edge):
+						text += "\nНесовместимые условия: " + pair
 		if entry.kind == "loop":
 			text += "\nВнутри цикла состояний %d. Добавьте доступный выход." % entry.size
 	detail.text = text
 
+
+# Static contradictions on this answer, not guesses about other scenes.
+# All conditions require a present flag. Numeric flags may be fractional:
+# a narrow non-empty half-open range is not by itself a contradiction.
+func incompatible_pairs(edge: Dictionary) -> PackedStringArray:
+	var pairs := PackedStringArray()
+	for key in edge.get("if",{}):
+		var required: Variant = edge["if"][key]
+		for field in ["unless","at_least","below"]:
+			if edge.get(field,{}).has(key) and not audit.Story.condition_matches(field,key,edge[field][key],{key:required}):
+				pairs.append("%s = %s и %s %s %s" % [key,JSON.stringify(required),key,
+					audit.Schema.CONDITIONS[field],JSON.stringify(edge[field][key])])
+	for key in edge.get("at_least",{}):
+		if edge.get("below",{}).has(key) and edge.at_least[key] >= edge.below[key]:
+			pairs.append("%s ≥ %s и %s < %s" % [key,JSON.stringify(edge.at_least[key]),key,JSON.stringify(edge.below[key])])
+	return pairs
 
 # Only complete audits create unreachable records. A static link from a
 # reachable source to an unreachable target must be disabled on every visit.

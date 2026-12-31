@@ -20,7 +20,10 @@
 
 ## База review P4 · T16
 15 ранее проверенных улучшений P1–P3 перенесены на авторский T16 (6d1ab16). Это только review: не заменяет авторский этап или результаты Windows-приёмки.
-PASS Linux headless · 7b67ecfe942f1f76
+
+## Review P4 · объяснение противоречий в ответе
+«Проверка сюжета» отличает состояние на выбранном пути от несовместимых сравнений одной переменной и показывает автору точную пару условий. Условия и маршруты не изменены. Регрессия: открытие отчёта, 9 недоступных ответов, включая дробный диапазон, разные переменные и границы, плюс неполный обход. Windows GUI не проверен.
+PASS Linux headless · 9b4969116730c6e6
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 blocking · 3D-площадка — editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd → test_blocking test_identity test_projects test_publish
 identity · Паспорта и генерация — editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd → test_identity test_projects test_publish

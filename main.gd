@@ -1,15 +1,18 @@
-extends CenterContainer
+extends VBoxContainer
 
 const Story = preload("res://story.gd")
 const Demo = preload("res://demo.json")
 var data: Dictionary = Demo.data
 var caption := "П Е Р Р О Н     /     0 5 : 1 7"
 var story
-var box := VBoxContainer.new()
+var box := preload("res://visual/dialogue.gd").new()
+var picture := preload("res://visual/picture.gd").new()
 
 func _ready():
-	box.custom_minimum_size.x = 760
-	box.add_theme_constant_override("separation", 18)
+	picture.custom_minimum_size.y = 325
+	picture.size_flags_vertical = SIZE_EXPAND_FILL
+	add_child(picture)
+	alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(box)
 	restart()
 
@@ -29,13 +32,15 @@ func refresh():
 	for item in box.get_children():
 		box.remove_child(item)
 		item.queue_free()
+	picture.present(story.nodes[story.current].get("shot", {}))
+	box.custom_minimum_size.y = 205 if picture.visible else 0
 	var chapter := Label.new()
-	chapter.text = caption
+	chapter.text = caption if picture.issues.is_empty() else "Нет рисунка: " + str(picture.issues[0]).left(32)
 	chapter.modulate = Color("eabf85")
 	box.add_child(chapter)
 	var line := Label.new()
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.add_theme_font_size_override("font_size", 28)
+	line.add_theme_font_size_override("font_size", 23)
 	line.text = story.nodes[story.current].text
 	if story.nodes[story.current].has("speaker"):
 		line.text = story.nodes[story.current].speaker + "\n" + line.text
@@ -57,6 +62,7 @@ func refresh():
 			control.pressed.connect(entry[1])
 			row.add_child(control)
 		notice = Label.new()
+		notice.size_flags_horizontal = SIZE_EXPAND_FILL
 		row.add_child(notice)
 		var edit := Button.new()
 		edit.text = "Редактор"
@@ -69,7 +75,18 @@ func button(title: String, action: Callable):
 	control.text = title
 	control.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	control.custom_minimum_size.y = 54
-	control.add_theme_font_size_override("font_size", 20)
+	control.add_theme_font_size_override("font_size", 18)
+	for key in ["normal","hover","pressed","focus"]:
+		var shape := StyleBoxFlat.new()
+		shape.set_corner_radius_all(7)
+		shape.bg_color = Color("22293e") if key == "normal" else Color("35384b")
+		if key == "focus":
+			shape.draw_center = false
+			shape.set_border_width_all(1)
+			shape.border_color = Color("eabf85")
+		shape.content_margin_left = 12
+		shape.content_margin_right = 12
+		control.add_theme_stylebox_override(key, shape)
 	control.pressed.connect(action)
 	box.add_child(control)
 

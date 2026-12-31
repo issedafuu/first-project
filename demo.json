@@ -1,6 +1,8 @@
 {
   "start": {
-    "vars": {"kept": "bool"},
+    "vars": {
+      "kept": "bool"
+    },
     "text": "На перроне осталась одна перчатка. Внутри, на подкладке, Лев увидел вышитое мамино имя.",
     "choices": [
       {
@@ -19,7 +21,19 @@
         },
         "id": "go_bench"
       }
-    ]
+    ],
+    "shot": {
+      "back": "station",
+      "actors": [
+        {
+          "asset": "lev",
+          "x": 0.55,
+          "y": 0.885,
+          "height": 0.65
+        }
+      ],
+      "front": "canopy"
+    }
   },
   "pocket": {
     "text": "Шерсть была ещё тёплой.",
@@ -29,7 +43,19 @@
         "to": "train",
         "id": "go_train"
       }
-    ]
+    ],
+    "shot": {
+      "back": "empty",
+      "actors": [
+        {
+          "asset": "lev",
+          "x": 0.55,
+          "y": 0.885,
+          "height": 0.65
+        }
+      ],
+      "front": "canopy"
+    }
   },
   "bench": {
     "text": "Он положил перчатку на сухой край скамьи.",
@@ -39,7 +65,19 @@
         "to": "train",
         "id": "go_train"
       }
-    ]
+    ],
+    "shot": {
+      "back": "station",
+      "actors": [
+        {
+          "asset": "lev",
+          "x": 0.55,
+          "y": 0.885,
+          "height": 0.65
+        }
+      ],
+      "front": "canopy"
+    }
   },
   "train": {
     "text": "За окном уже светало. Телефон завибрировал. Первое сообщение от мамы за девять лет.",
@@ -60,14 +98,26 @@
         "to": "right",
         "id": "go_right"
       }
-    ]
+    ],
+    "shot": {
+      "back": "valley",
+      "front": "window"
+    }
   },
   "left": {
     "text": "«Лёв, ты взял левую. Правая у меня».",
-    "speaker": "Мама"
+    "speaker": "Мама",
+    "shot": {
+      "back": "valley",
+      "front": "window"
+    }
   },
   "right": {
     "text": "«Спасибо, что оставил. Я уже нашла».",
-    "speaker": "Мама"
+    "speaker": "Мама",
+    "shot": {
+      "back": "valley",
+      "front": "window"
+    }
   }
 }

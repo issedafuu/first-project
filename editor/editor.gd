@@ -80,6 +80,7 @@ func _ready():
 	add_child(footer)
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	footer.add_child(info)
+	action(footer,"Найти сцену",navigate).tooltip_text = "Ctrl+F"
 	action(footer,"Проверить сюжет",check_story)
 	draw_all()
 	graph.scroll_offset = Vector2.ZERO
@@ -157,7 +158,8 @@ func draw_all(message := ""):
 		var node = doc.nodes[id]
 		var card := GraphNode.new()
 		card.name = "Card%d" % cards.size()
-		card.title = id
+		card.title = short(doc.caption(id))
+		card.tooltip_text = doc.caption(id)
 		card.custom_minimum_size.x = 220
 		var pos = node.get("pos", Layout.get(id, [30, 30 + 180 * cards.size()]))
 		card.position_offset = Vector2(pos[0], pos[1])
@@ -222,6 +224,17 @@ func inspect_scene():
 	line.text_changed.connect(func():
 		if line.get_parent() == pane:
 			update(line.text, "text", -1))
+	var title := LineEdit.new()
+	title.name = "SceneTitle"
+	title.max_length = 64
+	title.placeholder_text = "Название сцены для редактора"
+	title.text = node.get("title","")
+	title.text_changed.connect(func(value):
+		doc.edit("title",value)
+		cards[doc.selected].title = short(doc.caption(doc.selected))
+		cards[doc.selected].tooltip_text = doc.caption(doc.selected)
+		report())
+	pane.add_child(title)
 	action(pane, "▶   Играть отсюда", play_selected)
 	action(pane, "Постановка кадра", compose)
 	action(pane, "Звук и время", open_timeline)
@@ -247,6 +260,7 @@ func inspect_scene():
 				rule_row(i, key, variable, edge[key][variable])
 		action(pane, "+ Условие или действие", rule_dialog.bind(i))
 	target_row(-1, "")
+	action(pane,"Дублировать сцену",duplicate_scene)
 	if doc.selected != "start":
 		action(pane, "Удалить сцену", remove_scene)
 
@@ -255,14 +269,17 @@ func target_row(index: int, target: String):
 	pane.add_child(row)
 	var menu := OptionButton.new()
 	menu.size_flags_horizontal = SIZE_EXPAND_FILL
+	menu.fit_to_longest_item = false
+	menu.clip_text = true
 	menu.add_item("+ Переход к…" if index < 0 else "Выбрать цель")
 	for id in doc.nodes:
-		menu.add_item(id)
+		menu.add_item(doc.caption(id))
+		menu.set_item_metadata(menu.item_count-1,id)
 		if target == id:
 			menu.select(menu.item_count-1)
 	menu.item_selected.connect(func(i):
 		if i > 0:
-			doc.link(menu.get_item_text(i), index)
+			doc.link(menu.get_item_metadata(i), index)
 			draw_all.call_deferred())
 	row.add_child(menu)
 	if index >= 0:
@@ -443,9 +460,40 @@ func check_story():
 	var scan = preload("res://editor/audit.gd").new(doc.nodes)
 	var dialog = preload("res://editor/report.gd").new(scan)
 	add_child(dialog)
-	dialog.locate.connect(func(id):
-		doc.selected = id
-		inspect_scene()
-		graph.scroll_offset = (cards[id].position_offset + cards[id].size*.5)*graph.zoom - graph.size*.5)
+	dialog.locate.connect(locate)
 	dialog.simulate.connect(func(i): start_preview(scan.replay(i)))
 	dialog.popup_centered(Vector2i(890,555))
+
+func locate(id: String):
+	if not cards.has(id):
+		return
+	doc.selected = id
+	inspect_scene()
+	workspace.get_node("Inspector").scroll_vertical = 0
+	graph.scroll_offset = (cards[id].position_offset + cards[id].size*.5)*graph.zoom - graph.size*.5
+
+func navigate():
+	var dialog = preload("res://editor/navigator.gd").new(doc.nodes)
+	add_child(dialog)
+	dialog.locate.connect(locate)
+	dialog.popup_centered(Vector2i(785,485))
+	return dialog
+
+func duplicate_scene():
+	var card: GraphNode = cards[doc.selected]
+	var pos := card.position_offset + Vector2(0,card.size.y+40)
+	while cards.values().any(func(item): return item.position_offset.distance_to(pos) < 100):
+		pos += Vector2(60,140)
+	var id: String = doc.duplicate_scene(pos)
+	draw_all("Копия создана. Подключите к ней входящий переход.")
+	locate.call_deferred(id)
+
+func _shortcut_input(event):
+	if player or not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.is_command_or_control_pressed() and not event.alt_pressed and not event.shift_pressed:
+		match event.keycode:
+			KEY_F: navigate()
+			KEY_S: save_doc()
+			_: return
+		get_viewport().set_input_as_handled()

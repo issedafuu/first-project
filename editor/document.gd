@@ -72,7 +72,7 @@ func edit(field: String, value: String, index := -1):
 	if item.get(field, "") == value:
 		return
 	_begin("%s/%s/%d" % [selected, field, index])
-	if field == "speaker" and value == "":
+	if field in ["title","speaker"] and value == "":
 		item.erase(field)
 	else:
 		item[field] = value
@@ -201,3 +201,20 @@ func variable_types() -> Dictionary:
 				for key in edge.get(field,{}):
 					types[key] = Schema.rule_type(field,edge[field][key])
 	return types
+
+func duplicate_scene(pos: Vector2) -> String:
+	var original := selected
+	var copy: Dictionary = nodes[original].duplicate(true)
+	var id := add_node(pos)
+	copy.pos = nodes[id].pos
+	copy.erase("vars")
+	copy.title = (copy.get("title",original) + " · копия").left(64)
+	for edge in copy.get("choices",[]):
+		if edge.to == original:
+			edge.to = id
+	nodes[id] = copy
+	return id
+
+func caption(id: String) -> String:
+	var title: String = nodes[id].get("title","").strip_edges()
+	return title + "  ·  " + id if title else id

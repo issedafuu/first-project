@@ -35,6 +35,8 @@ static func check(nodes: Dictionary) -> String:
 		var n = nodes[id]
 		if not n is Dictionary or not n.get("text") is String:
 			return "%s: invalid text" % id
+		if n.has("title") and (not n.title is String or n.title.length() > 64 or n.title.contains("\n")):
+			return "%s: invalid scene title" % id
 		if n.has("speaker") and not n.speaker is String:
 			return "%s: invalid speaker" % id
 		if not n.get("continue",false) is bool:

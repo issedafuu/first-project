@@ -253,6 +253,8 @@ func camera_controls():
 func change_camera(value: Variant, key: String):
 	stop_preview()
 	shot.get_or_add("motion",{})[key] = value
+	if key == "reveal" and value:
+		shot.motion.erase("entry")
 
 func preview_motion():
 	if shot.is_empty() or picture.items.is_empty():

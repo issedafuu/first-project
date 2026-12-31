@@ -110,14 +110,14 @@ func _draw():
 		draw_line(Vector2(x,26),Vector2(x,size.y-5),Color("304057"))
 		draw_string(font,Vector2(x-8,20),str(i),HORIZONTAL_ALIGNMENT_LEFT,-1,13,ink)
 	for i in 3:
-		draw_string(font,Vector2(12,48+i*ROW),["Камера","Кисть","Эффекты"][i],HORIZONTAL_ALIGNMENT_LEFT,-1,14,ink)
+		draw_string(font,Vector2(12,48+i*ROW),["Камера","Вход","Эффекты"][i],HORIZONTAL_ALIGNMENT_LEFT,-1,14,ink)
 	if has_camera():
 		var begin := xpos(motion.get("delay",0))
 		var finish := xpos(motion.get("delay",0)+motion.get("seconds",5))
 		draw_rect(Rect2(begin,32,finish-begin,20),Color("487995"))
 		draw_rect(Rect2(finish-4,32,4,20),Color("93d9ed"))
-	if motion.get("reveal",false):
-		draw_rect(Rect2(LEFT,65,xpos(1.1)-LEFT,20),Color("a77763"))
+	if motion.get("reveal",false) or motion.has("entry"):
+		draw_rect(Rect2(LEFT,65,xpos(motion.get("entry_seconds",1.1))-LEFT,20),Color("a77763"))
 	for i in animations.size():
 		var config: Dictionary = animations[i].config
 		var y := 131+i*ROW

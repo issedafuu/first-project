@@ -2,6 +2,7 @@ extends Node2D
 
 # Procedural accents, evaluated at an absolute time for repeatable playback.
 var seconds := 0.0
+var entry := ""
 var reveal := 1.0
 var bounds := Vector2.ZERO
 var atmosphere := false
@@ -15,7 +16,12 @@ func _draw():
 		else:
 			draw_air()
 	if reveal < 1:
-		draw_paint()
+		if entry == "":
+			draw_paint()
+		else:
+			var color := Color.WHITE if entry == "white" else Color.BLACK
+			color.a = 1.0 - smoothstep(0,1,reveal)
+			draw_rect(Rect2(Vector2.ZERO,bounds),color)
 
 func draw_air():
 	for i in 37:

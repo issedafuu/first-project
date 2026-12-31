@@ -1,7 +1,7 @@
-# T3 · монтаж на шкале
-editor/ruler.gd — сдвиг камеры и покадровых слоёв, длительность за правый край, прокрутка нескольких дорожек. Тесты test_frames.gd и test_timeline.gd сравнивают перемотку и воспроизведение.
-Далее свет и переходы. После T3 пересобрать Studio. Windows GUI и E13 открыты.
-PASS Linux headless · 2ffcec577db68e8f
+# T3 · свет и вход в кадр
+visual/light.gd и visual/effects.gd — локальный источник с привязкой к камере, затемнение краёв, пульсация, вход из чёрного или белого, длительность кисти. test_light.gd проверяет состояние, пропуск, совпадение со шкалой. Рендер окна не проверен.
+Далее подключить настройки света и переходов в редакторе и пересобрать Studio. Windows GUI и E13 открыты.
+PASS Linux headless · c86552d5c68c8f53
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28
@@ -30,4 +30,4 @@ tools/bake.gd _initialize@6 → GODOT-NOTICES.txt, prepared, prepared/%s.res, so
 tools/bench.gd _initialize@4 percentile@7 run@12 → main.tscn
 tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
 visual/art.gd svg@77 raster@121
-Ещё 6. Уточни запрос.
+Ещё 7. Уточни запрос.

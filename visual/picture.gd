@@ -1,6 +1,8 @@
 extends Control
 
 const Art = preload("res://visual/art.gd")
+const LightLayer = preload("res://visual/light.gd")
+var light: LightLayer
 const Frames = preload("res://visual/frames.gd")
 const Roles = ["back","actors","front"]
 const Folder = "user://art/"
@@ -20,7 +22,7 @@ var fx: Node2D
 var stopped := false
 var animation_end := 0.0
 const Defaults = {"zoom":1.0, "pan":0.0, "seconds":5.0, "life":false, "reveal":false}
-const Ranges = {"delay":[0.0,45.0],"zoom":[1.0,1.65], "pan":[-1.0,1.0], "seconds":[1.0,15.0]}
+const Ranges = {"entry_seconds":[.1,8.0],"delay":[0.0,45.0],"zoom":[1.0,1.65], "pan":[-1.0,1.0], "seconds":[1.0,15.0]}
 
 static func legal(id: Variant, role: String) -> bool:
 	if not id is String or id.is_empty():
@@ -33,12 +35,20 @@ static func check(shot: Variant) -> String:
 	if not shot is Dictionary:
 		return "invalid shot"
 	for role in shot:
-		if role == "motion":
+		if role == "light":
+			if not LightLayer.valid(shot.light):
+				return "invalid light"
+		elif role == "motion":
 			if not shot.motion is Dictionary:
 				return "invalid motion"
+			if shot.motion.has("entry") and shot.motion.get("reveal",false):
+				return "conflicting transitions"
 			for key in shot.motion:
 				var v = shot.motion[key]
-				if key in Ranges:
+				if key == "entry":
+					if v not in ["black","white"]:
+						return "invalid transition"
+				elif key in Ranges:
 					if not number_between(v,Ranges[key][0],Ranges[key][1]):
 						return "invalid motion " + str(key)
 				elif not key in ["life","reveal"] or not v is bool:
@@ -81,7 +91,7 @@ func present(shot: Dictionary, animate := true, advancing := false):
 	var background: String = shot.get("back","")
 	var next := ["station" if background == "empty" else background, shot.get("front","")]
 	# Keep the previous framing on a dialogue cut in the same location.
-	if advancing and location == next and not motion.is_empty() and not motion.get("reveal",false):
+	if advancing and location == next and not motion.is_empty() and not motion.get("reveal",false) and not motion.has("entry"):
 		start_zoom = zoom
 		start_offset = offset
 	else:
@@ -90,6 +100,10 @@ func present(shot: Dictionary, animate := true, advancing := false):
 		start_zoom = 1.0 + (target_zoom()-1.0)*absf(pan)*.55
 		start_offset = (start_zoom-1.0)*pan
 	location = next
+	if light != null:
+		remove_child(light)
+		light.queue_free()
+		light = null
 	if fx != null:
 		remove_child(fx)
 		fx.queue_free()
@@ -110,6 +124,11 @@ func present(shot: Dictionary, animate := true, advancing := false):
 		if not id in layers():
 			cache.erase(id)
 	visible = not items.is_empty()
+	if visible and not shot.get("light",{}).is_empty():
+		light = LightLayer.new(shot.light)
+		add_child(light)
+		if light.config.pulse > 0 and light.config.power > 0:
+			animation_end = INF
 	if visible and animate and (not motion.is_empty() or animation_end > 0):
 		fx = preload("res://visual/effects.gd").new()
 		add_child(fx)
@@ -175,10 +194,13 @@ func arrange():
 
 		sprite.position = center + (sprite.position-center)*zoom + Vector2(center.x*offset,0)
 		sprite.scale *= zoom
+	if light:
+		light.sample(size,zoom,offset,0.0 if stopped else life_time)
 	if fx:
 		fx.bounds = size
 		fx.seconds = life_time
-		fx.reveal = minf(elapsed/1.1,1.0) if motion.get("reveal",false) else 1.0
+		fx.entry = motion.get("entry","")
+		fx.reveal = minf(elapsed/motion.get("entry_seconds",1.1),1.0) if motion.get("reveal",false) or fx.entry != "" else 1.0
 		fx.atmosphere = motion.get("life",false) and not stopped
 		fx.queue_redraw()
 
@@ -187,14 +209,14 @@ func _process(delta):
 		return
 	life_time += delta
 	elapsed += delta
-	var camera_end := 0.0 if motion.is_empty() else maxf(1.1, motion.get("seconds",5)+motion.get("delay",0))
+	var camera_end := 0.0 if motion.is_empty() else maxf(motion.get("entry_seconds",1.1), motion.get("seconds",5)+motion.get("delay",0))
 	if not motion.get("life",false) and elapsed >= maxf(camera_end,animation_end):
 		set_process(false)
 	arrange()
 
 func skip():
 	if fx and not stopped:
-		elapsed = maxf(elapsed, maxf(1.1, motion.get("seconds",5)+motion.get("delay",0)))
+		elapsed = maxf(elapsed, maxf(motion.get("entry_seconds",1.1), motion.get("seconds",5)+motion.get("delay",0)))
 		stopped = true
 		set_process(false)
 		arrange()

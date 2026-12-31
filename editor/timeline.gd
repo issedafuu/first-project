@@ -155,6 +155,7 @@ func update_length():
 		end = maxf(end,ceil(cue.at+1))
 	if not ruler.motion.is_empty():
 		end = maxf(end,ceil(ruler.motion.get("delay",0)+ruler.motion.get("seconds",5)))
+		end = maxf(end,ceil(ruler.motion.get("entry_seconds",1.1)))
 	ruler.duration = clampf(maxf(end,ruler.duration),2,60)
 	numbers.length.set_value_no_signal(ruler.duration)
 	ruler.queue_redraw()

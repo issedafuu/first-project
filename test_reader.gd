@@ -172,6 +172,60 @@ func check_background_reading(stage) -> bool:
 	stage._process(6.1)
 	return stage.story.current == "next"
 
+# Autoplay must not discard the lower half of a long passage before it can be read.
+func check_auto_long_page(stage) -> bool:
+	stage.data = {"start":{"text":"Long line with a tail. ".repeat(80),"continue":true,
+		"choices":[{"id":"continue","label":"Continue","to":"finish"}]},"finish":{"text":"Done."}}
+	var prefs: Dictionary = stage.profile.settings.duplicate()
+	prefs.merge({"auto":true,"speed":0,"size":32,"spacing":14},true)
+	if not stage.profile.configure(prefs):
+		return false
+	stage.restart()
+	for i in 6: await process_frame
+	var viewport_bottom: float = stage.scroll.get_global_rect().end.y
+	if stage.line.get_global_rect().end.y <= viewport_bottom or stage.scroll.scroll_vertical != 0:
+		return false
+	var elapsed: float = 2.0+stage.line.get_total_character_count()/15.0
+	stage._process(elapsed+3.0)
+	if stage.story.current != "start":
+		printerr("Auto advanced before the last line entered the reading viewport")
+		return false
+	for i in 80:
+		if stage.line.get_global_rect().end.y <= viewport_bottom+1:
+			break
+		history_key(root,KEY_PAGEDOWN)
+		await process_frame
+	if stage.line.get_global_rect().end.y > viewport_bottom+1:
+		return false
+	# Expose exactly the text tail, not the footer or the bottom of the whole panel.
+	stage.scroll.scroll_vertical += ceili(stage.line.get_global_rect().end.y-viewport_bottom)
+	await process_frame
+	var bar: VScrollBar = stage.scroll.get_v_scroll_bar()
+	if bar.value >= bar.max_value-bar.page or stage.line.get_global_rect().end.y > viewport_bottom+1:
+		return false
+	stage._process(.5)
+	if stage.story.current != "start":
+		return false
+	# Re-reading a previous screen must suspend the timer again.
+	var tail_y: int = stage.scroll.scroll_vertical
+	history_key(root,KEY_PAGEUP)
+	await process_frame
+	stage._process(5)
+	if stage.story.current != "start":
+		return false
+	stage.scroll.scroll_vertical = tail_y
+	await process_frame
+	stage._process(1.0)
+	if stage.story.current != "start":
+		return false
+	stage._process(1.1)
+	if stage.story.current != "finish":
+		return false
+	stage.restart()
+	for i in 4: await process_frame
+	history_key(root,KEY_1) # Explicit choices must not require scrolling.
+	return stage.story.current == "finish"
+
 func run():
 	var stage = preload("res://main.tscn").instantiate()
 	var dir := "user://reader-%d" % Time.get_ticks_usec()
@@ -309,6 +363,10 @@ func run():
 		return
 	if not check_background_reading(stage):
 		printerr("FAIL background reading continuity")
+		quit(1)
+		return
+	if not await check_auto_long_page(stage):
+		printerr("FAIL: autoplay on a multi-screen passage")
 		quit(1)
 		return
 	stage.queue_free()

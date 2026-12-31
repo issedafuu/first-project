@@ -127,14 +127,32 @@ func actor_phases() -> Array:
 		var time: float = item.offset + elapsed
 		if stopped:
 			time = Frames.end(clip) if clip.get("mode") == "once" else 0.0
-		phases.append({"asset":item.id,"clip":clip,"time":time})
+		phases.append({"actor":item.placement,"time":time})
 	return phases
 
-static func take_phase(phases: Array, actor: Dictionary) -> float:
-	for i in phases.size():
-		if phases[i].asset == actor.asset and phases[i].clip == actor.get("animation"):
-			return phases.pop_at(i).time
-	return 0.0
+# Actors have no persistent layer IDs. Reserve unchanged placements first:
+# a newly inserted copy must not steal a surviving copy's animation clock.
+# For moved/indistinguishable copies retain the legacy stable-order fallback.
+static func phase_offsets(phases: Array, actors: Array) -> PackedFloat64Array:
+	var offsets := PackedFloat64Array()
+	offsets.resize(actors.size())
+	offsets.fill(-1)
+	for pass_id in 3:
+		for i in actors.size():
+			var actor: Dictionary = actors[i]
+			if offsets[i] >= 0 or not actor.has("animation"):
+				continue
+			for j in phases.size():
+				var old: Dictionary = phases[j].actor
+				if old.asset != actor.asset or old.animation != actor.animation:
+					continue
+				if pass_id < 2 and (old.get("x",.5) != actor.get("x",.5) or old.get("y",.92) != actor.get("y",.92)):
+					continue
+				if pass_id == 0 and (old.get("flip",false) != actor.get("flip",false) or old.get("height",.65) != actor.get("height",.65)):
+					continue
+				offsets[i] = phases.pop_at(j).time
+				break
+	return offsets
 
 func present(shot: Dictionary, animate := true, advancing := false):
 	set_process(false)
@@ -179,8 +197,10 @@ func present(shot: Dictionary, animate := true, advancing := false):
 	issues.clear()
 	for role in Roles:
 		if role == "actors":
-			for actor in shot.get("actors", []):
-				add_art(actor.asset, actor, take_phase(phases,actor))
+			var actors: Array = shot.get("actors",[])
+			var offsets := phase_offsets(phases,actors) if not phases.is_empty() else PackedFloat64Array()
+			for i in actors.size():
+				add_art(actors[i].asset, actors[i], maxf(0,offsets[i]) if not offsets.is_empty() else 0.0)
 		elif shot.has(role):
 			add_art(shot[role], {})
 	var active := layers()

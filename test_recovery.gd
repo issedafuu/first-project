@@ -55,8 +55,44 @@ func run():
 	await process_frame
 	editor = open(path)
 	assert(editor.recovered and editor.doc.nodes.start.text == "AB")
+	var original_nodes = Store.read(path+".bak")
+	var external_hash := FileAccess.get_sha256(path)
+	var original_base: String = Store.read(pending).base
+	assert(original_base != external_hash)
+	editor.doc.edit("text","Продолжение после восстановления")
+	editor.recovery_timer.timeout.emit()
+	editor.queue_free()
+	await process_frame
+	editor = open(path)
+	if not editor.recovered or editor.doc.nodes.start.text != "Продолжение после восстановления":
+		printerr("Lost edits after a second interruption of a conflicted draft")
+		quit(1)
+		return
+	assert(Store.read(pending).base == original_base and FileAccess.get_sha256(path) == external_hash)
 	editor.save_doc()
-	assert(Store.read(path).start.text == "Другая запись")
+	assert(FileAccess.get_sha256(path) == external_hash)
+	# Reverting the external file to its old base does not approve an overwrite.
+	assert(Store.write(path,original_nodes) and FileAccess.get_sha256(path) == original_base)
+	editor.queue_free()
+	await process_frame
+	editor = open(path)
+	assert(editor.recovered and editor.doc.nodes.start.text == "Продолжение после восстановления")
+	editor.save_doc()
+	assert(FileAccess.get_sha256(path) == original_base)
+	# A different editor replaces the sidecar: neither autosave nor reload may erase its work.
+	var other = Store.read(pending)
+	other.nodes.start.text = "Другая копия"
+	assert(Store.write(pending,other))
+	var other_hash := FileAccess.get_sha256(pending)
+	editor.doc.edit("text","Ещё правки")
+	editor.recovery_timer.timeout.emit()
+	assert(FileAccess.get_sha256(pending) == other_hash)
+	editor.open_doc()
+	assert(not editor.recovered and FileAccess.get_sha256(pending) == other_hash)
+	editor.queue_free()
+	await process_frame
+	editor = open(path)
+	assert(editor.recovered and editor.doc.nodes.start.text == "Другая копия")
 	editor.open_doc()
 	assert(not editor.recovered and not FileAccess.file_exists(pending))
 	editor.doc.edit("text","C")

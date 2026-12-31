@@ -242,6 +242,12 @@ func _process(delta):
 		line.visible_characters = -1
 	if not auto_allowed():
 		set_process(false)
+	elif scroll and line.size.x > 1.0 and scroll.get_v_scroll_bar().is_visible_in_tree() \
+			and line.get_global_rect().end.y > scroll.get_global_rect().end.y + 1.0:
+		# A new Label is one pixel wide before the dialogue container lays it out.
+		# Leave the normal two-second pause once the end of the passage comes into view.
+		# The footer may be lower than the text; reading it isn't a prerequisite.
+		reading_time = minf(reading_time, count/15.0)
 	elif reading_time >= 2.0 + count/15.0:
 		advance(0,true)
 

@@ -40,6 +40,13 @@
         "life": true,
         "reveal": true
       }
+    },
+    "audio": {
+      "bed": {
+        "clip": "wind",
+        "gain": 0.58
+      },
+      "fade": 1.2
     }
   },
   "pocket": {
@@ -69,6 +76,20 @@
         "life": true,
         "reveal": false
       }
+    },
+    "audio": {
+      "bed": {
+        "clip": "wind",
+        "gain": 0.58
+      },
+      "fade": 1.2,
+      "cues": [
+        {
+          "clip": "cloth",
+          "gain": 0.9,
+          "at": 0.06
+        }
+      ]
     }
   },
   "bench": {
@@ -98,6 +119,13 @@
         "life": true,
         "reveal": false
       }
+    },
+    "audio": {
+      "bed": {
+        "clip": "wind",
+        "gain": 0.58
+      },
+      "fade": 1.2
     }
   },
   "train": {
@@ -130,6 +158,20 @@
         "life": true,
         "reveal": true
       }
+    },
+    "audio": {
+      "bed": {
+        "clip": "rails",
+        "gain": 0.58
+      },
+      "fade": 1.2,
+      "cues": [
+        {
+          "clip": "buzz",
+          "gain": 0.75,
+          "at": 1.3
+        }
+      ]
     }
   },
   "left": {
@@ -145,6 +187,13 @@
         "life": true,
         "reveal": false
       }
+    },
+    "audio": {
+      "bed": {
+        "clip": "rails",
+        "gain": 0.58
+      },
+      "fade": 1.2
     }
   },
   "right": {
@@ -160,6 +209,13 @@
         "life": true,
         "reveal": false
       }
+    },
+    "audio": {
+      "bed": {
+        "clip": "rails",
+        "gain": 0.58
+      },
+      "fade": 1.2
     }
   }
 }

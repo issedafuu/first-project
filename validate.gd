@@ -21,6 +21,9 @@ static func check(nodes: Dictionary) -> String:
 		var issue := preload("res://visual/picture.gd").check(n.get("shot", {}))
 		if issue != "":
 			return "%s: %s" % [id,issue]
+		issue = preload("res://sound/library.gd").check(n.get("audio",{}))
+		if issue != "":
+			return "%s: %s" % [id,issue]
 		if not n.has("choices"):
 			continue
 		if not n.choices is Array or n.choices.is_empty():

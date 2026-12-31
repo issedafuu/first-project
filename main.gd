@@ -8,13 +8,19 @@ var story
 var box := preload("res://visual/dialogue.gd").new()
 var picture := preload("res://visual/picture.gd").new()
 
+var mixer := preload("res://sound/mixer.gd").new()
+
 func _ready():
+	add_child(mixer)
 	picture.custom_minimum_size.y = 325
 	picture.size_flags_vertical = SIZE_EXPAND_FILL
 	add_child(picture)
 	alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(box)
-	restart()
+	if story == null:
+		restart()
+	else:
+		refresh()
 
 func restart():
 	var problem := preload("res://validate.gd").check(data)
@@ -23,12 +29,14 @@ func restart():
 		error_label.text = problem
 		box.add_child(error_label)
 		return
+	mixer.reset()
 	story = Story.new(data)
 	refresh()
 
 signal page_changed
 
-func refresh(advancing := false):
+func refresh(advancing := false, restored := false):
+	mixer.enter(story.nodes[story.current].get("audio",{}),restored)
 	for item in box.get_children():
 		box.remove_child(item)
 		item.queue_free()
@@ -36,6 +44,8 @@ func refresh(advancing := false):
 	box.custom_minimum_size.y = 205 if picture.visible else 0
 	var chapter := Label.new()
 	chapter.text = caption if picture.issues.is_empty() else "Нет рисунка: " + str(picture.issues[0]).left(32)
+	if not mixer.missing.is_empty():
+		chapter.text = "Нет звука: " + str(mixer.missing[0]).left(32)
 	chapter.modulate = Color("eabf85")
 	box.add_child(chapter)
 	var line := Label.new()
@@ -64,6 +74,12 @@ func refresh(advancing := false):
 		notice = Label.new()
 		notice.size_flags_horizontal = SIZE_EXPAND_FILL
 		row.add_child(notice)
+		var sound := Button.new()
+		sound.text = "Включить звук" if mixer.muted else "Без звука"
+		sound.pressed.connect(func():
+			mixer.silence(not mixer.muted)
+			sound.text = "Включить звук" if mixer.muted else "Без звука")
+		row.add_child(sound)
 		var edit := Button.new()
 		edit.text = "Редактор"
 		edit.pressed.connect(open_editor)
@@ -103,11 +119,13 @@ func quick_save():
 
 func quick_load():
 	if story.restore(Storage.read(slot)):
-		refresh()
+		mixer.reset()
+		refresh(false,true)
 		picture.skip()
 		notice.text = "Загружено"
 	elif story.restore(Storage.read(slot + ".bak")):
-		refresh()
+		mixer.reset()
+		refresh(false,true)
 		picture.skip()
 		notice.text = "Загружена предыдущая копия"
 	else:
@@ -131,8 +149,10 @@ func _unhandled_key_input(event):
 func open_editor(draft_path := "user://draft.json"):
 	var editor = load("res://editor/editor.tscn").instantiate()
 	editor.path = draft_path
+	mixer.pause_all(true)
 	editor.return_to_game.connect(func():
 		editor.queue_free()
+		mixer.pause_all(false)
 		show()
 		box.get_child(2).grab_focus())
 	hide()

@@ -263,12 +263,13 @@ func play(target: String):
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	preview_panel.add_child(scroll)
 	player.size_flags_horizontal = SIZE_EXPAND_FILL
+	player.story = session
 	scroll.add_child(player)
 	player.page_changed.connect(func(): scroll.set_deferred("scroll_vertical", 0))
-	player.story = session
-	player.refresh()
+
 
 func close_preview():
+	player.mixer.reset()
 	remove_child(preview_panel)
 	preview_panel.queue_free()
 	player = null

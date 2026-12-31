@@ -63,5 +63,7 @@ func run():
 	assert(session.restore(saved))
 	data.start.choices[1].to = "bench"
 	assert(not session.restore(saved))
+	stage.queue_free()
+	await create_timer(.24).timeout
 	print("PASS save replay and types")
 	quit()

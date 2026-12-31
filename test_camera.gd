@@ -65,5 +65,7 @@ func run():
 	assert(not view.is_processing() and view.fx == null and view.get_child_count() == 0)
 	for bad in [{"pan":-2},{"seconds":0},{"life":"true"},{"reveal":1},{"zoom":INF}]:
 		assert(Picture.check({"motion":bad}) != "")
+	player.queue_free()
+	await create_timer(.24).timeout
 	print("PASS camera and replay")
 	quit()

@@ -78,5 +78,7 @@ func run():
 	for bad in [{"back":"../x.png"},{"actors":[null]}, {"front":"user://x.jpg"},{"actors":[{"asset":"lev","x":"1"}]}]:
 		assert(Picture.check(bad) != "")
 	await process_frame
+	editor.queue_free()
+	await create_timer(.24).timeout
 	print("PASS shot composer")
 	quit()

@@ -1,0 +1,149 @@
+extends Node
+
+const Library = preload("res://sound/library.gd")
+const HEADROOM = .30
+var channels := {}
+var outgoing := {}
+var events := []
+var pending := []
+var missing := []
+var time := 0.0
+var suspended := false
+var muted := false
+
+func _init():
+	set_process(false)
+
+func release(player: AudioStreamPlayer):
+	player.stop()
+	remove_child(player)
+	player.queue_free()
+
+func clear_events():
+	pending.clear()
+	for player in events:
+		release(player)
+	events.clear()
+
+func reset():
+	clear_events()
+	for pool in [channels,outgoing]:
+		for voice in pool.values():
+			release(voice.player)
+		pool.clear()
+	time = 0
+	missing.clear()
+	set_process(false)
+
+func create_voice(clip: String, looped: bool):
+	var sample := Library.stream_for(clip,looped)
+	if not sample:
+		if not missing.has(clip):
+			missing.append(clip)
+		return null
+	var player := AudioStreamPlayer.new()
+	player.stream = sample
+	player.volume_linear = 0
+	add_child(player)
+	player.play()
+	player.stream_paused = suspended
+	return player
+
+func ramp(voice: Dictionary, target: float, duration: float):
+	voice.start = voice.gain
+	voice.target = target
+	voice.duration = duration
+	voice.age = 0.0
+	mix(voice,0)
+
+func mix(voice: Dictionary, delta: float):
+	voice.age += delta
+	var t := 1.0 if voice.duration <= 0 else smoothstep(0,voice.duration,voice.age)
+	voice.gain = lerpf(voice.start,voice.target,t)
+	voice.player.volume_linear = 0.0 if muted else voice.gain * HEADROOM
+
+func enter(config: Dictionary, restored := false):
+	clear_events()
+	missing.clear()
+	time = 0
+	var fade: float = config.get("fade",.8)
+	for track in Library.TRACKS:
+		var target: Dictionary = config.get(track,{})
+		var id: String = target.get("clip","")
+		var gain: float = target.get("gain",.65)
+		if channels.has(track) and channels[track].clip == id:
+			var same = channels[track]
+			if not is_equal_approx(same.target,gain):
+				ramp(same,gain,fade)
+			continue
+		# Reverse an interrupted crossfade without restarting the outgoing audio.
+		var reuse = null
+		if outgoing.has(track) and outgoing[track].clip == id:
+			reuse = outgoing[track]
+			outgoing.erase(track)
+		if channels.has(track):
+			if outgoing.has(track):
+				release(outgoing[track].player)
+			outgoing[track] = channels[track]
+			channels.erase(track)
+			ramp(outgoing[track],0,fade)
+		if id == "":
+			continue
+		if not reuse:
+			var player = create_voice(id,true)
+			if not player:
+				continue
+			reuse = {"clip":id,"player":player,"gain":0.0}
+		channels[track] = reuse
+		ramp(reuse,gain,fade)
+	if not restored:
+		pending = config.get("cues",[]).duplicate(true)
+		pending.sort_custom(func(a,b): return a.at < b.at)
+	set_process(true)
+	_process(0.0)
+
+func trigger(item: Dictionary):
+	var player = create_voice(item.clip,false)
+	if not player:
+		return
+	if events.size() >= 8:
+		release(events.pop_front())
+	events.append(player)
+	player.set_meta("gain",item.get("gain",.65))
+	player.volume_linear = 0.0 if muted else player.get_meta("gain")*HEADROOM
+
+func pause_all(value: bool):
+	suspended = value
+	for player in get_children():
+		player.stream_paused = value
+
+func silence(value: bool):
+	muted = value
+	for pool in [channels,outgoing]:
+		for voice in pool.values():
+			mix(voice,0)
+	for player in events:
+		player.volume_linear = 0.0 if muted else player.get_meta("gain")*HEADROOM
+
+func _process(delta):
+	if suspended:
+		return
+	time += delta
+	for player in events.duplicate():
+		if not player.playing:
+			events.erase(player)
+			release(player)
+	while pending.size() and pending.front().at <= time:
+		trigger(pending.pop_front())
+	for track in outgoing.keys():
+		var voice = outgoing[track]
+		mix(voice,delta)
+		if voice.age >= voice.duration:
+			release(voice.player)
+			outgoing.erase(track)
+	var busy := not pending.is_empty() or not outgoing.is_empty() or not events.is_empty()
+	for voice in channels.values():
+		if voice.age < voice.duration:
+			mix(voice,delta)
+			busy = true
+	set_process(busy)

@@ -58,6 +58,43 @@ func geometry():
 	stage.view.fov = NAN
 	assert(not Model.valid(stage,{}))
 
+func check_return_view(stage):
+	var renderer := Renderer.new()
+	stage.apply_set(1)
+	stage.add_actor()
+	stage.select_actor(0)
+	stage.sliders.orbit.value = -63
+	stage.sliders.roll.value = 9
+	var master: Dictionary = stage.state.view.duplicate()
+	var pixels := renderer.render(stage.state,320).get_data()
+	assert(stage.return_view_button.disabled)
+	stage.focus(true)
+	assert(not stage.return_view_button.disabled)
+	assert(renderer.render(stage.state,320).get_data() != pixels)
+	stage.select_actor(1)
+	stage.focus(false)
+	stage.focus(true)
+	stage.return_view_button.pressed.emit()
+	assert(stage.return_view_button.disabled and stage.state.view == master)
+	assert(renderer.render(stage.state,320).get_data() == pixels)
+
+	# Return only the lens/transform. Direction and pose edits made in close-up survive.
+	stage.focus(false)
+	stage.sliders.azimuth.value = 82
+	stage.sliders.nod.value = -12
+	stage.return_view_button.pressed.emit()
+	master.azimuth = 82.0
+	assert(stage.state.view == master and stage.state.actors[1].nod == -12)
+	stage.focus(true)
+	stage.wide()
+	assert(stage.return_view_button.disabled and stage.state.view.orbit == Model.VIEW.orbit[4])
+	stage.focus(true)
+	stage.apply_set(2)
+	assert(stage.return_view_button.disabled)
+	stage.focus(false)
+	stage.restore()
+	assert(stage.return_view_button.disabled and stage.state.set_id == 1)
+
 func run():
 	geometry()
 	var temp := "user://blocking-"+Brief.uid()
@@ -76,6 +113,7 @@ func run():
 	await process_frame
 	await process_frame
 	assert(stage.visible and stage.size.x <= 1070 and stage.size.y <= 590)
+	check_return_view(stage)
 	stage.apply_set(1)
 	stage.apply_set(2)
 	stage.restore()
@@ -114,7 +152,7 @@ func run():
 	await process_frame
 	panel = editor.show_characters()
 	stage = panel.open_blocking()
-	assert(stage.state.actors[0].nod == 11)
+	assert(stage.state.actors[0].nod == 11 and stage.return_view_button.disabled)
 	assert(Renderer.new().render(stage.state,1280).get_data() == image.get_data())
 	var broken: Dictionary = panel.book.data.duplicate(true)
 	broken.stages.start.actors[0].key = "unknown"

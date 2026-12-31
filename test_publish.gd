@@ -54,6 +54,37 @@ func run():
 	assert(next != dest and next != "")
 	assert(Projects.Storage.read(folder+"/story.json").start.text == "A")
 	assert(Projects.Storage.read(next+"/novel/story.json").start.text == "B")
+	# Author bundles preserve annotations on choices; readers receive only playable fields.
+	var notes := {"draft":"fixture-only: review the fork"}
+	var edge := {"id":"next","to":"middle","label":"Next","set":{"seen":true,"locked":false},"counter":{"n":{"by":1,"min":0,"max":3}}}
+	var gate := {"id":"finish","to":"end","label":"Finish","if":{"seen":true},"unless":{"locked":true},"at_least":{"n":1},"below":{"n":2}}
+	var annotated := {"start":{"text":"A","choices":[edge.duplicate(true)]},"middle":{"text":"B","choices":[gate.duplicate(true)]},"end":{"text":"C"}}
+	for scene in ["start","middle"]:
+		annotated[scene].choices[0].author_notes = notes.duplicate(true)
+	var source_copy: Dictionary = JSON.parse_string(JSON.stringify(annotated))
+	var handoff := projects.send(temp,"Fixture",annotated,base)
+	var imported := projects.receive(handoff.path_join("project.json"))
+	assert(imported != "")
+	var from_disk = Projects.Storage.read(projects.folder_for(imported).path_join("story.json"))
+	assert(from_disk.start.choices == source_copy.start.choices and from_disk.middle.choices == source_copy.middle.choices)
+	var before_publish: Dictionary = from_disk.duplicate(true)
+	var player_dir := publisher.publish(temp,projects,imported,from_disk)
+	assert(not player_dir.is_empty())
+	var release = Projects.Storage.read(player_dir.path_join("novel/story.json"))
+	var expected := before_publish.duplicate(true)
+	for scene in ["start","middle"]:
+		expected[scene].choices[0].erase("author_notes")
+	if release.start.choices != expected.start.choices or release.middle.choices != expected.middle.choices:
+		printerr("FAIL standalone choice export must preserve rules but omit author annotations")
+		quit(1)
+		return
+	assert(from_disk == before_publish and Projects.Storage.read(handoff.path_join("story.json")) == source_copy)
+	# Saves from a release before filtering replay by stable choice IDs.
+	var previous = preload("res://story.gd").new(before_publish)
+	assert(previous.choose_id("next"))
+	var play = preload("res://story.gd").new(release)
+	assert(play.restore(previous.snapshot()) and play.summary() == previous.summary())
+	assert(play.choose_id("finish") and play.status() == "end")
 	clean(temp)
 	print("PASS publish standalone")
 	quit()

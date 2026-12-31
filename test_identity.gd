@@ -14,6 +14,24 @@ func clean(folder: String):
 		clean(folder.path_join(dir))
 	assert(DirAccess.remove_absolute(folder) == OK)
 
+func tap(window: Window, key: Key, character := 0):
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.unicode = character
+	event.pressed = true
+	window.push_input(event)
+	event.pressed = false
+	window.push_input(event)
+
+func click_row(window: Window, list: ItemList, row: int):
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = list.get_global_transform_with_canvas() * list.get_item_rect(row).get_center()
+	event.pressed = true
+	window.push_input(event)
+	event.pressed = false
+	window.push_input(event)
+
 func run():
 	var temp := "user://identity-"+Brief.uid()
 	var projects := Projects.new(temp+"/projects")
@@ -99,6 +117,23 @@ func run():
 	assert(panel.prompt.text.contains("Уточнить лицо"))
 	assert(panel.book.data.jobs[1].files[-1].view == "Исправляемый кадр")
 	panel.submit(second)
+	panel.submit(first)
+	await process_frame
+	panel.notes.grab_focus()
+	tap(panel,KEY_B,98)
+	assert(panel.notes.text == "b")
+	click_row(panel,panel.results,0)
+	assert(panel.results.get_selected_items() == PackedInt32Array([0]) and panel.notes.text == "")
+	panel.notes.grab_focus()
+	tap(panel,KEY_A,97)
+	click_row(panel,panel.results,1)
+	if panel.notes.text != "b":
+		printerr("FAIL pending candidate lost its own review draft: ", panel.notes.text)
+		quit(1)
+		return
+	click_row(panel,panel.results,0)
+	assert(panel.notes.text == "a")
+	assert(panel.book.data.results[1].notes == "" and panel.book.data.results[2].notes == "")
 	var overlay = panel.compare()
 	await process_frame
 	assert(overlay != null and overlay.visible)
@@ -106,7 +141,19 @@ func run():
 	panel.decide(true)
 	var accepted = panel.book.data.results[1]
 	var filename := Brief.asset(accepted)
-	assert(accepted.state == "accepted" and FileAccess.file_exists(base+"/art/"+filename))
+	assert(accepted.state == "accepted" and accepted.notes == "a" and not panel.notes.editable)
+	assert(FileAccess.file_exists(base+"/art/"+filename))
+	panel.jobs.select(0)
+	panel.jobs.item_selected.emit(0)
+	assert(not panel.notes.editable and panel.notes.text == "Уточнить лицо")
+	panel.jobs.select(1)
+	panel.jobs.item_selected.emit(1)
+	assert(panel.notes.editable and panel.notes.text == "b")
+	panel.hide()
+	await process_frame
+	panel = editor.show_characters()
+	await process_frame
+	assert(panel.notes.editable and panel.notes.text == "" and panel.results.get_selected_items() == PackedInt32Array([1]))
 	assert(not panel.book.review(accepted.id,false,""))
 	assert(editor.doc.nodes == nodes)
 	var handoff := projects.send(temp,"Проба",nodes,base)

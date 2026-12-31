@@ -30,6 +30,9 @@ var original := OptionButton.new()
 var reference := TextureRect.new()
 var candidate := TextureRect.new()
 var notes := LineEdit.new()
+# Unsubmitted feedback belongs to one candidate and only to this dialog.
+var review_drafts := {}
+var draft_result := ""
 var prompt := TextEdit.new()
 var style := OptionButton.new()
 var styles := ItemList.new()
@@ -466,6 +469,7 @@ func review_page(row):
 	picture(pair,reference)
 	picture(pair,candidate)
 	field(right,notes,"Замечания для повторной генерации")
+	notes.tooltip_text = "До решения черновик замечаний доступен в этом окне отдельно для каждого варианта."
 	right.add_child(controls)
 	host.action(controls,"Принять в библиотеку",decide.bind(true))
 	host.action(controls,"Отклонить",decide.bind(false))
@@ -493,7 +497,16 @@ func show_job(i: int):
 func show_reference(i: int):
 	load_image(reference,book.data.jobs[jobs.selected].files[i].file)
 
+func remember_review():
+	if draft_result:
+		if notes.text.is_empty():
+			review_drafts.erase(draft_result)
+		else:
+			review_drafts[draft_result] = notes.text
+	draft_result = ""
+
 func fill_results():
+	remember_review()
 	results.clear()
 	candidate.texture = null
 	notes.clear()
@@ -508,9 +521,11 @@ func fill_results():
 		show_result(results.item_count-1)
 
 func show_result(i: int):
+	remember_review()
 	var item: Dictionary = results.get_item_metadata(i)
-	notes.text = item.notes
 	notes.editable = item.state == "pending"
+	draft_result = item.id if notes.editable else ""
+	notes.text = review_drafts.get(draft_result,item.notes)
 	load_image(candidate,item.file)
 	if item.state == "accepted":
 		message("В библиотеке проекта — "+Brief.asset(item))
@@ -531,6 +546,8 @@ func decide(accept: bool):
 	if not book.review(item.id,accept,notes.text):
 		message(book.error)
 		return
+	draft_result = ""
+	review_drafts.erase(item.id)
 	fill_results()
 	results.select(i)
 	show_result(i)

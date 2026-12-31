@@ -104,6 +104,46 @@ func run():
 			break
 	assert(editor.player.story.current == "gate" and editor.player.story.flags.visits == 2)
 	editor.close_preview()
+	# A missing value on this route is different from conditions that no value
+	# can satisfy. Read the diagnosis in the actual editor's report.
+	var fixture := {"start":{"text":"A","choices":[
+		{"id":"range","label":"Диапазон","to":"end","at_least":{"n":3},"below":{"n":3}},
+		{"id":"opposite","label":"Флаг","to":"end","if":{"ok":false},"unless":{"ok":false}},
+		{"id":"equal_lower","label":"Число","to":"end","if":{"n":2.5},"at_least":{"n":3}},
+		{"id":"equal_upper","label":"Число","to":"end","if":{"n":3},"below":{"n":3}},
+		{"id":"flag_ok","label":"Другой флаг","to":"end","if":{"ok":false},"unless":{"ok":true}},
+		{"id":"other_range","label":"Обратный интервал","to":"end","at_least":{"n":4},"below":{"n":3}},
+		{"id":"possible","label":"Условие","to":"end","at_least":{"n":2.5},"below":{"n":3},"unless":{"n":2.5}},
+		{"id":"different","label":"Условие","to":"end","at_least":{"n":3},"below":{"m":3}},
+		{"id":"compatible","label":"Условие","to":"end","if":{"n":3},"at_least":{"n":3},"below":{"n":4}},
+		{"id":"pass","label":"Без условий","to":"end"}]},"end":{"text":"E"}}
+	var expected := {"range":["n ≥ 3","n < 3"], "opposite":["ok = false","ok ≠ false"],
+		"equal_lower":["n = 2.5","n ≥ 3"],"equal_upper":["n = 3","n < 3"],"other_range":["n ≥ 4","n < 3"]}
+	editor.doc.replace(fixture)
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	var checked := 0
+	for i in report.records.size():
+		var rec: Dictionary = report.records[i]
+		if rec.kind != "disabled":
+			continue
+		report.show_record(i)
+		var message: String = report.detail.text
+		var hint := "Несовместимые условия: "
+		if message.contains(hint) != expected.has(rec.choice):
+			printerr("Incorrect conflict diagnosis for ",rec.choice,": ",message)
+			quit(1)
+			return
+		if expected.has(rec.choice):
+			var line: String = message.split(hint, true, 1)[1].split("\n")[0]
+			for predicate in expected[rec.choice]:
+				assert(line.contains(predicate))
+		assert(message.contains("не задано"))
+		checked += 1
+	assert(checked == 9 and editor.doc.nodes == fixture)
+	var incomplete := Audit.new(fixture,1)
+	assert(incomplete.truncated and not incomplete.findings.any(func(f): return f.kind == "disabled"))
 	editor.queue_free()
 	await process_frame
 	await process_frame

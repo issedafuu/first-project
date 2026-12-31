@@ -76,6 +76,65 @@ func check_reading_continuity(stage) -> bool:
 	panel.hide()
 	return true
 
+# Use the actual popup viewport: its focused Control, not the underlying stage, receives keys.
+func history_key(window: Window, key: Key):
+	var press_event := InputEventKey.new()
+	press_event.keycode = key
+	press_event.pressed = true
+	window.push_input(press_event,true)
+	var release_event := InputEventKey.new()
+	release_event.keycode = key
+	window.push_input(release_event,true)
+
+func check_history_navigation(stage) -> bool:
+	stage.data = {"start":{"text":"A","choices":[{"id":"read","label":"Read","to":"long"}]},
+		"long":{"text":"Middle passage. ".repeat(600),"choices":[{"id":"next","label":"Next","to":"last"}]},
+		"last":{"text":"Latest line."}}
+	stage.restart()
+	# Short history with no previous choices still opens, closes and leaves the route alone.
+	stage.open_menu(0)
+	var panel = stage.menu
+	panel.tabs.current_tab = 1
+	for i in 4: await process_frame
+	if not panel.transcript.has_focus() or panel.transcript.get_v_scroll_bar().value != 0:
+		return false
+	panel.hide()
+	await process_frame
+	stage.advance(0)
+	stage.advance(0)
+	var previous: Dictionary = stage.story.snapshot()
+	var stage_y: int = stage.scroll.scroll_vertical
+	var prior_focus: Control = root.gui_get_focus_owner()
+	history_key(root,KEY_H)
+	panel = stage.menu
+	for i in 6: await process_frame
+	var bar: VScrollBar = panel.transcript.get_v_scroll_bar()
+	var bottom := bar.max_value-bar.page
+	if bottom < bar.page or not is_equal_approx(bar.value,bottom) or not panel.transcript.has_focus():
+		return false
+	history_key(panel,KEY_PAGEUP)
+	await process_frame
+	if bar.value >= bottom or bar.value <= 0:
+		return false
+	history_key(panel,KEY_HOME)
+	await process_frame
+	if bar.value != 0:
+		return false
+	# Switching tabs must not bounce a reader back to the end of the backlog.
+	panel.tabs.current_tab = 2
+	panel.tabs.current_tab = 1
+	for i in 3: await process_frame
+	if bar.value != 0 or not panel.transcript.has_focus():
+		return false
+	history_key(panel,KEY_END)
+	await process_frame
+	if not is_equal_approx(bar.value,bottom):
+		return false
+	panel.get_ok_button().grab_focus()
+	history_key(panel,KEY_ENTER)
+	for i in 3: await process_frame
+	return stage.menu == null and stage.story.snapshot() == previous and stage.scroll.scroll_vertical == stage_y and root.gui_get_focus_owner() == prior_focus
+
 func run():
 	var stage = preload("res://main.tscn").instantiate()
 	var dir := "user://reader-%d" % Time.get_ticks_usec()
@@ -207,6 +266,10 @@ func run():
 		assert(stage.scroll.scroll_vertical == 0 if key == KEY_PAGEUP else stage.scroll.scroll_vertical < stage.scroll.size.y)
 		assert(choice.has_focus() and stage.story.history.is_empty())
 	assert(check_reading_continuity(stage))
+	if not await check_history_navigation(stage):
+		printerr("FAIL: history opening, native keyboard navigation or focus restoration")
+		quit(1)
+		return
 	stage.queue_free()
 	for file in DirAccess.get_files_at(dir):
 		assert(DirAccess.remove_absolute(dir+"/"+file) == OK)

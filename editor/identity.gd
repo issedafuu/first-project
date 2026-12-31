@@ -294,7 +294,26 @@ func new_files_intact(next: Dictionary) -> bool:
 		if not intact(file):
 			error = "Отсутствует или изменён новый файл паспорта "+file.left(12)
 			return false
+	# A matching hash proves that bytes were preserved, not that those bytes
+	# actually depict the approved landmarks.  Validate only new revisions so
+	# historical books remain readable and authors can append repaired looks.
+	for i in range(_committed.looks.size(),next.looks.size()):
+		var look: Dictionary = next.looks[i]
+		if look.has("face") and not face_pixels_intact(look.face):
+			error = "Закреплённый портрет не соответствует исходному эталону и меткам"
+			return false
 	return true
+
+func face_pixels_intact(face: Dictionary) -> bool:
+	var original := Image.load_from_file(folder.path_join(face.ref.file))
+	var expected := Face.crop(original,face)
+	var stored := Image.load_from_file(folder.path_join(face.crop.file))
+	if not expected or not stored or expected.is_empty() or stored.is_empty() or expected.get_size() != stored.get_size():
+		return false
+	# Decoders may represent equal PNG pixels with different channel formats.
+	expected.convert(Image.FORMAT_RGBA8)
+	stored.convert(Image.FORMAT_RGBA8)
+	return expected.get_data() == stored.get_data()
 
 func save(next: Dictionary) -> bool:
 	if locked or recovered or not safe_layout() or stamp() != revision:

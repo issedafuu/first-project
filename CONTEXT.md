@@ -1,7 +1,10 @@
 # T1 · библиотеки проектов
 editor/projects.gd создаёт именованные каталоги и копирует используемые файлы. Предпросмотр, кадр и шкала используют папки экземпляра. Совместимость с user://draft.json сохранена.
 Далее подключить каталог к редактору, защитить переключение, добавить перенос. Windows GUI и сюжет E13 открыты.
-PASS Linux headless · acb7c7d3d0d89654
+
+## Review · точная перемотка в «Звук и время»
+Только редактор: Tab до шкалы, ←/→ по 0,05 с, Shift+←/→ по 1 с, Home/End до границ. Выбранная звуковая метка и данные сцены не меняются. Тест test_timeline.gd ведёт ввод через окно редактора. Windows GUI не проверен.
+PASS Linux headless · ded90aea5e971dc6
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28
@@ -13,7 +16,7 @@ editor/document.gd 19 функций (поиск по имени файла) →
 editor/editor.gd 33 функций (поиск по имени файла) → demo.json, editor/audit.gd, editor/composer.gd, editor/document.gd, editor/report.gd, editor/timeline.gd, main.tscn, validate.gd
 editor/projects.gd _init@12 folder_for@15 title_ok@20 metadata@23 catalog@32 rename@44 references@52 create@73 discard_new@102 → editor/document.gd, sound/library.gd, storage.gd, visual/picture.gd
 editor/report.gd _init@15 show_record@68
-editor/ruler.gd _init@15 xpos@19 seconds@22 _gui_input@25 _draw@43
+editor/ruler.gd _init@16 xpos@25 seconds@28 _gui_input@31 _draw@63
 editor/timeline.gd 25 функций (поиск по имени файла) → editor/ruler.gd, sound/library.gd, sound/mixer.gd, visual/picture.gd
 reader/diagnostic.gd run@4 exercise@23
 reader/menu.gd 13 функций (поиск по имени файла) → reader/profile.gd

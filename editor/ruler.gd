@@ -3,6 +3,7 @@ extends Control
 signal scrubbed(at: float)
 signal picked(index: int)
 signal moved(index: int, at: float)
+const TIME_STEP := 0.05
 const LEFT = 110.0
 const RIGHT = 18.0
 var cursor := 0.0
@@ -15,14 +16,33 @@ var dragging := -2
 func _init():
 	custom_minimum_size.y = 136
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	focus_mode = FOCUS_ALL
+	accessibility_name = "Шкала времени"
+	tooltip_text = "← и →: 0,05 с; с Shift: 1 с. Home / End: начало / конец."
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
 
 func xpos(t: float) -> float:
 	return LEFT + (size.x-LEFT-RIGHT)*t/duration
 
 func seconds(x: float) -> float:
-	return snappedf(clampf((x-LEFT)/(size.x-LEFT-RIGHT),0,1)*duration,.05)
+	return snappedf(clampf((x-LEFT)/(size.x-LEFT-RIGHT),0,1)*duration,TIME_STEP)
 
 func _gui_input(event):
+	if event is InputEventKey and has_focus() and event.pressed:
+		if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+			return
+		var step := 1.0 if event.shift_pressed else TIME_STEP
+		var target := cursor
+		match event.keycode:
+			KEY_LEFT: target = cursor - step
+			KEY_RIGHT: target = cursor + step
+			KEY_HOME: target = 0.0
+			KEY_END: target = duration
+			_: return
+		accept_event()
+		scrubbed.emit(clampf(snappedf(target,TIME_STEP),0.0,duration))
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		dragging = -2
 		if event.pressed:
@@ -62,3 +82,5 @@ func _draw():
 	for i in cues.size():
 		var p := Vector2(xpos(cues[i].at),109)
 		draw_circle(p,8 if selected == i else 6,Color("ffce88") if selected == i else Color("94d6cb"),true,-1,true)
+	if has_focus():
+		draw_style_box(get_theme_stylebox("focus","Button"), Rect2(Vector2.ZERO,size))

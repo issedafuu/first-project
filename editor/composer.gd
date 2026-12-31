@@ -10,6 +10,7 @@ var assets := HBoxContainer.new()
 var controls := HBoxContainer.new()
 var status := Label.new()
 var timeline := HBoxContainer.new()
+var animation_button: Button
 var active := -1
 var sliders := {}
 var file_role := ""
@@ -43,6 +44,8 @@ func _init(initial: Dictionary, base := "user://"):
 	form.add_child(timeline)
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	form.add_child(status)
+	animation_button = add_button("Анимация слоя…",true)
+	animation_button.pressed.connect(edit_animation)
 	rebuild()
 
 func button(row, text: String, fn: Callable):
@@ -167,6 +170,8 @@ func rebuild():
 		button(controls,"Вперёд",reorder.bind(1)).disabled = active == shot.actors.size()-1
 		button(controls,"Отразить",mirror)
 		button(controls,"Убрать",remove_actor)
+	animation_button.disabled = active < 0 or shot.actors[active].asset in Art.Presets
+	animation_button.tooltip_text = "Добавьте свой лист кадров как героя" if animation_button.disabled else "Настроить сетку, скорость и повтор"
 	camera_controls()
 	picture.present(shot,false)
 	status.text = "Перетащите героя мышью. Нумерация идёт от дальнего плана к ближнему."
@@ -260,3 +265,21 @@ func stop_preview():
 	if picture.fx:
 		picture.present(shot,false)
 		status.text = "Расстановка героев"
+
+
+func edit_animation():
+	stop_preview()
+	var actor: Dictionary = shot.actors[active]
+	if not picture.cache.has(actor.asset):
+		status.text = "Сначала восстановите файл " + actor.asset
+		return
+	var dialog = preload("res://editor/animation.gd").new(picture.cache[actor.asset],actor.get("animation",{}))
+	dialog.applied.connect(func(config):
+		if config.is_empty():
+			actor.erase("animation")
+		else:
+			actor.animation = config
+		rebuild())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(640,465))
+	return dialog

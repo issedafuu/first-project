@@ -40,7 +40,7 @@ func _init(host):
 	editor.action(actions,"Сохранить текущий как…",create.bind(true))
 	editor.action(actions,"Собрать для Windows…",choose_release)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size.y = 50
+	hint.custom_minimum_size = Vector2(510,50)
 	form.add_child(hint)
 	rebuild(editor.project_id)
 

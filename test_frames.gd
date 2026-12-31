@@ -65,10 +65,58 @@ func run():
 	var projects := Projects.new(temp+"/projects")
 	assert(projects.create("Сетка",{"start":{"text":"A","shot":shot}},temp) == "")
 	assert(projects.error.contains("сетку"))
+	var editor = preload("res://editor/editor.tscn").instantiate()
+	editor.path = temp+"/dummy.json"
+	editor.asset_root = temp
+	root.add_child(editor)
+	editor.blank()
+	editor.compose()
+	var composer = editor.get_child(-1)
+	assert(composer.animation_button.disabled)
+	composer.assign_asset("actors","frames.png")
+	assert(not composer.animation_button.disabled)
+	var animation = composer.edit_animation()
+	await process_frame
+	await process_frame
+	assert(not animation.is_processing())
+	print("Frames dialog ", animation.size, " minimum ", animation.get_contents_minimum_size())
+	assert(animation.size.x <= 720 and animation.size.y <= 560)
+	animation.fields.columns.value = 5
+	assert(animation.get_ok_button().disabled)
+	animation.fields.columns.value = 3
+	animation.fields.rows.value = 2
+	animation.fields.count.value = 5
+	animation.fields.fps.value = 4
+	animation.playback.select(2)
+	animation.playback.item_selected.emit(2)
+	assert(not animation.get_ok_button().disabled)
+	animation.cursor.value = 4
+	assert(animation.preview.region == Rect2(0,8,12,8))
+	animation.toggle()
+	animation._process(.6)
+	assert(animation.cursor.value == 5 and not animation.is_processing())
+	animation.confirmed.emit()
+	animation.hide()
+	assert(composer.shot.actors[0].animation.mode == "once")
+	assert(not editor.doc.nodes.start.has("shot"))
+	composer.confirmed.emit()
+	composer.hide()
+	editor.save_doc()
+	editor.blank()
+	editor.open_doc()
+	editor.play("start")
+	editor.player.picture.set_process(false)
+	await process_frame
+	await process_frame
+	editor.player.picture._process(.75)
+	assert(editor.player.picture.items[0].sprite.frame == 3)
+	editor.close_preview()
+	editor.queue_free()
 	view.queue_free()
 	await process_frame
 	assert(DirAccess.remove_absolute(temp+"/art/frames.png") == OK)
 	assert(DirAccess.remove_absolute(temp+"/art") == OK)
+	assert(DirAccess.remove_absolute(temp+"/dummy.json") == OK)
 	assert(DirAccess.remove_absolute(temp) == OK)
 	print("PASS frame animation")
 	quit()

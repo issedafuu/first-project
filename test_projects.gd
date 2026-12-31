@@ -60,6 +60,10 @@ func run():
 		await process_frame
 	editor.doc.edit("text","Исправление")
 	var dialog = editor.show_projects()
+	await process_frame
+	await process_frame
+	print("Catalog ",dialog.size)
+	assert(dialog.size.x <= 850 and dialog.size.y <= 570)
 	dialog.field.text = "Копия"
 	dialog.create(true)
 	await process_frame

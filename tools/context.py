@@ -6,13 +6,31 @@ import argparse, hashlib, json, os, re, subprocess, sys
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
+# Every engine file and headless suite belongs to at least one focused entry.
+# Labels keep the offline handoff useful even when there is no shell.
+TOPICS = {
+    "story": ("Ветвление и повторы", "story.gd validate.gd editor/rule.gd tools/trace.gd", "test test_rules test_save test_audit"),
+    "graph": ("Карточки и поиск", "editor/editor.gd editor/document.gd editor/navigator.gd", "test_editor test_navigation test_rules"),
+    "audit": ("Маршруты", "editor/audit.gd editor/report.gd tools/audit.gd", "test_audit test_rules"),
+    "project": ("Проекты и перенос", "editor/catalog.gd editor/projects.gd storage.gd", "test_projects test_publish test_editor"),
+    "reader": ("Чтение и профиль", "main.gd reader/stage.gd reader/profile.gd reader/menu.gd", "test_reader test_save test"),
+    "shot": ("Постановка", "visual/art.gd visual/picture.gd visual/dialogue.gd editor/composer.gd", "test_visual test_composer test_camera"),
+    "motion": ("Анимация и свет", "visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd", "test_frames test_light test_camera"),
+    "timeline": ("Шкала и звук", "editor/timeline.gd editor/ruler.gd sound/mixer.gd sound/library.gd", "test_audio test_timeline test_frames"),
+    "release": ("Выпуск", "editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd", "test_standalone test_publish"),
+    "perf": ("Профиль", "tools/measure.py tools/bench.gd tools/context.py", "test_camera test_frames"),
+}
+
 parser = argparse.ArgumentParser()
 parser.add_argument("query", nargs="?", default="")
 parser.add_argument("--verify", action="store_true")
 parser.add_argument("--brief", action="store_true", help="checkpoint, signature and checks only")
 parser.add_argument("--affected", metavar="FILE", help="transitive users and headless tests for res:// file")
 parser.add_argument("--jobs", type=int, default=3 if sys.platform.startswith("linux") else 1)
+parser.add_argument("--focus", choices=TOPICS, help="run focused tests without recording a global PASS")
 args = parser.parse_args()
+if args.focus and args.verify:
+    parser.error("choose either --focus or --verify")
 if args.jobs < 1:
     parser.error("--jobs must be positive")
 q = args.query.casefold()
@@ -55,6 +73,8 @@ def affected(name):
     start = Path(name.removeprefix("res://")).as_posix()
     if not Path(start).is_file():
         parser.error(f"unknown file {start}")
+    yield "Модули: " + (", ".join(key for key, (_, files, _) in TOPICS.items() if start in files.split()) or "—")
+    yield "Напрямую: " + (", ".join(sorted(p for p, deps in paths.items() if start in deps)) or "—")
     found = {start}
     while True:
         more = {p for p, deps in paths.items() if found.intersection(deps)} - found
@@ -66,32 +86,53 @@ def affected(name):
     yield "Связанные тесты: " + (", ".join(tests) or "—")
 
 
+def topic_line(key):
+    title, files, tests = TOPICS[key]
+    return f"{key} · {title} — {files} → {tests}"
+
+
+def coverage():
+    catalog = {name for _, files, tests in TOPICS.values()
+               for name in files.split() + [t+".gd" for t in tests.split()]}
+    present = {p.as_posix() for p in inputs() if p.suffix in {".gd", ".py"}}
+    return sorted(present - catalog), sorted(catalog - present)
+
+
 def index():
-    for p in sorted(inputs(), key=lambda path: path.name.startswith("test_")):
-        if p.suffix != ".gd":
+    if not q:
+        yield from (topic_line(key) for key in TOPICS)
+        yield "План MASTER_PLAN.md · авторы docs/AUTHORS.md · замеры docs/T5.md"
+        yield f"{len(list(root.glob('test*.gd')))} тестов Godot + аудит и 2 пути. Поиск также по ID в demo.json."
+        extra, missing = coverage()
+        if extra or missing:
+            yield f"Обнови TOPICS в tools/context.py: добавить {extra}, проверить {missing}"
+        return
+    if q in TOPICS:
+        yield topic_line(q)
+    matches = []
+    for p in inputs():
+        if p.suffix not in {".gd", ".py"}:
             continue
         src = p.read_text(encoding="utf8")
         funcs = [f"{m[1]}@{i}" for i, line in enumerate(src.splitlines(), 1)
-                 if (m := re.match(r"(?:static )?func (\w+)", line))]
-        deps = dependencies(src)
-        if not q and p.name.startswith("test"):
+                 if (m := re.match(r"(?:static )?(?:func|def) (\w+)", line))]
+        deps = dependencies(src) if p.suffix == ".gd" else []
+        name = p.as_posix().casefold()
+        hits = [f for f in funcs if q in f.casefold()]
+        if q in name:
+            rank = 0 if q in {name, p.name.casefold()} else 1
+        elif hits:
+            rank, funcs, deps = 2, hits, []
+        elif any(q in d.casefold() for d in deps):
+            rank, funcs, deps = 3, [], [d for d in deps if q in d.casefold()]
+        else:
             continue
-        if not q and len(funcs) > 10:
-            funcs = [f"{len(funcs)} функций (поиск по имени файла)"]
-        row = f"{p.as_posix()} " + " ".join(funcs)
+        row = " ".join([p.as_posix(), *funcs])
         if deps:
             row += " → " + ", ".join(deps)
-        if q in row.casefold():
-            if q and q not in p.as_posix().casefold():
-                matches = [f for f in funcs if q in f.casefold()]
-                if matches:
-                    row = f"{p.as_posix()} " + " ".join(matches)
-            yield row
+        matches.append((rank, row))
+    yield from (row for _, row in sorted(matches))
     nodes = json.loads(Path("demo.json").read_text(encoding="utf8"))
-    if not q:
-        yield f"demo.json — {len(nodes)} узлов. Поиск по ID сцены или перехода."
-        yield "Тесты: " + ", ".join(sorted(p.stem for p in root.glob("test*.gd")))
-        return
     for name, node in nodes.items():
         edges = [e["id"] + "→" + e["to"] for e in node.get("choices", [])]
         row = "demo.json " + name + " " + (", ".join(edges) or "END")
@@ -127,10 +168,18 @@ def verify():
         ("tools/trace.gd", ["go_pocket","go_train","go_left"], "left"),
         ("tools/trace.gd", ["go_bench","go_train","go_right"], "right")
     ]
+    extra, missing = coverage()
+    if extra or missing:
+        sys.exit(f"Update TOPICS: unlisted {extra}, missing {missing}")
     listed = {script for script, _, _ in checks}
     omitted = {p.name for p in root.glob("test*.gd")} - listed
     if omitted:
         sys.exit("Register tests in tools/context.py: " + ", ".join(sorted(omitted)))
+
+    if args.focus:
+        targets = {t+".gd" for t in TOPICS[args.focus][2].split()}
+        checks = [check for check in checks if check[0] in targets]
+        print(topic_line(args.focus))
 
     def exercise(check):
         script, route, expected = check
@@ -158,6 +207,9 @@ def verify():
 
 
 sig = signature()
+if args.focus:
+    verify()
+    sys.exit(0)
 if args.verify:
     verify()
     if sig != signature():
@@ -172,7 +224,7 @@ lines = list(affected(args.affected) if args.affected and not args.verify else i
 limit = 12 if q else 27
 report = [Path("WORK_CHECKPOINT.md").read_text(encoding="utf8").strip(),
           f"{mark} · {sig}", "Карта (функция@строка)" if q else
-          "Поиск: python tools/context.py <имя> | --affected <файл> | --brief", *(lines[:limit] or ["Нет совпадений"])]
+          "python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief", *(lines[:limit] or ["Нет совпадений"])]
 if len(lines) > limit:
     report.append(f"Ещё {len(lines)-limit}. Уточни запрос.")
 body = "\n".join(report) + "\n"

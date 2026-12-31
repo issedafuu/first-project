@@ -1,62 +1,184 @@
 extends "res://editor/identity.gd"
 
+# Reference selection is deterministic and never removes a reference explicitly
+# chosen by the author. A view hint only changes which reference is read first.
+# Keep the original localized labels in the old manifest's file/view pairs.
+const FACE_VIEWS = ["Лицо","Анфас","Три четверти","Профиль"]
+
+static func requested_view(direction: String) -> String:
+	var hint := direction.to_lower()
+	# Match the explicit face angle before close-up, body or emotion cues.
+	for pair in [
+		["Три четверти",["три четверти","3/4","¾","three-quarter","three quarter","three quarters"]],
+		["Профиль",["профил","сбоку","profile","side view"]],
+		["Анфас",["анфас","front view","front-facing","фронтал"]],
+		["Лицо",["крупн","глаз","close-up","closeup","face close"]],
+		["В полный рост",["полный рост","full body","full-body"]]
+	]:
+		for phrase in pair[1]:
+			if hint.contains(phrase):
+				return pair[0]
+	return ""
+
+static func requests_expression(direction: String) -> bool:
+	var hint := direction.to_lower()
+	for phrase in ["улыб","груст","радост","злост","страх","удивл","эмоц","мимик","нейтрал","smil","sad","angr","fear","surpris","expression","neutral"]:
+		if hint.contains(phrase):
+			return true
+	return false
+
+static func rank_references(refs: Array, requested: String, emotion := false) -> Array:
+	var order: Array = FACE_VIEWS.duplicate()
+	if requested in FACE_VIEWS:
+		order.erase(requested)
+		order.push_front(requested)
+	# Keep a face anchor first. If an emotion is explicitly requested, bring the
+	# approved expression sheet next to it, ahead of the other angle references.
+	if emotion:
+		var position := 0
+		for i in order.size():
+			var view: String = order[i]
+			if refs.any(func(ref): return ref.view == view):
+				position = i+1
+				break
+		order.insert(position,"Эмоции")
+	order.append("В полный рост")
+	if not emotion:
+		order.append("Эмоции")
+	order.append_array(["Поза","Деталь","Эскиз"])
+	var ranked := []
+	for view in order:
+		for ref in refs:
+			if ref.view == view:
+				ranked.append(ref)
+	for ref in refs:
+		if ref.view not in order:
+			ranked.append(ref)
+	return ranked
+
+static func reference_role(view: String, primary: bool) -> String:
+	if view in FACE_VIEWS:
+		return "primary_face" if primary else "support_face"
+	if view == "Эмоции":
+		return "expression"
+	if view == "В полный рост":
+		return "body"
+	if view == "Поза":
+		return "pose"
+	return "detail"
+
 func build(project: String, scene: String, goal: String, cast: Array, extras := [], style := 0) -> Dictionary:
 	error = "Укажите задачу кадра и добавьте персонажа"
 	if locked or recovered or not goal.strip_edges() or cast.is_empty() or not scene:
 		return {}
+	if style < 0 or style > data.styles.size():
+		error = "Выберите утверждённую версию стиля"
+		return {}
 	var job := {"id":uid(),"project":project,"scene":scene,"goal":goal.strip_edges(),
-		"cast":cast.duplicate(true),"files":[]}
+		"cast":cast.duplicate(true),"files":[],"reference_protocol":2}
 	var lines := PackedStringArray(["Задача кадра — "+job.goal,
-		"Сохрани индивидуальные черты по приложенным эталонам. Не смешивай лица и одежду разных людей."])
+		"Приоритет: утверждённая внешность каждой роли → постановка и эмоция → одежда → художественный стиль.",
+		"Сохрани геометрию лица: форму головы и подбородка, посадку и расстояние между глазами, нос, губы и характерные асимметрии. Не усредняй лица разных ролей, возрастов и версий.",
+		"Изменяй только необходимые для задачи позу, мимику, взгляд, ракурс, свет и явно указанную одежду. Не меняй лицо вслед за одеждой, схемой постановки или образцом стиля.",
+		"Каждая роль имеет отдельный номер и набор эталонов. Не переноси признаки, пропорции, возраст и одежду между номерами, даже если имена совпадают."])
 	job.style = style
-	if style > 0 and style <= data.styles.size():
+	if style > 0:
 		var design: Dictionary = data.styles[style-1]
-		lines.append("Стиль проекта — "+design.text)
+		lines.append("Стиль проекта — "+design.text+" (штрих, цвет и фактура, не источник внешности).")
 		append_file(job,lines,{"file":design.file,"view":"Стиль"},0)
 	for i in cast.size():
-		var role: Dictionary = cast[i]
-		var look := find(role.key)
 		error = "Выберите облик и укажите ракурс, позу и место в кадре"
+		if not cast[i] is Dictionary:
+			return {}
+		var role: Dictionary = cast[i]
+		if not role.get("key") is String or not role.get("direction") is String or not role.get("outfit") is String:
+			return {}
+		var look := find(role.key)
 		if look.is_empty() or not role.direction.strip_edges():
 			return {}
-		var who := "%d. %s · %s" % [i+1,look.name,look.look]
+		var who := "%d. %s · %s (версия %d)" % [i+1,look.name,look.look,look.look_revision]
 		job.cast[i].merge({"character_id":look.character_id,"look_id":look.look_id,
-			"look_revision":look.look_revision,"name":look.name,"look":look.look},true)
+			"look_revision":look.look_revision,"name":look.name,"look":look.look,
+			"slot":i+1},true)
 		lines.append("\n"+who)
 		lines.append("Сохранить — "+look.keep)
 		for pair in [["Допускается",look.change],["Исключить",look.avoid],["Одежда и детали",role.outfit],["Постановка",role.direction]]:
 			if pair[1]:
 				lines.append(pair[0]+" — "+pair[1])
-		var refs: Array = role.get("refs",look.refs)
-		if refs.is_empty():
-			error = "Выберите эталоны"
+		error = "Выберите эталоны"
+		var selected = role.get("refs",look.refs)
+		if not selected is Array or selected.is_empty():
 			return {}
-		for ref in refs:
-			if not look.refs.has(ref):
+		for ref in selected:
+			if not ref is Dictionary or not look.refs.has(ref):
 				error = "Рисунок не принадлежит выбранной версии"
 				return {}
-			append_file(job,lines,ref,i+1)
+		var requested := requested_view(role.direction)
+		var emotion := requests_expression(role.direction)
+		var refs := rank_references(selected,requested,emotion)
+		# A caller can omit refs; persist the actual selection in the manifest.
+		job.cast[i].refs = refs.duplicate(true)
+		job.cast[i].requested_view = requested
+		job.cast[i].requested_view_available = requested.is_empty() or refs.any(func(ref): return ref.view == requested)
+		job.cast[i].expression_requested = emotion
+		job.cast[i].expression_reference_available = refs.any(func(ref): return ref.view == "Эмоции")
+		job.cast[i].primary_reference = ""
+		for ref in refs:
+			var primary: bool = job.cast[i].primary_reference.is_empty() and ref.view in FACE_VIEWS
+			var name := append_file(job,lines,ref,i+1,reference_role(ref.view,primary))
+			if primary:
+				job.cast[i].primary_reference = name
+		if job.cast[i].primary_reference:
+			lines.append("Основной эталон лица — "+job.cast[i].primary_reference+". Остальные эталоны уточняют объём лица, мимику, фигуру и детали; не заменяют его.")
+		else:
+			lines.append("Внимание: нет выбранного эталона лица. Сходство требует дополнительной ручной проверки; не заимствуй лицо из чужой роли или стиля.")
+		if not job.cast[i].requested_view_available:
+			lines.append("Внимание: нет выбранного эталона «%s»; не считай другой ракурс точной заменой." % requested)
+		if emotion:
+			if job.cast[i].expression_reference_available:
+				lines.append("Мимику уточни по листу эмоций; неизменную форму лица бери из основного эталона.")
+			else:
+				lines.append("Нет выбранного листа эмоций; измени мимику, не меняя узнаваемую геометрию лица.")
 	for extra in extras:
+		if not extra is Dictionary or extra.get("view") not in VIEWS or not valid_file(extra.get("file")):
+			error = "Проверьте дополнительную иллюстрацию"
+			return {}
 		append_file(job,lines,extra,0)
 		if extra.has("figures"):
-			lines.append("Сохрани кадрирование, ракурс, позы и свет композиции. Цвета манекенов служат метками. Внешность и одежду бери из эталонов персонажей.")
+			if not extra.figures is Array:
+				error = "Проверьте метки 3D-постановки"
+				return {}
+			lines.append("Сохрани кадрирование, ракурс, позы и свет композиции. Цвета манекенов служат метками, не определяют внешность или одежду. Лицо бери из эталонов роли, одежду — из её задания.")
 			for figure in extra.figures:
+				if not figure is Dictionary or not figure.get("color") is String or not figure.get("key") is String:
+					error = "Проверьте метки 3D-постановки"
+					return {}
 				if not figure.key:
 					lines.append(figure.color+" — фигура без привязки к портрету.")
 					continue
-				var slot := cast.find_custom(func(role): return role.key == figure.key)
-				if slot < 0:
-					error = "Верните облик для метки «%s» или обновите 3D-постановку" % figure.color
+				var slots := []
+				for i in cast.size():
+					if cast[i].key == figure.key:
+						slots.append(i+1)
+				if slots.size() != 1:
+					error = "Укажите единственную роль для метки «%s» или обновите 3D-постановку" % figure.color
 					return {}
-				lines.append("%s — персонаж №%d." % [figure.color,slot+1])
+				lines.append("%s — персонаж №%d." % [figure.color,slots[0]])
+	lines.append("\nПроверка результата: сравни каждое лицо и возраст с основным эталоном его номера, затем ракурс, позу, одежду и свет; в спорном случае нужен новый вариант.")
 	job.prompt = "\n".join(lines)
 	error = ""
 	return job
 
-func append_file(job: Dictionary, lines: PackedStringArray, ref: Dictionary, slot: int):
+func append_file(job: Dictionary, lines: PackedStringArray, ref: Dictionary, slot: int, kind := "") -> String:
 	var name := "%02d_%02d.%s" % [slot,job.files.size()+1,ref.file.get_extension()]
-	job.files.append({"file":ref.file,"view":ref.view,"name":name,"slot":slot,"sha256":ref.file.get_basename()})
+	var item := {"file":ref.file,"view":ref.view,"name":name,"slot":slot,"sha256":ref.file.get_basename()}
+	if kind:
+		item.reference_role = kind
+	job.files.append(item)
+	# Preserve this exact format: the retry flow removes the previous candidate
+	# line by matching its exported name and view.
 	lines.append("%s — %s" % [name,ref.view])
+	return name
 
 func export_job(parent: String, job: Dictionary) -> String:
 	# Output names always derive from local ordinals, never from imported paths.
@@ -134,3 +256,4 @@ func review(id: String, accepted: bool, notes: String) -> bool:
 		DirAccess.remove_absolute(dest)
 		return false
 	return false
+

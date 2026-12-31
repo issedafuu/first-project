@@ -153,6 +153,7 @@ func inspect_scene():
 		if line.get_parent() == pane:
 			update(line.text, "text", -1))
 	action(pane, "▶   Играть отсюда", play_selected)
+	action(pane, "Постановка кадра", compose)
 	var edges: Array = node.get("choices", [])
 	label_at(pane, "ПЕРЕХОДЫ   /   %d" % edges.size()).modulate = Gold
 	for i in edges.size():
@@ -375,3 +376,11 @@ func finish(quit_app: bool):
 		get_tree().quit()
 	else:
 		return_to_game.emit()
+
+func compose():
+	var dialog = preload("res://editor/composer.gd").new(doc.nodes[doc.selected].get("shot",{}))
+	add_child(dialog)
+	dialog.applied.connect(func(shot):
+		doc.apply_shot(shot)
+		report("Кадр применён. Сохраните черновик, чтобы оставить изменения."))
+	dialog.popup_centered(Vector2i(1010,535))

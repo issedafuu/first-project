@@ -1,0 +1,219 @@
+extends ConfirmationDialog
+
+const Picture = preload("res://visual/picture.gd")
+const Art = preload("res://visual/art.gd")
+signal applied(shot: Dictionary)
+var shot := {}
+var picture := Picture.new()
+var form := VBoxContainer.new()
+var assets := HBoxContainer.new()
+var controls := HBoxContainer.new()
+var status := Label.new()
+var active := -1
+var sliders := {}
+var file_role := ""
+var overlay := Control.new()
+var dragging := false
+var drag_offset := Vector2.ZERO
+
+func _init(initial: Dictionary):
+	title = "Постановка кадра"
+	ok_button_text = "Применить"
+	cancel_button_text = "Отмена"
+	shot = initial.duplicate(true)
+	active = shot.get("actors", []).size()-1
+	confirmed.connect(func(): applied.emit(shot))
+	visibility_changed.connect(func():
+		if not visible:
+			queue_free())
+	add_child(form)
+	form.add_theme_constant_override("separation", 8)
+	var frame := Control.new()
+	frame.custom_minimum_size = Vector2(940,320)
+	form.add_child(frame)
+	frame.add_child(picture)
+	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.gui_input.connect(drag)
+	form.add_child(assets)
+	form.add_child(controls)
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	form.add_child(status)
+	rebuild()
+
+func button(row, text: String, fn: Callable):
+	var btn := Button.new()
+	btn.text = text
+	btn.pressed.connect(fn)
+	row.add_child(btn)
+	return btn
+
+func label(row, value: String):
+	var name_label := Label.new()
+	name_label.text = value
+	row.add_child(name_label)
+	return name_label
+
+func asset_menu(role: String, title_text: String, current: String):
+	label(assets, title_text)
+	var menu := OptionButton.new()
+	menu.fit_to_longest_item = false
+	menu.custom_minimum_size.x = 155
+	menu.clip_text = true
+	assets.add_child(menu)
+	menu.add_item("Добавить…" if role == "actors" else "Нет")
+	menu.set_item_metadata(0,"")
+	var all := Picture.Art.Presets.keys()
+	if DirAccess.dir_exists_absolute(Picture.Folder):
+		all.append_array(DirAccess.get_files_at(Picture.Folder))
+	if current != "" and not all.has(current):
+		all.append(current)
+	for id in all:
+		if Picture.legal(id,role):
+			menu.add_item(Art.Presets.get(id,id))
+			menu.set_item_metadata(menu.item_count-1,id)
+			if id == current:
+				menu.select(menu.item_count-1)
+	menu.item_selected.connect(func(i): assign_asset(role,menu.get_item_metadata(i)))
+	button(assets, "＋", choose_file.bind(role)).tooltip_text = "Импортировать рисунок с диска"
+
+func assign_asset(role: String, id: String):
+	if role == "actors":
+		if id == "":
+			return
+		var actors: Array = shot.get_or_add("actors", [])
+		if actors.size() >= 8:
+			status.text = "В одном кадре допускается до восьми персонажей"
+			return
+		active = actors.size()
+		actors.append({"asset":id, "x":.5, "y":.93, "height":.68})
+	elif id == "":
+		shot.erase(role)
+	else:
+		shot[role] = id
+	rebuild()
+
+func choose_file(role: String):
+	file_role = role
+	var picker := FileDialog.new()
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	picker.add_filter("*.png, *.jpg, *.jpeg, *.webp","Рисунки")
+	add_child(picker)
+	picker.file_selected.connect(import_file)
+	picker.visibility_changed.connect(func():
+		if not picker.visible:
+			picker.queue_free())
+	picker.popup_centered_ratio(.8)
+
+func import_file(path: String):
+	var name_only := path.get_file()
+	if not Picture.legal(name_only,file_role) or not FileAccess.file_exists(path):
+		status.text = "Выберите PNG, JPEG или WebP"
+		return
+	var image := Image.load_from_file(path)
+	if image == null or image.is_empty():
+		status.text = "Не удалось открыть рисунок"
+		return
+	if DirAccess.make_dir_recursive_absolute(Picture.Folder) != OK:
+		status.text = "Не удалось создать папку рисунков"
+		return
+	var id := name_only
+	var i := 1
+	while FileAccess.file_exists(Picture.Folder + id):
+		id = "%s-%d.%s" % [name_only.get_basename(),i,name_only.get_extension()]
+		i += 1
+	if DirAccess.copy_absolute(path, Picture.Folder + id) != OK:
+		status.text = "Не удалось скопировать рисунок"
+		return
+	assign_asset(file_role,id)
+
+func rebuild():
+	for row in [assets,controls]:
+		for child in row.get_children():
+			row.remove_child(child)
+			child.queue_free()
+	sliders.clear()
+	asset_menu("back", "Фон", shot.get("back",""))
+	asset_menu("actors", "Герой", "")
+	asset_menu("front", "Передний план", shot.get("front",""))
+	button(assets,"Очистить",clear_shot)
+	if active >= 0:
+		var list := OptionButton.new()
+		list.fit_to_longest_item = false
+		list.custom_minimum_size.x = 145
+		list.clip_text = true
+		for i in shot.actors.size():
+			var id = shot.actors[i].asset
+			list.add_item("%d. %s" % [i+1,Art.Presets.get(id,id)])
+		list.select(active)
+		list.item_selected.connect(select_actor)
+		controls.add_child(list)
+		for key in ["x","y","height"]:
+			label(controls, {"x":"X", "y":"Y", "height":"Рост"}[key])
+			var slider := HSlider.new()
+			slider.custom_minimum_size.x = 95
+			slider.min_value = 5 if key == "height" else 0
+			slider.max_value = 200 if key == "height" else 100
+			slider.value = shot.actors[active].get(key, {"x":.5,"y":.92,"height":.65}[key])*100
+			slider.value_changed.connect(adjust.bind(key))
+			controls.add_child(slider)
+			sliders[key] = slider
+		button(controls,"Назад",reorder.bind(-1)).disabled = active == 0
+		button(controls,"Вперёд",reorder.bind(1)).disabled = active == shot.actors.size()-1
+		button(controls,"Отразить",mirror)
+		button(controls,"Убрать",remove_actor)
+	picture.present(shot)
+	status.text = "Перетащите героя мышью. Нумерация идёт от дальнего плана к ближнему."
+	if not picture.issues.is_empty():
+		status.text = "Не найдено: " + ", ".join(picture.issues)
+
+func adjust(value: float, key: String):
+	shot.actors[active][key] = value/100.0
+	picture.arrange()
+
+func drag(event):
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		dragging = false
+		if event.pressed:
+			for i in range(shot.get("actors",[]).size()-1,-1,-1):
+				var actor = shot.actors[i]
+				for item in picture.items:
+					var sprite = item.sprite
+					if is_same(item.placement, actor) and sprite.get_rect().has_point(sprite.get_transform().affine_inverse() * event.position):
+						drag_offset = Vector2(actor.get("x",.5),actor.get("y",.92)) - event.position/overlay.size
+						select_actor(i)
+						dragging = true
+						return
+	elif event is InputEventMouseMotion and dragging and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		var where: Vector2 = event.position/overlay.size + drag_offset
+		sliders.x.value = where.x*100
+		sliders.y.value = where.y*100
+
+func select_actor(index: int):
+	active = index
+	rebuild()
+
+func reorder(step: int):
+	var actor = shot.actors.pop_at(active)
+	active += step
+	shot.actors.insert(active, actor)
+	rebuild()
+
+func mirror():
+	var actor = shot.actors[active]
+	actor.flip = not actor.get("flip",false)
+	rebuild()
+
+func remove_actor():
+	shot.actors.remove_at(active)
+	active = mini(active,shot.actors.size()-1)
+	if active < 0:
+		shot.erase("actors")
+	rebuild()
+
+func clear_shot():
+	shot = {}
+	active = -1
+	rebuild()

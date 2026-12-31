@@ -24,6 +24,8 @@ static func check(shot: Variant) -> String:
 			for actor in shot.actors:
 				if not actor is Dictionary or not legal(actor.get("asset"), role):
 					return "invalid actor"
+				if not actor.get("flip",false) is bool:
+					return "invalid mirror flag"
 				for key in ["x","y","height"]:
 					var value = actor.get(key, 0.5)
 					if not number_between(value, 0.05 if key == "height" else 0.0, 2.0 if key == "height" else 1.0):
@@ -75,6 +77,7 @@ func add_art(id: String, placement: Dictionary):
 		cache[id] = ImageTexture.create_from_image(image)
 	var sprite := Sprite2D.new()
 	sprite.texture = cache[id]
+	sprite.flip_h = placement.get("flip",false)
 	add_child(sprite)
 	items.append({"sprite":sprite, "placement":placement, "id":id})
 

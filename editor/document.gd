@@ -181,3 +181,12 @@ func remove_rule(index: int, field: String, key: String):
 	edge[field].erase(key)
 	if edge[field].is_empty():
 		edge.erase(field)
+
+func apply_shot(shot: Dictionary):
+	if nodes[selected].get("shot", {}) == shot:
+		return
+	_begin()
+	if shot.is_empty():
+		nodes[selected].erase("shot")
+	else:
+		nodes[selected].shot = shot.duplicate(true)

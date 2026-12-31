@@ -36,6 +36,32 @@ const BODY = {
 	"stride":["Шаг, °",-38,38,1,0]
 }
 
+# Ratios relative to the neutral mannequin. Optional per actor in v1 saves.
+# They are geometric blocking guides, never an approved visual identity.
+const FACE = {
+	"face_width":["Ширина лица",0.85,1.15,0.01,1.0],
+	"face_length":["Длина лица",0.85,1.15,0.01,1.0],
+	"jaw_width":["Ширина челюсти",0.75,1.15,0.01,1.0],
+	"eye_spacing":["Расстояние между глазами",0.8,1.2,0.01,1.0],
+	"nose_projection":["Выступ носа",0.8,1.25,0.01,1.0]
+}
+
+static func face_value(a: Dictionary, key: String) -> float:
+	return float(a.get("face",{}).get(key,FACE[key][4]))
+
+static func skull_radii(a: Dictionary) -> Vector3:
+	return Vector3(0.101*face_value(a,"face_width"),0.128*face_value(a,"face_length"),0.111)
+
+# Shared by renderer and camera, so visible marks stay on the skull surface.
+static func eye_offset(a: Dictionary, side: int) -> Vector3:
+	var x := 0.041*face_value(a,"eye_spacing")
+	var y := 0.005*face_value(a,"face_length")
+	var r := skull_radii(a)
+	var surface := r.z*sqrt(maxf(0,1.0-pow(x/r.x,2)-pow(y/r.y,2)))
+	# Preserve the original neutral reference's depth (0.104 m).
+	var neutral := 0.111*sqrt(1.0-pow(0.041/0.101,2)-pow(0.005/0.128,2))
+	return Vector3(x*side,y,surface+0.104-neutral)
+
 static func defaults(schema: Dictionary) -> Dictionary:
 	var values := {}
 	for key in schema:
@@ -112,6 +138,8 @@ static func valid(state, links: Dictionary) -> bool:
 	for a in state.actors:
 		if not fields(a,BODY) or not option(a.get("pose"),POSES.size()) or not option(a.get("color"),COLORS.size()):
 			return false
+		if a.has("face") and (not fields(a.face,FACE) or a.face.size() != FACE.size()):
+			return false
 		if colors.has(int(a.color)):
 			return false
 		colors[int(a.color)] = true
@@ -134,17 +162,21 @@ static func head_axes(a: Dictionary) -> Basis:
 	return Basis(Vector3.RIGHT,deg_to_rad(a.bend))*Basis(Vector3.UP,deg_to_rad(a.head))*Basis(Vector3.RIGHT,deg_to_rad(a.nod))
 
 # Lock both projected eye centres even across different heights and head rotations.
-static func focus(state: Dictionary, index: int, eyes := false):
+static func focus(state: Dictionary, index: int, eyes := false, angle := 0.0):
 	var a: Dictionary = state.actors[index]
 	var turn := Basis(Vector3.UP,deg_to_rad(a.turn))
 	var head := turn*head_axes(a)
 	var scale: float = a.height/1.78
 	var center: Vector3 = Vector3(a.x,0,a.z)+turn*head_center(a)*scale
 	if eyes:
-		center += head*Vector3(0,0.005,0.104)*scale
-	var angles := head.get_euler(EULER_ORDER_YXZ)
+		center += head*eye_offset(a,0)*scale
+	# Other close-up angles are relative to the same face, not the room.
+	var camera_axes := head if eyes else head*Basis(Vector3.UP,deg_to_rad(angle))
+	var angles := camera_axes.get_euler(EULER_ORDER_YXZ)
 	# Keep the lens on the actor's side of the office monitor.
 	var span := 0.87*tan(deg_to_rad(3.5 if eyes else 13.0))
+	if eyes:
+		span *= face_value(a,"eye_spacing")
 	state.view.merge({"aim_x":center.x,"aim_y":center.y,"aim_z":center.z,"distance":0.49*scale,
 		"fov":rad_to_deg(2*atan(span/0.49)),"elevation":-rad_to_deg(angles.x),"orbit":rad_to_deg(angles.y),
 		"roll":rad_to_deg(angles.z)},true)

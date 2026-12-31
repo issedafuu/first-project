@@ -36,6 +36,17 @@ var styles := ItemList.new()
 var style_text := TextEdit.new()
 var sample := TextureRect.new()
 var controls := HBoxContainer.new()
+# Review marks are deliberately session-local: every candidate must be checked
+# independently. They are not measurements of visual similarity.
+var reviewed_slots := {}
+var review_files := []
+var active_result := ""
+var role_context := Label.new()
+var role_progress := Label.new()
+var role_mark := CheckButton.new()
+var accept_button: Button
+var reject_button: Button
+var retry_button: Button
 
 func _init(editor):
 	host = editor
@@ -456,20 +467,42 @@ func review_page(row):
 	listing(left,results)
 	results.item_selected.connect(show_result)
 	var right = column(row)
-	caption(right,"Слева эталон, справа результат · нажмите для увеличения")
+	caption(right,"Эталон слева · кандидат справа · нажмите для увеличения")
 	var views = line(right)
 	menu(views,original)
-	host.action(views,"Совместить",compare)
+	host.action(views,"Совместить",compare).tooltip_text = "Наложение только для близких ракурсов; итоговое решение принимает автор."
 	original.item_selected.connect(show_reference)
+	role_context.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	right.add_child(role_context)
+	var check = line(right)
+	role_mark.text = "Лицо сверено"
+	role_mark.tooltip_text = "Отметьте только после сверки внешности именно этого героя с его эталоном."
+	role_mark.toggled.connect(mark_role)
+	check.add_child(role_mark)
+	role_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	role_progress.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	check.add_child(role_progress)
+	host.action(check,"След. герой",next_role)
 	var pair = line(right)
 	pair.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	picture(pair,reference)
 	picture(pair,candidate)
 	field(right,notes,"Замечания для повторной генерации")
 	right.add_child(controls)
-	host.action(controls,"Принять в библиотеку",decide.bind(true))
-	host.action(controls,"Отклонить",decide.bind(false))
-	host.action(controls,"Исправление…",func(): pick(retry_job,true))
+	accept_button = host.action(controls,"Принять в библиотеку",request_accept)
+	reject_button = host.action(controls,"Отклонить",decide.bind(false))
+	retry_button = host.action(controls,"Исправление…",func(): pick(retry_job,true))
+
+func current_job() -> Dictionary:
+	return book.data.jobs[jobs.selected] if jobs.selected >= 0 and jobs.selected < book.data.jobs.size() else {}
+
+func current_result() -> Dictionary:
+	return results.get_item_metadata(results.get_selected_items()[0]) if results.is_anything_selected() else {}
+
+func selected_slot() -> int:
+	if original.selected < 0 or original.selected >= review_files.size():
+		return 0
+	return int(review_files[original.selected].slot)
 
 func fill_jobs():
 	jobs.clear()
@@ -478,42 +511,143 @@ func fill_jobs():
 	if jobs.item_count:
 		jobs.select(jobs.item_count-1)
 		show_job(jobs.selected)
+	else:
+		original.clear()
+		review_files.clear()
+		reference.texture = null
+		prompt.clear()
+		fill_results()
 
 func show_job(i: int):
+	jobs.select(i)
+	results.clear()
+	candidate.texture = null
+	reviewed_slots.clear()
+	active_result = ""
 	var job: Dictionary = book.data.jobs[i]
 	prompt.text = job.prompt
 	original.clear()
 	reference.texture = null
-	for ref in job.files:
-		original.add_item(ref.name+" · "+ref.view)
+	# Compare against the exact approved revision from the job, including
+	# approved reference angles that were not sent to the generator.
+	review_files = job.files.duplicate(true)
+	for n in job.cast.size():
+		var look: Dictionary = book.find(job.cast[n].key)
+		for ref in look.refs:
+			if not review_files.any(func(f): return int(f.slot) == n+1 and f.file == ref.file and f.view == ref.view):
+				review_files.append({"file":ref.file,"view":ref.view,"slot":n+1,"name":"доп. эталон"})
+	var first_person := -1
+	for ref in review_files:
+		var slot := int(ref.slot)
+		var title_text: String = "Общее · "+ref.view+" · "+ref.name
+		if slot > 0:
+			var role: Dictionary = job.cast[slot-1]
+			var look: Dictionary = book.find(role.key)
+			title_text = "%d · %s · %s · %s" % [slot,label_for(look),ref.view,ref.name]
+			if first_person < 0:
+				first_person = original.item_count
+		original.add_item(title_text)
 	if original.item_count:
-		show_reference(0)
+		show_reference(maxi(0,first_person))
 	fill_results()
 
 func show_reference(i: int):
-	load_image(reference,book.data.jobs[jobs.selected].files[i].file)
+	original.select(i)
+	if i < 0 or i >= review_files.size():
+		reference.texture = null
+	else:
+		load_image(reference,review_files[i].file)
+	update_review_controls()
 
 func fill_results():
 	results.clear()
 	candidate.texture = null
+	active_result = ""
+	reviewed_slots.clear()
 	notes.clear()
-	notes.editable = true
-	for item in book.data.results:
-		if item.job == book.data.jobs[jobs.selected].id:
-			var state: String = {"pending":"На проверке","accepted":"Принят","rejected":"Отклонён"}[item.state]
-			var i := results.add_item(state+" · "+item.id.left(8))
-			results.set_item_metadata(i,item)
+	notes.editable = false
+	var job := current_job()
+	if not job.is_empty():
+		for item in book.data.results:
+			if item.job == job.id:
+				var state: String = {"pending":"На проверке","accepted":"Принят","rejected":"Отклонён"}[item.state]
+				var i := results.add_item(state+" · "+item.id.left(8))
+				results.set_item_metadata(i,item)
 	if results.item_count:
 		results.select(results.item_count-1)
 		show_result(results.item_count-1)
+	else:
+		update_review_controls()
 
 func show_result(i: int):
+	results.select(i)
 	var item: Dictionary = results.get_item_metadata(i)
+	if item.id != active_result:
+		reviewed_slots.clear()
+		active_result = item.id
 	notes.text = item.notes
 	notes.editable = item.state == "pending"
 	load_image(candidate,item.file)
 	if item.state == "accepted":
 		message("В библиотеке проекта — "+Brief.asset(item))
+	update_review_controls()
+
+func update_review_controls():
+	var job := current_job()
+	var item := current_result()
+	var pending: bool = item.get("state","") == "pending"
+	var slot := selected_slot()
+	var total: int = job.get("cast",[]).size()
+	var done := 0
+	for n in range(1,total+1):
+		if reviewed_slots.get(n,false):
+			done += 1
+	role_context.text = "Общий материал · не подтверждает лицо"
+	if slot > 0:
+		var look: Dictionary = book.find(job.cast[slot-1].key)
+		role_context.text = "%s · сохранить: %s" % [label_for(look),look.keep]
+		if look.avoid:
+			role_context.text += " · исключить: "+look.avoid
+	role_context.tooltip_text = role_context.text
+	role_mark.disabled = not (pending and slot > 0 and reference.texture != null and candidate.texture != null)
+	role_mark.set_pressed_no_signal(reviewed_slots.get(slot,false))
+	role_progress.text = "Сверено: %d / %d" % [done,total] if pending else "Выберите вариант на проверке"
+	role_progress.tooltip_text = "Отметьте лицо каждого героя отдельно. Одежду, позу, свет и композицию оцените самостоятельно."
+	accept_button.disabled = not (pending and total > 0 and done == total and candidate.texture != null)
+	accept_button.tooltip_text = "Сначала отметьте, что внешность каждого героя сверена. Это ручная проверка, не автоматическая оценка сходства."
+	reject_button.disabled = not pending
+	retry_button.disabled = job.is_empty()
+
+func mark_role(checked: bool):
+	var slot := selected_slot()
+	if role_mark.disabled or slot <= 0:
+		update_review_controls()
+		return
+	if checked:
+		reviewed_slots[slot] = true
+	else:
+		reviewed_slots.erase(slot)
+	update_review_controls()
+
+func next_role():
+	var job := current_job()
+	if job.is_empty():
+		return
+	var current := selected_slot()
+	for step in range(1,job.cast.size()+1):
+		var slot: int = (current+step-1) % job.cast.size()+1
+		if reviewed_slots.get(slot,false):
+			continue
+		for i in review_files.size():
+			if int(review_files[i].slot) == slot and book.intact(review_files[i].file):
+				show_reference(i)
+				return
+
+func request_accept():
+	if accept_button.disabled:
+		message("Сначала сверьте лицо каждого героя по его собственному эталону.")
+		return
+	decide(true)
 
 func submit(path: String):
 	if not book.submit(book.data.jobs[jobs.selected].id,path):
@@ -606,7 +740,12 @@ func compare():
 		top.scale = Vector2.ONE*value/100.0)
 	zoom.value = 100
 	row.add_child(zoom)
+	var blink = host.action(row,"Скрыть верх",func(): pass)
+	blink.toggle_mode = true
+	blink.tooltip_text = "Быстро переключайтесь между эталоном и наложением, не теряя масштаб и совмещение."
+	blink.toggled.connect(func(hidden): top.visible = not hidden)
 	host.action(row,"Сброс",func():
+		blink.button_pressed = false
 		top.position = Vector2.ZERO
 		zoom.value = 100
 		opacity.value = 50)

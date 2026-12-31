@@ -57,6 +57,8 @@ func _init(parent):
 	panel.host.action(frame,"Общий план",wide)
 	panel.host.action(frame,"Лицо",focus.bind(false))
 	panel.host.action(frame,"Глаза",focus.bind(true))
+	panel.host.action(frame,"¾",face_angle.bind(45.0))
+	panel.host.action(frame,"Профиль",face_angle.bind(90.0))
 	var actors = panel.line(left)
 	panel.menu(actors,actor_list)
 	actor_list.item_selected.connect(select_actor)
@@ -80,6 +82,13 @@ func _init(parent):
 	var joints = page(tabs,"Суставы")
 	for key in Model.BODY:
 		control(figure if key in ["x","z","height","turn","bend","head","nod"] else joints,key,Model.BODY[key])
+	var face = page(tabs,"Лицо")
+	var hint: Label = panel.host.label_at(face,"Только форма манекена; сверяйте с паспортом.")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for key in Model.FACE:
+		control(face,key,Model.FACE[key])
+	panel.host.action(face,"Взять форму этого облика",reuse_face)
+	panel.host.action(face,"Сбросить форму",reset_face)
 	var camera = page(tabs,"Камера")
 	var light = page(tabs,"Свет")
 	for key in Model.VIEW:
@@ -143,13 +152,15 @@ func sync():
 	poses.select(current.pose)
 	sliders.stride.editable = current.pose != 2
 	for key in sliders:
-		var value = state.view[key] if key in Model.VIEW else current[key]
+		var value = Model.face_value(current,key) if key in Model.FACE else (state.view[key] if key in Model.VIEW else current[key])
 		sliders[key].set_value_no_signal(value)
 		numbers[key].text = str(snappedf(value,0.01))
 	request_preview()
 
 func change(value: float, key: String):
 	var target: Dictionary = state.view if key in Model.VIEW else state.actors[selected]
+	if key in Model.FACE:
+		target = target.get_or_add("face",Model.defaults(Model.FACE))
 	target[key] = value
 	numbers[key].text = str(snappedf(value,0.01))
 	request_preview()
@@ -216,6 +227,34 @@ func focus(eyes: bool):
 	Model.focus(state,selected,eyes)
 	sync()
 
+func face_angle(angle: float):
+	Model.focus(state,selected,false,angle)
+	sync()
+
+func reset_face():
+	state.actors[selected].erase("face")
+	sync()
+
+# Reuse only from exactly the same approved look revision. In case of
+# competing authored shapes, never select one silently.
+func reuse_face() -> bool:
+	var current: Dictionary = state.actors[selected]
+	if current.key.is_empty():
+		message("Привяжите утверждённый облик, чтобы найти его форму")
+		return false
+	var variants := []
+	for saved: Dictionary in panel.book.data.get("stages",{}).values():
+		for other: Dictionary in saved.actors:
+			if other.key == current.key and other.has("face") and not variants.has(other.face):
+				variants.append(other.face)
+	if variants.size() != 1:
+		message("Нет сохранённой формы этого облика" if variants.is_empty() else "Найдены разные формы этого облика; возьмите копию нужной карточки")
+		return false
+	current.face = variants[0].duplicate(true)
+	sync()
+	message("Форма скопирована из сохранённой фигуры того же облика")
+	return true
+
 func add_actor():
 	if state.actors.size() >= Model.MAX_ACTORS:
 		message("В кадре уже шесть фигур")
@@ -247,7 +286,12 @@ func remove_actor():
 	select_actor(maxi(0,selected-1))
 
 func bind_look(i: int):
-	state.actors[selected].key = Brief.key(panel.book.data.looks[i-1]) if i else ""
+	var current: Dictionary = state.actors[selected]
+	var next := Brief.key(panel.book.data.looks[i-1]) if i else ""
+	if not current.key.is_empty() and current.key != next and current.has("face"):
+		current.erase("face")
+		message("Облик изменён: форма манекена сброшена")
+	current.key = next
 	sync()
 
 func change_color(i: int):

@@ -49,6 +49,47 @@ func geometry():
 			var eye := closeup.get_pixel(roundi(screen.x),90)
 			var brow := closeup.get_pixel(roundi(screen.x),70)
 			assert(eye.r+0.12 < brow.r)
+	# Neutral v1 saves have no face field; explicit defaults must render identically.
+	stage = Model.fresh()
+	a = stage.actors[0]
+	assert(not a.has("face") and Model.valid(stage,{}))
+	Model.focus(stage,0)
+	var neutral := renderer.render(stage,160).get_data()
+	a.face = Model.defaults(Model.FACE)
+	assert(neutral == renderer.render(stage,160).get_data())
+	# Adjustable proportions are retained across pose changes and rendered angles.
+	a.face.merge({"face_width":1.12,"face_length":0.92,"jaw_width":0.79,"eye_spacing":1.17,"nose_projection":1.22},true)
+	var proportions: Dictionary = a.face.duplicate(true)
+	for angle in [0.0,45.0,90.0,-45.0,-90.0]:
+		Model.focus(stage,0,false,angle)
+		assert(Model.valid(stage,{}))
+		var shaped := renderer.render(stage,160).get_data()
+		var legacy := stage.duplicate(true)
+		legacy.actors[0].erase("face")
+		assert(shaped != renderer.render(legacy,160).get_data())
+	Model.pose(a,1)
+	assert(a.face == proportions)
+	# Eye montage aligns independently of morphology and posture.
+	for spacing in [0.8,1.2]:
+		a.face.eye_spacing = spacing
+		a.head = 24
+		a.nod = -15
+		Model.focus(stage,0,true)
+		var closeup := renderer.render(stage,320)
+		for side in [-1,1]:
+			var mark := Model.head_center(a)+Model.head_axes(a)*Model.eye_offset(a,side)
+			var screen := renderer.project(renderer.camera*renderer.local*mark)
+			assert(absf(screen.x-(160+side*69.35)) < 0.1 and absf(screen.y-90) < 0.1)
+			var eye := closeup.get_pixel(roundi(screen.x),90)
+			var brow := closeup.get_pixel(roundi(screen.x),70)
+			assert(eye.r+0.12 < brow.r)
+	a.face.eye_spacing = NAN
+	assert(not Model.valid(stage,{}))
+	a.face = proportions
+	a.face.erase("jaw_width")
+	assert(not Model.valid(stage,{}))
+	a.erase("face")
+	assert(Model.valid(stage,{}))
 	var pair := Model.preset(3)
 	var before := renderer.render(pair,160).get_data()
 	pair.actors.reverse()
@@ -97,10 +138,15 @@ func run():
 	stage.orbit(wheel)
 	assert(stage.state.view.distance < 3.8)
 	stage.sliders.nod.value = 11
+	stage.sliders.eye_spacing.value = 1.15
+	stage.sliders.jaw_width.value = 0.88
 	assert(stage.state.actors[0].nod == 11)
+	assert(is_equal_approx(stage.state.actors[0].face.eye_spacing,1.15))
+	stage.face_angle(45.0)
 	assert(stage.save_stage())
 	var copy := projects.send(temp,"Без рисунков",nodes,base)
 	assert(copy and Brief.new(copy).data.stages.start.actors[0].nod == 11)
+	assert(is_equal_approx(Brief.new(copy).data.stages.start.actors[0].face.eye_spacing,1.15))
 	var first: String = stage.export_png(temp)
 	var image := Image.load_from_file(first)
 	assert(image.get_size() == Vector2i(1280,720))
@@ -115,6 +161,8 @@ func run():
 	panel = editor.show_characters()
 	stage = panel.open_blocking()
 	assert(stage.state.actors[0].nod == 11)
+	assert(is_equal_approx(stage.sliders.eye_spacing.value,1.15))
+	assert(not stage.reuse_face())
 	assert(Renderer.new().render(stage.state,1280).get_data() == image.get_data())
 	var broken: Dictionary = panel.book.data.duplicate(true)
 	broken.stages.start.actors[0].key = "unknown"
@@ -122,6 +170,8 @@ func run():
 	broken.stages.start = Model.preset(1)
 	broken.stages.start.view.distance = -1
 	assert(not Brief.valid(broken))
+	stage.reset_face()
+	assert(not stage.state.actors[0].has("face"))
 	stage.hide()
 	await process_frame
 	for who in ["Джимми","Друг"]:
@@ -150,6 +200,7 @@ func run():
 	stage = panel.open_blocking()
 	stage.select_actor(1)
 	stage.sliders.head.value = -12
+	stage.sliders.face_width.value = 1.1
 	stage.send()
 	await process_frame
 	assert(panel.cast.size() == 2 and panel.extras.size() == 2)
@@ -183,6 +234,7 @@ func run():
 	picker.confirmed.emit()
 	picker.hide()
 	assert(stage.state.actors.size() == 2 and stage.state.actors[1].head == -12)
+	assert(is_equal_approx(stage.state.actors[1].face.face_width,1.1))
 	stage.restore()
 	assert(stage.state.actors.size() == 1)
 	stage.copy_stage("start")
@@ -191,6 +243,17 @@ func run():
 	assert(stage.save_stage())
 	assert(panel.book.data.stages.start.actors[1].head == -12)
 	assert(panel.book.data.stages.next.actors[1].head == 25)
+	stage.reset_face()
+	assert(stage.reuse_face())
+	assert(is_equal_approx(stage.state.actors[1].face.face_width,1.1))
+	stage.sliders.face_width.value = 0.9
+	assert(stage.save_stage())
+	stage.reset_face()
+	assert(not stage.reuse_face()) # Two saved shapes for the same look.
+	assert(not stage.state.actors[1].has("face"))
+	stage.sliders.face_width.value = 0.88
+	stage.bind_look(1)
+	assert(not stage.state.actors[1].has("face"))
 	assert(panel.book.data.stages.start.actors[0].key == panel.book.data.stages.next.actors[0].key)
 	assert(panel.book.data.stages.start.view == panel.book.data.stages.next.view)
 	assert(editor.doc.nodes == nodes)

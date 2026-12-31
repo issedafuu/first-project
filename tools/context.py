@@ -11,7 +11,7 @@ os.chdir(root)
 TOPICS = {
     "transfer": ("Перенос постановки", "editor/transfer.gd editor/editor.gd editor/document.gd editor/writer.gd editor/blocking_dialog.gd visual/picture.gd", "test_transfer test_writer test_frames test_camera test_keyframes test_blocking test_publish"),
     "blocking": ("3D-площадка", "editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd", "test_blocking test_identity test_projects test_publish"),
-    "identity": ("Паспорта и генерация", "editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd", "test_identity test_projects test_publish"),
+    "identity": ("Паспорта и генерация", "editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd", "test_identity test_identity_generation test_identity_review test_identity_history test_projects test_publish"),
     "story": ("Ветвление и повторы", "story.gd validate.gd editor/rule.gd tools/trace.gd", "test test_rules test_save test_audit"),
     "graph": ("Карточки и поиск", "editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd", "test_editor test_navigation test_rules test_writer"),
     "audit": ("Маршруты", "editor/audit.gd editor/report.gd tools/audit.gd", "test_audit test_rules"),
@@ -153,6 +153,9 @@ def verify():
         ("test.gd", [], "PASS both routes and restart"),
         ("test_blocking.gd", [], "PASS blocking workflow"),
         ("test_identity.gd", [], "PASS identity workflow"),
+        ("test_identity_generation.gd", [], "PASS identity generation reference ranking"),
+        ("test_identity_review.gd", [], "PASS identity review gates, revisions and candidate isolation"),
+        ("test_identity_history.gd", [], "PASS identity history"),
         ("test_save.gd", [], "PASS save replay and types"),
         ("test_editor.gd", [], "PASS editor roundtrip"),
         ("test_projects.gd", [], "PASS isolated projects"),

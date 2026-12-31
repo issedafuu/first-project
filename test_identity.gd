@@ -89,8 +89,13 @@ func run():
 	await process_frame
 	assert(panel.looks.item_count == 4)
 	panel.tabs.current_tab = 1
+	assert(panel.style.selected == 0 and not panel.uses_graphite())
+	panel.style.select(panel.style.item_count-1)
+	panel.fill_styles()
+	assert(panel.uses_graphite())
 	panel.style_text.text = "Акварель"
 	panel.save_style(first)
+	assert(panel.style.selected == 1 and not panel.uses_graphite())
 	panel.tabs.current_tab = 2
 	for i in [0,2,3]:
 		panel.choices.select(i)

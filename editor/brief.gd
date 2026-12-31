@@ -3,6 +3,11 @@ extends "res://editor/identity.gd"
 # Reference selection is deterministic and never removes a reference explicitly
 # chosen by the author. A view hint only changes which reference is read first.
 # Keep the original localized labels in the old manifest's file/view pairs.
+# Text only. A drawing technique never supplies a face or an approved reference.
+const GRAPHITE_ID := "ne-po-puti-graphite-v1"
+const GRAPHITE_NAME := "Не по пути · Графит на тёплой бумаге"
+const GRAPHITE_PROMPT := """Чёрно-белая манга на тёплой бумаге цвета слоновой кости. Оставь светлые участки открытыми. Силуэт и одежду собирай в большие почти чёрные пятна. Тени строй сухим графитом, направленной и перекрёстной штриховкой с просветами бумаги. В волосах оставляй тонкие светлые росчерки. Лицо рисуй экономно, тонким прерывистым контуром. Самые точные тёмные акценты оставь векам и взгляду. Сохрани индивидуальные пропорции и видимые метки по паспорту. Не превращай зерно бумаги в отметины кожи. Без глянца, цветных бликов, растровой сетки, рамок и надписей."""
+
 const FACE_VIEWS = ["Лицо","Анфас","Три четверти","Профиль"]
 
 static func requested_view(direction: String) -> String:
@@ -80,11 +85,11 @@ static func reference_role(view: String, primary: bool) -> String:
 		return "pose"
 	return "detail"
 
-func build(project: String, scene: String, goal: String, cast: Array, extras := [], style := 0) -> Dictionary:
+func build(project: String, scene: String, goal: String, cast: Array, extras := [], style := 0, graphite := false) -> Dictionary:
 	error = "Укажите задачу кадра и добавьте персонажа"
 	if locked or recovered or not goal.strip_edges() or cast.is_empty() or not scene:
 		return {}
-	if style < 0 or style > data.styles.size():
+	if style < 0 or style > data.styles.size() or (graphite and style != 0):
 		error = "Выберите утверждённую версию стиля"
 		return {}
 	var job := {"id":uid(),"project":project,"scene":scene,"goal":goal.strip_edges(),
@@ -95,7 +100,10 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		"Изменяй только необходимые для задачи позу, мимику, взгляд, ракурс, свет и явно указанную одежду. Не меняй лицо вслед за одеждой, схемой постановки или образцом стиля.",
 		"Каждая роль имеет отдельный номер и набор эталонов. Не переноси признаки, пропорции, возраст и одежду между номерами, даже если имена совпадают."])
 	job.style = style
-	if style > 0:
+	if graphite:
+		job.style_preset = GRAPHITE_ID
+		lines.append(GRAPHITE_NAME + " · " + GRAPHITE_PROMPT)
+	elif style > 0:
 		var design: Dictionary = data.styles[style-1]
 		lines.append("Стиль проекта — "+design.text+" (штрих, цвет и фактура, не источник внешности).")
 		append_file(job,lines,{"file":design.file,"view":"Стиль"},0)

@@ -38,6 +38,12 @@ func run():
 		{"key":Brief.key(second),"outfit":"Пальто","direction":"Справа, анфас, улыбка","refs":[front]}
 	]
 	var unchanged := cast.duplicate(true)
+	var plain := book.build("project","scene","Кадр",cast)
+	var ink := book.build("project","scene","Кадр",cast,[],0,true)
+	assert(ink.style == 0 and ink.style_preset == Brief.GRAPHITE_ID)
+	assert(ink.prompt.contains(Brief.GRAPHITE_PROMPT) and not plain.prompt.contains(Brief.GRAPHITE_PROMPT))
+	assert(ink.files == plain.files and ink.cast == plain.cast)
+	assert(book.build("project","scene","Кадр",cast,[],1,true).is_empty())
 	var job := book.build("project","scene","Кадр",cast,[stage],1)
 	assert(not job.is_empty() and cast == unchanged)
 	assert(job.cast[0].requested_view == "Профиль" and job.cast[0].requested_view_available)
@@ -81,6 +87,10 @@ func run():
 	assert(book.build("project","scene","Кадр",cast,[],2).is_empty())
 	assert(Brief.requested_view("3/4, full body") == "Три четверти")
 	assert(Brief.requested_view("Close-up, smile") == "Лицо")
+	var ink_dir := book.export_job(temp,ink)
+	assert(not ink_dir.is_empty())
+	assert(Brief.Storage.read(ink_dir+"/manifest.json").style_preset == Brief.GRAPHITE_ID)
+	assert(Brief.new(temp+"/project").data.jobs.back().prompt == ink.prompt)
 	# Wrong bytes cannot be exported even though an old reference key exists.
 	assert(DirAccess.remove_absolute(book.folder.path_join(face.file)) == OK)
 	assert(book.export_job(temp,missing_angle).is_empty())

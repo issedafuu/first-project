@@ -346,14 +346,18 @@ func save_style(path: String):
 		message(book.error)
 		return
 	fill_styles()
-	style.select(style.item_count-1)
+	style.select(book.data.styles.size())
 	message("Стиль сохранён. Выберите версию в задании.")
 
 func show_style(i: int):
 	style_text.text = book.data.styles[i].text
 	load_image(sample,book.data.styles[i].file)
 
+func uses_graphite() -> bool:
+	return style.selected >= 0 and style.get_item_metadata(style.selected) == Brief.GRAPHITE_ID
+
 func fill_styles():
+	var keep_graphite := uses_graphite()
 	var previous := style.selected
 	style.clear()
 	styles.clear()
@@ -365,7 +369,15 @@ func fill_styles():
 	if styles.item_count:
 		styles.select(styles.item_count-1)
 		show_style(styles.item_count-1)
-	style.select(previous if previous >= 0 else style.item_count-1)
+	# Keep indices 0..N identical to historical style revisions.
+	style.add_item(Brief.GRAPHITE_NAME)
+	var preset_index := style.item_count-1
+	style.set_item_metadata(preset_index,Brief.GRAPHITE_ID)
+	style.get_popup().set_item_tooltip(preset_index,Brief.GRAPHITE_PROMPT)
+	if keep_graphite:
+		style.select(preset_index)
+	else:
+		style.select(previous if previous >= 0 else book.data.styles.size())
 
 func preparation(row):
 	var left = column(row)
@@ -527,7 +539,8 @@ func prepare_export():
 	prompt_box.popup_centered()
 
 func export_task(parent: String):
-	var job: Dictionary = book.build(host.project_id,host.doc.selected,goal.text,cast,extras,style.selected)
+	var graphite := uses_graphite()
+	var job: Dictionary = book.build(host.project_id,host.doc.selected,goal.text,cast,extras,0 if graphite else style.selected,graphite)
 	if job.is_empty():
 		message(book.error)
 		return

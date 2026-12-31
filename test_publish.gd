@@ -108,6 +108,25 @@ func run():
 	assert(handoff != "")
 	var transferred := projects.receive(handoff+"/project.json")
 	assert(transferred != "")
+	assert(Projects.Storage.read(handoff+"/project.json").author_identity)
+	assert(projects.metadata(transferred).author_identity)
+	# If the entire catalogue is lost, the author-copy marker prevents it
+	# from silently turning into a legacy reader package.
+	assert(DirAccess.rename_absolute(handoff+"/identity",temp+"/detached") == OK)
+	assert(projects.receive(handoff+"/project.json") == "" and projects.error.contains("каталога паспортов"))
+	assert(projects.send(temp,"No frames yet",{"start":{"text":"A"}},handoff) == "" and projects.error.contains("каталога паспортов"))
+	assert(DirAccess.rename_absolute(temp+"/detached",handoff+"/identity") == OK)
+	# Failure after copying runtime media must leave neither a project nor
+	# a partial author folder; source assets must not be changed.
+	var lost: String = handoff+"/identity/"+projected.cast[0].projection.file
+	assert(DirAccess.rename_absolute(lost,temp+"/lost.png") == OK)
+	assert(projects.send(temp+"/failed","Partial",generated,handoff) == "" and projects.error.contains("паспорта"))
+	var failed_dir := DirAccess.open(temp+"/failed")
+	assert(failed_dir != null)
+	failed_dir.include_hidden = true
+	assert(failed_dir.get_directories().is_empty() and failed_dir.get_files().is_empty())
+	assert(FileAccess.get_sha256(handoff+"/art/"+pending) == ref.file.get_basename())
+	assert(DirAccess.rename_absolute(temp+"/lost.png",lost) == OK)
 	var copied_book := Brief.new(projects.folder_for(transferred))
 	assert(copied_book.intact(ref.file))
 	assert(FileAccess.get_sha256(projects.folder_for(transferred)+"/art/"+pending) == ref.file.get_basename())

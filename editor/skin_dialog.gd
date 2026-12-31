@@ -154,7 +154,7 @@ func switch_zone(index: int):
 func suggest_zone():
 	var proposal := SurfaceMap.suggest(portrait,face,turn,zones[zone_key],anchor_marks)
 	if proposal.is_empty():
-		inform("Участок может быть скрыт. Проверьте видимость и поставьте точки вручную.")
+		inform("Подсказка ненадёжна: скрытая/неполная фактура или сильное отличие меток. Сверьте участок и, если виден, разметьте вручную.")
 		return
 	left.marks = proposal
 	left.drag = -1

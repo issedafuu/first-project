@@ -261,7 +261,8 @@ static func suggest(portrait: Image, face: Dictionary, turn: Dictionary, zone: A
 		return []
 	var depth := PackedFloat32Array()
 	const N = 512
-	if not render(portrait,face,turn,N,depth):
+	var guide := render(portrait,face,turn,N,depth)
+	if not guide:
 		return []
 	var rotation := orientation(turn)
 	var end := Face.chin(face.marks)
@@ -286,7 +287,7 @@ static func suggest(portrait: Image, face: Dictionary, turn: Dictionary, zone: A
 		if col<0 or row<0 or col>=N or row>=N:
 			return []
 		var front := depth[row*N+col]
-		if not is_finite(front) or front-p.z > 2.0:
+		if not is_finite(front) or front-p.z > 2.0 or guide.get_pixel(col,row).a < 0.99:
 			return []
 		projected.append(Vector2(p.x,p.y))
 	var chin := project(vertex(COLUMNS/2,ROWS,turn),rotation,N)
@@ -297,6 +298,14 @@ static func suggest(portrait: Image, face: Dictionary, turn: Dictionary, zone: A
 	for m in target.marks:
 		marks.append(Vector2(m[0],m[1]))
 	var fit := Transform2D(marks[1]-marks[0],marks[2]-marks[0],marks[0])*base.affine_inverse()
+	# The three landmarks produce an exact affine fit even for absurd
+	# stretches. Reject underconstrained anatomy instead of presenting it
+	# as reliable. The Frobenius/determinant ratio is scale and roll invariant
+	# and equals k + 1/k for singular-value ratio k.
+	var det := fit.determinant()
+	const MAX_STRETCH = 1.8
+	if det <= 0.000001 or (fit.x.length_squared()+fit.y.length_squared())/det > MAX_STRETCH+1.0/MAX_STRETCH:
+		return []
 	var result := []
 	for i in range(2,6):
 		var q := fit*projected[i]

@@ -86,7 +86,7 @@ func run():
 	panel.submit(other)
 	assert(panel.reviewed_slots.is_empty() and panel.accept_button.disabled)
 	panel.show_result(0)
-	assert(panel.reviewed_slots.is_empty() and panel.accept_button.disabled)
+	assert(panel.reviewed_slots.size()==2 and not panel.accept_button.disabled)
 	panel.notes.text = "Не тот профиль"
 	panel.decide(false)
 	assert(panel.reject_button.disabled and panel.accept_button.disabled)

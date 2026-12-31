@@ -20,6 +20,19 @@ static func requested_view(direction: String) -> String:
 				return pair[0]
 	return ""
 
+# Only warn on a clear disagreement: the natural-language angle hints are coarse.
+# A generated projection never establishes a new approved viewpoint.
+static func projection_conflicts(requested: String, yaw: float) -> bool:
+	var angle := absf(yaw)
+	match requested:
+		"Анфас":
+			return angle > 20.0
+		"Три четверти":
+			return angle < 15.0 or angle > 75.0
+		"Профиль":
+			return angle < 60.0
+	return false
+
 static func requests_expression(direction: String) -> bool:
 	var hint := direction.to_lower()
 	for phrase in ["улыб","груст","радост","злост","страх","удивл","эмоц","мимик","нейтрал","smil","sad","angr","fear","surpris","expression","neutral"]:
@@ -126,7 +139,11 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 				error = "Один портрет закреплён за разными персонажами. Проверьте паспорта."
 				return {}
 			portraits[head.file] = look.character_id
-			refs = refs.filter(func(r): return r.file not in [look.face.ref.file,head.file])
+			# The crop replaces the original face-view image, but an explicitly
+			# selected source sheet (body, pose, sketch or detail) has different
+			# useful context and must keep its own label and bytes.
+			refs = refs.filter(func(r):
+				return r.file != head.file and (r.file != look.face.ref.file or r.view not in FACE_VIEWS))
 			refs.push_front(head)
 			job.cast[i].face = head.file
 			if role.has("turn"):
@@ -149,7 +166,7 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		# A pinned crop retains the source angle even though its view label is "Лицо".
 		# An approximate projected surface is not an independently approved angle.
 		var source_view: String = look.get("face",{}).get("ref",{}).get("view","")
-		job.cast[i].requested_view_available = requested.is_empty() or source_view == requested or refs.any(func(ref): return ref.view == requested)
+		job.cast[i].requested_view_available = requested.is_empty() or (source_view in FACE_VIEWS and source_view == requested) or refs.any(func(ref): return ref.view == requested)
 		job.cast[i].expression_requested = emotion
 		job.cast[i].expression_reference_available = refs.any(func(ref): return ref.view == "Эмоции")
 		job.cast[i].primary_reference = ""
@@ -157,13 +174,18 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			var primary: bool = job.cast[i].primary_reference.is_empty() and ref.view in FACE_VIEWS
 			var guide: bool = ref == job.cast[i].get("projection")
 			var name := append_file(job,lines,ref,i+1,"surface_projection" if guide else reference_role(ref.view,primary))
+			if look.has("face") and ref.file == look.face.ref.file and ref.file != look.face.crop.file:
+				lines.append("Файл %s — исходный лист №%d для фигуры, причёски или деталей. Используй лишь утверждённые элементы этого героя; не копируй посторонних людей, фон, одежду вопреки заданию или лицо вместо вырезанного портрета." % [name,i+1])
 			if guide:
 				var turn: Dictionary = job.cast[i].turn
 				lines.append("Для №%d файл %s показывает проекцию кожи. Поворот носа по экрану %.1f° %s, наклон %.1f° %s. Эта приближённая проекция задаёт расположение видимых отметин, а не новый утверждённый портрет. Сохрани веснушки, шрамы, постоянные складки и различимые в эталоне поры относительно века, переносицы и скул. Не добавляй невидимые в оригинале поры. Не дорисовывай скрытые или перекрытые детали и не отражай их на другую щёку. Игнорируй обрезку, прозрачный край и пустые области. Свет и тени перестрой по задаче, не копируй освещение проекции. В чёрно-белой манге передавай отметины штрихом или тоном утверждённого стиля, не навязывай цвет или фотореализм. Глубину и форму мимических складок адаптируй к выражению." % [i+1,name,absf(turn.yaw),"без поворота" if is_zero_approx(turn.yaw) else ("влево" if turn.yaw < 0 else "вправо"),absf(turn.pitch),"без наклона" if is_zero_approx(turn.pitch) else ("вверх" if turn.pitch < 0 else "вниз")])
+				if projection_conflicts(requested,turn.yaw):
+					lines.append("Внимание: заданный текстом ракурс «%s» расходится с углом проекции. Проекция не подтверждает этот ракурс; используй её только как приблизительную схему видимых деталей и уточни разногласие перед окончательной генерацией." % requested)
 			if primary:
 				job.cast[i].primary_reference = name
 		if look.has("face"):
-			lines.append("Главный портрет №%d — %s (исходный ракурс: %s). Сохрани черты и возраст с этого портрета. Другие ракурсы уточняют объём, позу и выражение." % [i+1,job.cast[i].primary_reference,source_view])
+			var label := "исходный ракурс" if source_view in FACE_VIEWS else "исходный лист"
+			lines.append("Главный портрет №%d — %s (%s: %s). Сохрани черты и возраст с этого портрета. Другие ракурсы уточняют объём, позу и выражение." % [i+1,job.cast[i].primary_reference,label,source_view])
 		elif job.cast[i].primary_reference:
 			lines.append("Основной эталон лица — "+job.cast[i].primary_reference+". Остальные эталоны уточняют объём лица, мимику, фигуру и детали; не заменяют его.")
 		else:

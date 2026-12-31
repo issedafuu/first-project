@@ -44,6 +44,8 @@ var controls := HBoxContainer.new()
 # the candidate record. Neither is an automatic measurement of similarity.
 # Keep unpublished correction notes isolated per candidate within this window.
 var draft_notes := {}
+# Candidate ID -> cast slot -> exact reviewed reference file. Session-only.
+var draft_marks := {}
 var reviewed_slots := {}
 var review_files := []
 var active_result := ""
@@ -570,7 +572,7 @@ func review_page(row):
 	right.add_child(role_context)
 	var check = line(right)
 	role_mark.text = "Лицо сверено"
-	role_mark.tooltip_text = "Отметьте только после сверки внешности именно этого героя с его эталоном."
+	role_mark.tooltip_text = "Ручная отметка для этого варианта и выбранного эталона; сохраняется в открытом окне до решения. Не является измерением сходства."
 	role_mark.toggled.connect(mark_role)
 	check.add_child(role_mark)
 	role_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -697,15 +699,41 @@ func show_result(i: int):
 	notes.text = draft_notes.get(item.id,item.notes) if notes.editable else item.notes
 	if not notes.editable:
 		draft_notes.erase(item.id)
+		draft_marks.erase(item.id)
 	load_image(candidate,item.file)
 	if item.state == "accepted":
 		message("В библиотеке проекта — "+Brief.asset(item))
 	update_review_controls()
 
+# Only restore manual decisions for this pending candidate and the precise
+# reference actually inspected. A different surviving angle cannot substitute
+# for a missing reference. Pinned checks remain in the identity book.
+func restore_manual_marks(job: Dictionary, item: Dictionary):
+	if item.get("state","") != "pending":
+		return
+	var marks: Dictionary = draft_marks.get(item.id,{})
+	var candidate_ok: bool = candidate.texture != null and (marks.is_empty() or book.intact(item.file))
+	if not candidate_ok:
+		marks.clear()
+		candidate.texture = null
+	for n in range(1,job.cast.size()+1):
+		if job.cast[n-1].has("face"):
+			continue
+		reviewed_slots.erase(n)
+		if marks.has(n):
+			var file: String = marks[n]
+			if review_files.any(func(ref): return int(ref.slot) == n and ref.file == file) and book.intact(file):
+				reviewed_slots[n] = true
+			else:
+				marks.erase(n)
+	if marks.is_empty():
+		draft_marks.erase(item.id)
+
 func update_review_controls():
 	var job := current_job()
 	var item := current_result()
 	var pending: bool = item.get("state","") == "pending"
+	restore_manual_marks(job,item)
 	var slot := selected_slot()
 	var total: int = job.get("cast",[]).size()
 	var done := 0
@@ -749,10 +777,18 @@ func mark_role(checked: bool):
 	if role_mark.disabled or slot <= 0:
 		update_review_controls()
 		return
+	var item := current_result()
+	var marks: Dictionary = draft_marks.get(item.id,{})
 	if checked:
-		reviewed_slots[slot] = true
+		var file: String = review_files[original.selected].file
+		if not book.intact(file) or not book.intact(item.file):
+			message("Эталон или кандидат изменён. Верните точный файл и проверьте снова.")
+			marks.erase(slot)
+		else:
+			marks[slot] = file
 	else:
-		reviewed_slots.erase(slot)
+		marks.erase(slot)
+	draft_marks[item.id] = marks
 	update_review_controls()
 
 func next_role():
@@ -770,6 +806,7 @@ func next_role():
 				return
 
 func request_accept():
+	update_review_controls()
 	if accept_button.disabled:
 		message("Сначала сверьте лицо каждого героя по его собственному эталону.")
 		return
@@ -792,6 +829,7 @@ func decide(accept: bool):
 		message(book.error)
 		return
 	draft_notes.erase(item.id)
+	draft_marks.erase(item.id)
 	notes.editable = false
 	fill_results()
 	results.select(i)

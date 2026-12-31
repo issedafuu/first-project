@@ -73,6 +73,19 @@ func geometry():
 	assert(Map.suggest(img,face,Map.pose(0),CHEEK,face) == CHEEK)
 	assert(Map.suggest(img,face,Map.pose(65),CHEEK,face).is_empty())
 	assert(Map.suggest(img,face,Map.pose(32),CHEEK,face).size() == 4)
+	# The landmark record is individually valid, but the fit to this
+	# portrait would shrink vertical anatomy by roughly 3x.
+	var squeezed := Face.record(img,[[136,190],[264,190],[200,260]])
+	assert(Face.valid_marks(squeezed))
+	assert(Map.suggest(img,face,Map.pose(0),CHEEK,squeezed).is_empty())
+	# Uniform scale is not a deformation or an identity error.
+	var smaller := Face.record(img,[[168,195],[232,195],[200,293]])
+	assert(Map.suggest(img,face,Map.pose(0),CHEEK,smaller).size() == 4)
+	# A transparent hole in the approved portrait is not observed skin.
+	var incomplete := img.duplicate() as Image
+	incomplete.fill_rect(Rect2i(117,238,28,30),Color.TRANSPARENT)
+	assert(Map.suggest(incomplete,face,Map.pose(0),CHEEK,face).is_empty())
+
 	var beside_nose := [[225,235],[238,235],[238,255],[225,255]]
 	assert(Map.suggest(img,face,Map.pose(0),beside_nose,face) == beside_nose)
 	assert(Map.suggest(img,face,Map.pose(42),beside_nose,face).is_empty())

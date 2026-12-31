@@ -80,6 +80,10 @@ static func references(nodes: Dictionary) -> Dictionary:
 # Frame IDs minted by the identity workflow must not silently become ordinary
 # editable media while their project still has a passport catalogue.
 # A legacy project/reader package without author data remains playable/importable.
+static func requires_identity(source: String) -> bool:
+	var meta = Storage.read(source.path_join("project.json"))
+	return meta is Dictionary and meta.get("author_identity",false) == true
+
 static func identity_provenance(source: String, refs: Dictionary) -> Dictionary:
 	var generated := []
 	for ref in refs:
@@ -95,7 +99,7 @@ static func identity_provenance(source: String, refs: Dictionary) -> Dictionary:
 		# A reader package has no identity directory at all. An author
 		# project with residual passport assets but no catalogue cannot be
 		# treated as a legacy package: no accepted frame can be verified.
-		if DirAccess.dir_exists_absolute(book.folder):
+		if DirAccess.dir_exists_absolute(book.folder) or requires_identity(source):
 			return {"error":"Нет каталога паспортов. Восстановите book.json перед переносом или выпуском кадра.","hashes":{}}
 		return {"error":"","hashes":{}}
 	var approved := {}
@@ -127,8 +131,16 @@ func create(title: String, nodes: Dictionary, source := "user://", release_id :=
 	error = provenance.error
 	if error:
 		return ""
+	var author_copy := not release_id and copy_author and source != "user://" and DirAccess.dir_exists_absolute(source)
+	if author_copy and requires_identity(source):
+		var book := Identity.new(source)
+		if book.locked or (book.revision.is_empty() and not book.recovered):
+			error = "Нет каталога паспортов. Восстановите book.json перед переносом проекта."
+			return ""
 	var id := Crypto.new().generate_random_bytes(16).hex_encode()
-	var folder := folder_for(id)
+	# Only publish an ID after all media, passports and metadata have been
+	# copied; an interrupted transfer must not appear as a playable project.
+	var folder := root.path_join(".copy-"+id)
 	error = "Не удалось создать проект"
 	if DirAccess.make_dir_recursive_absolute(root) != OK or DirAccess.make_dir_absolute(folder) != OK:
 		return ""
@@ -145,21 +157,46 @@ func create(title: String, nodes: Dictionary, source := "user://", release_id :=
 	var meta := {"version":VERSION,"title":title.strip_edges()}
 	if release_id:
 		meta.id = release_id
-	if not Storage.write(folder.path_join("story.json"),nodes) or not Storage.write(folder.path_join("project.json"),meta):
-		discard_new(folder,refs)
-		return ""
-	if not release_id and copy_author and source != "user://" and DirAccess.dir_exists_absolute(source):
+	if author_copy:
 		error = Identity.new(source).transfer(folder)
 		if error:
-			DirAccess.remove_absolute(folder.path_join("project.json"))
 			discard_new(folder,refs)
 			return ""
+		# The author catalogue is mutable, so mark its presence, not a stale
+		# hash. This distinguishes a damaged author copy from a reader export.
+		if FileAccess.file_exists(folder.path_join("identity/book.json")):
+			meta.author_identity = true
+		elif requires_identity(source):
+			error = "Не удалось перенести каталог паспортов"
+			discard_new(folder,refs)
+			return ""
+	error = "Не удалось завершить копирование проекта"
+	if not Storage.write(folder.path_join("story.json"),nodes) or not Storage.write(folder.path_join("project.json"),meta) or DirAccess.dir_exists_absolute(folder_for(id)) or FileAccess.file_exists(folder_for(id)) or DirAccess.rename_absolute(folder,folder_for(id)) != OK:
+		discard_new(folder,refs)
+		return ""
 	error = ""
 	return id
 
-func discard_new(folder: String, refs: Dictionary):
-	for name in refs.keys() + ["story.json","story.json.tmp","story.json.bak","project.json","project.json.tmp","project.json.bak","art","audio"]:
+# Only used for a new staging folder owned by this copy/release attempt.
+# Roll back unreferenced accepted art and partial identity assets too, without
+# following links if a staging entry was replaced by a link.
+func discard_new(folder: String, _refs: Dictionary):
+	var parent := DirAccess.open(folder.get_base_dir())
+	if parent and parent.is_link(folder.get_file()):
+		DirAccess.remove_absolute(folder)
+		return
+	var dir := DirAccess.open(folder)
+	if not dir:
+		return
+	dir.include_hidden = true
+	for name in dir.get_files():
 		DirAccess.remove_absolute(folder.path_join(name))
+	for name in dir.get_directories():
+		var path := folder.path_join(name)
+		if dir.is_link(name):
+			DirAccess.remove_absolute(path)
+		else:
+			discard_new(path,{})
 	DirAccess.remove_absolute(folder)
 
 # A handoff is an ordinary project folder. Never enumerate or import unrelated files.

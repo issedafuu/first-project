@@ -1,8 +1,9 @@
 extends RefCounted
 
-# A portable pair of oriented landmarks and 2D measurements. No dependency
+# Portable pairs of oriented landmarks and 2D measurements. No dependency
 # on the authoring application, scene graph, project storage or network.
-const VERSION = 1
+const VERSION = 2
+const MAX_FRAMES = 6
 const MAX_GUIDES = 16
 const BAND = "Окружение · полоса"
 const KINDS = ["Лицо","Фигура","Вещь","Окружение",BAND]
@@ -41,28 +42,60 @@ static func segment(v, size: Vector2i, minimum := 4.0) -> bool:
 				return false
 	return distance(v) >= minimum
 
+# Single-reference files (v1) are immutable in existing projects. Do not
+# upgrade their JSON in place or change the text in historical prompts.
+static func frames(map: Dictionary) -> Array:
+	if map.version == 1:
+		return [{"anchor":map.anchor, "base":map.base}]
+	return map.frames
+
+static func frame_index(line: Dictionary) -> int:
+	return int(line.get("frame",0))
+
+static func frame_for(map: Dictionary, line: Dictionary) -> Dictionary:
+	return frames(map)[frame_index(line)]
+
 static func valid(map, size: Vector2i) -> bool:
-	if not map is Dictionary or map.size()!=5 or map.get("version")!=VERSION or not map.get("size") is Array:
+	if not map is Dictionary or not finite(map.get("version")) or (map.version!=1 and map.version!=VERSION):
+		return false
+	var single: bool = map.version == 1
+	if map.size() != (5 if single else 4) or not map.get("size") is Array:
 		return false
 	if map.size.size()!=2 or map.size[0]!=size.x or map.size[1]!=size.y:
 		return false
-	if not label(map.get("anchor")) or not segment(map.get("base"),size,12.0):
+	if single and (not map.has("anchor") or not map.has("base")):
 		return false
+	if not single and not map.get("frames") is Array:
+		return false
+	var groups := frames(map)
+	if groups.is_empty() or groups.size()>MAX_FRAMES:
+		return false
+	var names := {}
+	for group in groups:
+		if not group is Dictionary or group.size()!=2 or not label(group.get("anchor")) or not segment(group.get("base"),size,12.0):
+			return false
+		if names.has(group.anchor.to_lower()):
+			return false
+		names[group.anchor.to_lower()]=true
 	if not map.get("guides") is Array or map.guides.is_empty() or map.guides.size()>MAX_GUIDES:
 		return false
 	var seen := {}
+	var used := {}
 	for line in map.guides:
-		if not line is Dictionary or line.size()!=4 or not label(line.get("name")) or line.get("kind") not in KINDS:
+		if not line is Dictionary or line.size()!=(4 if single else 5) or not label(line.get("name")) or line.get("kind") not in KINDS:
 			return false
 		if not segment(line.get("points"),size) or not finite(line.get("piece")) or line.piece != floor(line.piece) or line.piece<0 or line.piece>12:
 			return false
 		if line.kind!="Вещь" and line.piece!=0:
 			return false
+		if not single and (not finite(line.get("frame")) or line.frame!=floor(line.frame) or line.frame<0 or line.frame>=groups.size()):
+			return false
+		used[frame_index(line)]=true
 		var key: String = line.name.to_lower()
 		if seen.has(key):
 			return false
 		seen[key]=true
-	return true
+	return used.size()==groups.size()
 
 static func basis(base: Array) -> Transform2D:
 	var x := pair(base[1])-pair(base[0])
@@ -73,10 +106,19 @@ static func project(base: Array, target: Array, points: Array) -> Array:
 	return [coordinates(tr*pair(points[0])),coordinates(tr*pair(points[1]))]
 
 static func compare(base: Array, target: Array, points: Array, found: Array) -> Dictionary:
-	var before := distance(points)/distance(base)
-	var after := distance(found)/distance(target)
+	var ref := distance(base)
+	var now := distance(target)
+	var old_span := distance(points)
+	var new_span := distance(found)
+	var before := old_span/ref
+	var after := new_span/now
 	var delta := basis(target).affine_inverse()*midpoint(found)-basis(base).affine_inverse()*midpoint(points)
-	return {"before":before,"after":after,"change":100.0*(after/before-1.0),"offset":coordinates(delta*100.0)}
+	# If each endpoint may move by one pixel, the length may vary by two.
+	# Worst-case sensitivity, not a probability or a model of camera error.
+	var low := (new_span-2)*(ref-2)/((now+2)*(old_span+2))
+	var high := (new_span+2)*(ref+2)/((now-2)*(old_span-2))
+	return {"before":before,"after":after,"change":100.0*(after/before-1.0),"offset":coordinates(delta*100.0),
+		"range_1px":[100.0*(low-1.0),100.0*(high-1.0)]}
 
 # Compare luminance patches in the orientation of the two anchor pairs.
 # Only fully opaque patches are eligible. A weak, ambiguous or clipped
@@ -233,15 +275,21 @@ static func locate(source: Image, target: Image, base: Array, anchors: Array, po
 static func reference_note(map: Dictionary, subject: String, selected: Array) -> String:
 	if not label(subject) or selected.is_empty():
 		return ""
-	var lines := PackedStringArray(["Образец · "+subject+". При близком ракурсе за единицу прими «"+map.anchor+"»."])
-	for group in KINDS:
-		var ratios := PackedStringArray()
-		for i in map.guides.size():
-			var line: Dictionary=map.guides[i]
-			if i in selected and line.kind==group:
-				ratios.append("%s ≈ %.3f" % [line.name,distance(line.points)/distance(map.base)])
-		if ratios.size():
-			lines.append(group+" · "+", ".join(ratios)+".")
+	var lines := PackedStringArray(["Образец · "+subject+". Сопоставляй размеры при близком ракурсе."])
+	var groups := frames(map)
+	for n in groups.size():
+		var group: Dictionary = groups[n]
+		var details := PackedStringArray()
+		for kind in KINDS:
+			var ratios := PackedStringArray()
+			for i in map.guides.size():
+				var line: Dictionary = map.guides[i]
+				if i in selected and line.kind==kind and frame_index(line)==n:
+					ratios.append("%s ≈ %.3f" % [line.name,distance(line.points)/distance(group.base)])
+			if ratios.size():
+				details.append(kind+" · "+", ".join(ratios)+".")
+		if details.size():
+			lines.append("За единицу прими «"+group.anchor+"». "+" ".join(details))
 	if lines.size()==1:
 		return ""
 	lines.append("Сохрани пропорции видимых деталей с поправкой на перспективу и перекрытия. Не переноси признаки между героями. Не рисуй числа и разметку.")
@@ -328,4 +376,29 @@ static func section(source: Image,target: Image,base: Array,anchors: Array,point
 static func search(source: Image,target: Image,base: Array,anchors: Array,line: Dictionary) -> Dictionary:
 	if line.kind==BAND:
 		return section(source,target,base,anchors,line.points)
-	return locate(source,target,base,anchors,line.points)
+	var result:=round_trip(source,target,base,anchors,line.points)
+	if result.has("points"):
+		# Even a reversible match can be a new, identical article. If
+		# the centre has left the projected radius, ask the artist.
+		var predicted:=project(base,anchors,line.points)
+		var shift:=midpoint(predicted).distance_to(midpoint(result.points))
+		if shift>0.5*distance(predicted):
+			return {"status":"displaced","shift_px":snappedf(shift,0.01)}
+	return result
+
+static func round_trip(source:Image,target:Image,base:Array,anchors:Array,points:Array) -> Dictionary:
+	var forward := locate(source,target,base,anchors,points)
+	if not forward.has("points"):
+		return forward
+	# A strong local match can be the wrong button. Start the inverse
+	# search from the proposed detail, never from the known original.
+	var back := locate(target,source,anchors,base,forward.points)
+	if not back.has("points"):
+		return {"status":"unverified", "reason":back.status}
+	var span := distance(points)
+	var error := midpoint(back.points).distance_to(midpoint(points))
+	var drift := absf(distance(back.points)/span-1.0)
+	if error>maxf(2.0,span*0.10) or drift>0.14:
+		return {"status":"inconsistent"}
+	forward.return_px = snappedf(error,0.01)
+	return forward

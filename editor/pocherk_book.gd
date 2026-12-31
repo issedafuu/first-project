@@ -23,16 +23,23 @@ static func enabled(entry: Dictionary, line: Dictionary, role: Dictionary) -> bo
 	return i>=0 and role.get("kit",{}).get("id")==entry.kit and i<role.wear.size() and role.wear[i].state=="Виден"
 
 static func instruction(entry: Dictionary, role: Dictionary, slot: int) -> String:
-	var ratios := PackedStringArray()
-	for line in entry.map.guides:
-		if enabled(entry,line,role):
+	var groups := Core.frames(entry.map)
+	var measures := PackedStringArray()
+	for n in groups.size():
+		var ratios := PackedStringArray()
+		for line in entry.map.guides:
+			if Core.frame_index(line)!=n or not enabled(entry,line,role):
+				continue
 			var name: String = line.name
 			if line.kind=="Вещь":
 				name = "предмет №%d.%d, " % [slot,line.piece]+name
-			ratios.append("%s ≈ %.3f" % [name,Core.distance(line.points)/Core.distance(entry.map.base)])
-	if ratios.is_empty():
+			ratios.append("%s ≈ %.3f" % [name,Core.distance(line.points)/Core.distance(groups[n].base)])
+		if not ratios.is_empty():
+			measures.append("За единицу принято «%s». %s." % [groups[n].anchor,", ".join(ratios)])
+	if measures.is_empty():
 		return ""
-	return "Пропорции героя №%d при близком ракурсе. За единицу принято «%s». %s. При смене позы учитывай перспективу и перекрытия. Не рисуй разметку и числа." % [slot,entry.map.anchor,", ".join(ratios)]
+	# Preserve exact v1 wording for archived jobs.
+	return "Пропорции героя №%d при близком ракурсе. %s При смене позы учитывай перспективу и перекрытия. Не рисуй разметку и числа." % [slot," ".join(measures)]
 
 static func valid_entry(entry, links: Dictionary, jobs: Dictionary, results: Dictionary) -> bool:
 	if not entry is Dictionary or entry.size()!=8 or not Core.label(entry.get("title")):

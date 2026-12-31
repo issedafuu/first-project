@@ -61,6 +61,13 @@ func _initialize():
 	stamp(twins,Vector2i(149,155),20)
 	var match_twins:=P.locate(source,twins,base,base,line)
 	assert(match_twins.status=="ambiguous",str(match_twins))
+	# A lone, far-away duplicate can still pass a round trip.
+	var other:=canvas()
+	stamp(other,Vector2i(152,155),20)
+	var wide:=[[30,80],[270,80]]
+	assert(P.round_trip(source,other,wide,wide,line).has("points"))
+	var moved:=P.search(source,other,wide,wide,map.guides[0])
+	assert(moved.status=="displaced" and not moved.has("points"))
 	# On a long beam only the transverse edges give a unique dimension.
 	var wall:=canvas()
 	var changed:=canvas()

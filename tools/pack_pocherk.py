@@ -9,12 +9,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = (
     "storage", "editor/face_canvas", "editor/pocherk", "editor/pocherk_book",
-    "editor/pocherk_dialog", "editor/pocherk_review", "tools/pocherk", "tools/pocherk_lab",
+    "editor/pocherk_session", "editor/pocherk_dialog", "editor/pocherk_review", "tools/pocherk", "tools/pocherk_lab",
 )
 PROJECT = """config_version=5
 [application]
 config/name="Pocherk"
-config/version="0.1.0"
+config/version="0.2.0"
 run/main_scene="res://tools/pocherk_lab.tscn"
 [display]
 window/size/viewport_width=1100
@@ -41,22 +41,25 @@ def stage(folder):
 
 
 def smoke(folder):
+    tests = []
     for test, marker in [("test_pocherk.gd", "PASS pocherk core"),
                          ("test_pocherk_lab.gd", "PASS pocherk lab"),
+                         ("test_pocherk_frames.gd", "PASS pocherk frames"),
                          (None, "Godot Engine")]:
         args = ["godot", "--headless"]
         if test:
             shutil.copyfile(ROOT / test, folder / test)
             args.extend(["-s", test])
+            tests.append(folder / test)
         else:
             args.append("--quit")
         result = subprocess.run(args, cwd=folder, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", timeout=45)
-        if test:
-            (folder / test).unlink()
         if result.returncode or marker not in result.stdout or "ERROR:" in result.stdout or "leaked at exit" in result.stdout:
             raise RuntimeError(result.stdout)
         print(marker)
+    for script in tests:
+        script.unlink()
 
 
 def archive(folder, target):

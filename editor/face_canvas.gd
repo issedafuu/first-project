@@ -65,7 +65,7 @@ func _draw():
 		draw_arc(p,7,0,TAU,32,Color.BLACK,4,true)
 		draw_arc(p,7,0,TAU,32,Color("65e9db") if i < 2 else Color("ffc458"),2,true)
 		draw_circle(p,1.3,Color.WHITE)
-		if zone_mode:
+		if zone_mode or (measure_mode and i<2):
 			draw_string(ThemeDB.fallback_font,p+Vector2(7,-6),str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,15)
 
 func _gui_input(event):

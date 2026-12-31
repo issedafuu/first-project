@@ -70,11 +70,14 @@ func run():
 	var source: Dictionary=panel.current_result()
 	dialog=panel.pocherk_from_result()
 	dialog.title_box.text="Пальто"
+	dialog.anchor.text="Швы кармана"
 	dialog.canvas.marks=[[85,80],[185,80],[110,155],[150,155]]
 	dialog.name_box.text="Диаметр значка"
 	dialog.kind.select(2)
 	dialog.add_line()
-	dialog.canvas.marks.append_array([[80,120],[232,120]])
+	dialog.new_group()
+	dialog.anchor.text="Края воротника"
+	dialog.canvas.marks=[[120,85],[160,85],[80,120],[232,120]]
 	dialog.kind.select(1)
 	dialog.name_box.text="Ширина плеч"
 	dialog.add_line()
@@ -82,7 +85,7 @@ func run():
 	await process_frame
 	assert(book.data.pocherk.size()==2,book.error)
 	var entry:Dictionary=book.data.pocherk.back()
-	assert(entry.source==source.id)
+	assert(entry.source==source.id and entry.map.version==2)
 	role.pocherk=entry.id
 	assert(not panel.map_options(Brief.key(revision)))
 	assert(not panel.map_options(Brief.key(young)))
@@ -102,6 +105,7 @@ func run():
 	hidden.wear[0].state="Снят"
 	var without:Dictionary=book.build(id,"start","X",[hidden])
 	assert(without.prompt.contains("Ширина плеч") and not without.prompt.contains("Диаметр значка"))
+	assert(without.prompt.contains("Края воротника") and not without.prompt.contains("Швы кармана"))
 	panel.tabs.current_tab=2
 	panel.choices.select(0)
 	panel.fill_picker(0)
@@ -122,6 +126,9 @@ func run():
 	altered=book.data.duplicate(true)
 	altered.jobs.back().prompt="Только кадр"
 	assert(not Brief.valid(altered))
+	var origin:={"key":key,"source":source.id,"slot":1,"kit":kit.id,"file":source.file}
+	var newer:=Maps.save(book,origin,"Дополнительная карта",entry.map)
+	assert(newer and panel.map_options(key)[0].id==newer.id)
 	panel.submit(sample(temp,12))
 	var review=panel.pocherk_from_result(true)
 	await process_frame
@@ -133,7 +140,14 @@ func run():
 	assert(not review.scan.disabled)
 	await review.scan_all()
 	assert(review.records[0].status=="suggested",str(review.records))
-	assert(review.add_note.disabled)
+	assert(review.add_note.disabled and not review.records.has(1))
+	review.select_group(1)
+	assert(not review.anchors)
+	review.right.marks=[[127,85],[167,85]]
+	review.marked()
+	review.toggle_hidden()
+	review.select_group(0)
+	assert(review.anchors==[[92,80],[192,80]])
 	review.manual()
 	review.right.marks.append_array([[117,155],[161,155]])
 	review.marked()
@@ -142,6 +156,13 @@ func run():
 	assert(review.records[0].status=="manual")
 	review.correction()
 	assert(panel.notes.text.contains("Диаметр значка") and panel.notes.text.contains("0.440"))
+	assert(review.records[1].status=="occluded")
+	review.save_session(temp+"/check.json")
+	review.clear_anchors()
+	assert(review.pairs.size()==1 and review.records.size()==1)
+	review.load_session(temp+"/check.json")
+	assert(review.records[0].status=="manual" and review.records[1].status=="occluded")
+	assert(review.pairs.size()==2 and review.report().contains("Не видно"))
 	review.export_map(temp)
 	var exported:Dictionary=Projects.Storage.read(temp+"/Pocherk-"+entry.id.left(12)+".json")
 	assert(exported.sha256==source.file.get_basename() and P.valid(exported.map,Vector2i(320,256)))
@@ -155,7 +176,7 @@ func run():
 	var other:=projects.receive(handoff+"/project.json")
 	assert(other,projects.error)
 	var restored:=Brief.new(projects.folder_for(other))
-	assert(not restored.recovered and restored.data.pocherk.size()==2)
+	assert(not restored.recovered and restored.data.pocherk.size()==3)
 	assert(restored.build(other,"start","X",[role]),restored.error)
 	assert(book.review(source.id,false,"Сменить карту"))
 	assert(not book.build(id,"start","X",[role]))

@@ -15,7 +15,7 @@ var candidate_image: Image
 var source_hash: String
 var candidate_hash: String
 var active := {}
-var demo_points := []
+var demo_points := {}
 var previews := []
 var filenames := []
 var summary:=Label.new()
@@ -85,8 +85,10 @@ func _ready():
 	sub.size_flags_horizontal=SIZE_EXPAND_FILL
 	var demo:="res://examples/"
 	if FileAccess.file_exists(demo+"first.png"):
-		for example in ["Jimmy","Oscar","Station"]:
-			action(top,{"Jimmy":"Джимми","Oscar":"Оскар","Station":"Остановка"}[example],example_pair.bind(demo,example))
+		for example in ["Tilt","Jimmy","Oscar","Station"]:
+			if not FileAccess.file_exists(demo+example+".json"):
+				continue
+			action(top,{"Tilt":"Наклон","Jimmy":"Джимми","Oscar":"Оскар","Station":"Остановка"}[example],example_pair.bind(demo,example))
 	var row=line(body)
 	row.size_flags_vertical=SIZE_EXPAND_FILL
 	for i in 2:
@@ -121,7 +123,9 @@ func _ready():
 	body.add_child(info)
 	message("Откройте образец и создайте карту. Для сравнения выберите второй рисунок с близким ракурсом.")
 	refresh()
-	if FileAccess.file_exists(demo+"Oscar.json"):
+	if FileAccess.file_exists(demo+"Tilt.json"):
+		example_pair(demo,"Tilt")
+	elif FileAccess.file_exists(demo+"Oscar.json"):
 		example_pair(demo,"Oscar")
 
 func message(text:String):
@@ -161,7 +165,7 @@ func open_image(path:String,i:int) -> bool:
 	if not image or image.is_empty() or digest!=FileAccess.get_sha256(path):
 		message("Проверьте файл рисунка.")
 		return false
-	demo_points=[]
+	demo_points={}
 	if i==0:
 		if source_hash!=digest:
 			active={}
@@ -180,10 +184,10 @@ func set_map(title:String,map:Dictionary) -> bool:
 	if not original_image or not P.valid(map,original_image.get_size()) or not P.label(title):
 		message("Проверьте название, размеры и точки карты.")
 		return false
-	demo_points=[]
+	demo_points={}
 	active={"title":title,"map":map.duplicate(true)}
 	refresh()
-	message("Ориентир · "+map.anchor+". Карта в памяти. Сохраните её перед сменой образца.")
+	message("Ориентиров в карте · %d. Сохраните её перед сменой образца." % P.frames(map).size())
 	return true
 
 func write_map(path:String):
@@ -202,12 +206,27 @@ func read_map(path:String):
 	set_map(data.get("title",path.get_file().get_basename().left(64)),data.map)
 
 func example_pair(folder:String,example:String):
-	if open_image(folder+"first.png",0) and open_image(folder+("third.png" if example=="Station" else "second.png"),1):
-		read_map(folder+example+".json")
-		var metadata=Store.read(folder+example+".json")
-		if active and metadata is Dictionary and metadata.get("target")==candidate_hash and metadata.get("sha256")==source_hash and P.segment(metadata.get("anchors"),candidate_image.get_size(),12.0):
-			demo_points=metadata.anchors
-			message("Нажмите «Сравнить рисунки…» → «Показать пример». Две опоры в примере уже размечены вручную.")
+	var target_file: String={"Tilt":"tilt.png","Station":"third.png"}.get(example,"second.png")
+	if not open_image(folder+"first.png",0) or not open_image(folder+target_file,1):
+		return
+	var metadata=Store.read(folder+example+".json")
+	if not metadata is Dictionary or metadata.get("target")!=candidate_hash or metadata.get("sha256")!=source_hash:
+		message("Проверьте рисунки примера.")
+		return
+	if not metadata.get("title") is String or not metadata.get("map") is Dictionary or not set_map(metadata.title,metadata.map):
+		return
+	var groups:=P.frames(active.map)
+	for i in groups.size():
+		var points=metadata.get("anchors")
+		if points is Dictionary:
+			points=points.get(groups[i].anchor)
+		elif groups.size()!=1:
+			points=null
+		if not P.segment(points,candidate_image.get_size(),12.0):
+			demo_points={}
+			return
+		demo_points[i]=points
+	message("Нажмите «Сравнить рисунки…» → «Показать пример». Ориентиры уже размечены вручную.")
 
 func create_map():
 	if not original_image:

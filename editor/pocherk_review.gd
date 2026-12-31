@@ -4,7 +4,8 @@ const P = preload("res://editor/pocherk.gd")
 const Maps = preload("res://editor/pocherk_book.gd")
 const Canvas = preload("res://editor/face_canvas.gd")
 const Store = preload("res://storage.gd")
-const STATUS = {"section":"По краям","outside":"За границами кадра","size":"Нужна ручная сверка размера","texture":"Нет контрастного образца","weak":"Слабое совпадение","ambiguous":"Несколько совпадений","limit":"На границе поиска","anchors":"Проверьте опоры","hidden":"Другой комплект или вещь скрыта","suggested":"Подсказка","manual":"Вручную"}
+const Session = preload("res://editor/pocherk_session.gd")
+const STATUS = {"displaced":"Совпадение далеко от прогноза","occluded":"Не видно","unverified":"Нет обратного совпадения","inconsistent":"Обратный поиск не совпал","section":"По краям","outside":"За границами кадра","size":"Нужна ручная сверка размера","texture":"Нет контрастного образца","weak":"Слабое совпадение","ambiguous":"Несколько совпадений","limit":"На границе поиска","anchors":"Проверьте опоры","hidden":"Другой комплект или вещь скрыта","suggested":"Подсказка","manual":"Вручную"}
 var panel
 var standalone := false
 var role: Dictionary
@@ -24,6 +25,12 @@ var scan: Button
 var records := {}
 var anchors := []
 var serial := 0
+var worker := Thread.new()
+var groups := []
+var pairs := {}
+var group_picker := OptionButton.new()
+var skip: Button
+var current := 0
 
 func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image, entries: Array, independent := false):
 	standalone=independent
@@ -52,10 +59,22 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 	if standalone:
 		if panel.demo_points:
 			panel.host.action(bar,"Показать пример",demo)
-		panel.host.action(bar,"Скопировать отчёт",copy_report)
 	else:
 		panel.host.action(bar,"Экспорт карты…",func(): panel.pick(export_map,true,self))
-	panel.host.action(bar,"Сбросить опоры",clear_anchors)
+	var session := MenuButton.new()
+	session.text="Сверка"
+	bar.add_child(session)
+	var menu := session.get_popup()
+	for label in ["Сохранить разметку…","Открыть разметку…","Скопировать отчёт"]:
+		menu.add_item(label)
+	menu.id_pressed.connect(func(id):
+		if id==2:
+			copy_report()
+		else:
+			pick_session(id==0))
+	panel.menu(bar,group_picker)
+	group_picker.item_selected.connect(select_group)
+	panel.host.action(bar,"Сбросить опору",clear_anchors)
 	var row = panel.line(body)
 	row.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	for canvas in [left,right]:
@@ -68,7 +87,9 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 	panel.menu(controls,list)
 	list.item_selected.connect(show_line)
 	scan=panel.host.action(controls,"Найти детали",scan_all)
-	panel.host.action(controls,"Задать вручную",manual)
+	panel.host.action(controls,"Вручную",manual)
+	skip=panel.host.action(controls,"Не видно",toggle_hidden)
+	skip.tooltip_text="Исключить закрытую деталь из поиска и измерений этого рисунка"
 	add_note=panel.host.action(controls,"В замечания",correction)
 	add_note.visible=not standalone
 	for label in [status,readout]:
@@ -85,43 +106,78 @@ func inform(value: String):
 	readout.tooltip_text=value
 
 func select_map(index: int):
+	cancel_scan()
 	choices.select(index)
 	entry=choices.get_item_metadata(index)
 	list.clear()
+	group_picker.clear()
+	groups=P.frames(entry.map)
+	pairs={}
+	anchors=[]
+	records={}
 	source=null
 	left.artwork=null
 	left.queue_redraw()
+	right.marks=[]
+	right.guide=[]
+	right.drag=-1
+	right.read_only=true
+	right.queue_redraw()
 	if standalone:
 		source=panel.original_image
 	elif Maps.intact(panel.book,entry):
 		source=Image.load_from_file(panel.book.folder.path_join(entry.file))
-	if source:
-		left.show_image(source,entry.map.base)
-		for line in entry.map.guides:
-			list.add_item(line.name)
-	clear_anchors()
+	if not source:
+		scan.disabled=true
+		skip.disabled=true
+		status.text=""
+		inform("Источник изменился. Верните исходный файл карты.")
+		return
+	left.show_image(source,[])
+	for frame in groups:
+		group_picker.add_item(frame.anchor)
+	group_picker.visible=groups.size()>1
+	for line in entry.map.guides:
+		list.add_item(line.name)
+	var first:=0
+	for i in list.item_count:
+		if active(i):
+			first=i
+			break
+	show_line(first)
 
-func clear_anchors():
-	serial+=1
-	anchors=[]
-	records={}
-	right.fixed_count=0
-	right.marks=[]
-	right.drag=-1
-	right.read_only=false
-	right.guide=[]
-	right.queue_redraw()
-	status.text="Справа повторите опоры по порядку · "+entry.map.anchor
-	status.tooltip_text=status.text
-	scan.disabled=true
-	add_note.disabled=true
-	if source:
-		show_line(0)
-	else:
-		inform("Источник изменился. Верните исходный файл.")
+func select_group(index: int):
+	var first: int = -1
+	for i in list.item_count:
+		if group_id(i)==index:
+			if first<0:
+				first=i
+			if active(i):
+				first=i
+				break
+	if first>=0:
+		show_line(first)
+
+func group_id(i: int) -> int:
+	return P.frame_index(entry.map.guides[i])
 
 func active(i: int) -> bool:
 	return source!=null and i>=0 and i<list.item_count and (standalone or Maps.enabled(entry,entry.map.guides[i],role))
+
+func cancel_scan():
+	serial+=1
+	scan.disabled=pairs.is_empty()
+	add_note.disabled=true
+
+func clear_anchors():
+	if not source:
+		return
+	pairs.erase(current)
+	for i in list.item_count:
+		if group_id(i)==current and records.get(i,{}).get("status")!="occluded":
+			records.erase(i)
+	cancel_scan()
+	show_line(list.selected)
 
 func marked():
 	if not source:
@@ -129,84 +185,148 @@ func marked():
 	if anchors.is_empty():
 		if right.marks.size()==2:
 			if not P.segment(right.marks,target.get_size(),12.0):
-				inform("Опоры слишком близко. Раздвиньте их минимум на 12 пикселей.")
+				inform("Раздвиньте точки ориентира минимум на 12 пикселей.")
 				return
-			anchors=right.marks.duplicate(true)
-			right.fixed_count=2
-			right.drag=-1
+			cancel_scan()
+			pairs[current]=right.marks.duplicate(true)
 			scan.disabled=false
 			show_line(list.selected)
 		return
 	var i := list.selected
-	if not active(i):
+	if not active(i) or right.read_only:
 		return
+	cancel_scan()
 	if right.marks.size()==4 and P.segment(right.marks.slice(2),target.get_size()):
 		records[i]={"status":"manual","points":right.marks.slice(2).duplicate(true)}
 	else:
 		records.erase(i)
+	refresh_labels()
 	describe(i)
+
+func line_status(i:int) -> String:
+	if not active(i):
+		return STATUS.hidden
+	var record: Dictionary=records.get(i,{})
+	if record:
+		return STATUS[record.status]
+	return "Не измерено" if pairs.has(group_id(i)) else "Нужны опоры"
+
+func refresh_labels():
+	for i in list.item_count:
+		list.set_item_text(i,entry.map.guides[i].name+" · "+line_status(i))
+	for n in groups.size():
+		group_picker.set_item_text(n,("✓ " if pairs.has(n) else "○ ")+groups[n].anchor)
 
 func show_line(i: int):
 	if not source or i<0:
 		return
 	list.select(i)
+	current=group_id(i)
+	group_picker.select(current)
+	anchors=pairs.get(current,[])
 	var line: Dictionary = entry.map.guides[i]
-	left.marks=entry.map.base+line.points
+	var base: Array=groups[current].base
+	left.marks=base+line.points
 	left.queue_redraw()
 	right.guide=[]
 	right.drag=-1
-	right.read_only=not anchors.is_empty() and not active(i)
-	if anchors:
-		right.marks=anchors.duplicate(true)
-		if active(i):
-			right.guide=P.project(entry.map.base,anchors,line.points)
-			right.marks.append_array(records.get(i,{}).get("points",[]).duplicate(true))
+	right.fixed_count=anchors.size()
+	right.marks=anchors.duplicate(true)
+	var omitted: bool=records.get(i,{}).get("status")=="occluded"
+	right.read_only=not active(i) or omitted
+	skip.disabled=not active(i)
+	skip.text="Вернуть" if omitted else "Не видно"
+	if anchors and not right.read_only:
+		right.guide=P.project(base,anchors,line.points)
+		right.marks.append_array(records.get(i,{}).get("points",[]).duplicate(true))
 	right.queue_redraw()
+	refresh_labels()
 	describe(i)
 
+func measurement(i:int) -> Dictionary:
+	var n:=group_id(i)
+	return P.compare(groups[n].base,pairs[n],entry.map.guides[i].points,records[i].points)
+
+func measure_text(m:Dictionary) -> String:
+	var info:="%.3f → %.3f (%+.1f %%) · сдвиг центра в %% опоры (%+.1f, %+.1f)" % [m.before,m.after,m.change,m.offset[0],m.offset[1]]
+	if m.range_1px[0]<=0 and m.range_1px[1]>=0:
+		info+=" · разница в пределах разметки ±1 пикс."
+	return info
+
 func describe(i: int):
-	var line: Dictionary=entry.map.guides[i]
-	var current: Dictionary=records.get(i,{})
-	var label: String=STATUS.get(current.get("status",""),"Не измерено") if active(i) else STATUS.hidden
-	list.set_item_text(i,line.name+" · "+label)
 	add_note.disabled=true
+	var label := line_status(i)
+	status.text="Ориентир · "+groups[current].anchor
 	if not anchors:
-		inform("Бирюзовый отрезок слева — ориентир. Жёлтый — выбранная мера. Сравнивайте близкие ракурсы.")
-		return
-	status.text="Розовый пунктир — прогноз. Жёлтый — измерение. Проверяйте подсказки вручную."
+		status.text+=" · повторите точки 1 и 2 справа"
 	status.tooltip_text=status.text
-	if not current.has("points"):
-		inform(label+(". Укажите два края вручную или запустите поиск." if active(i) else ""))
-		return
-	var m:=P.compare(entry.map.base,anchors,line.points,current.points)
-	inform("%s · %.3f → %.3f (%+.1f %%) · сдвиг центра в %% опоры (%+.1f, %+.1f)" % [label,m.before,m.after,m.change,m.offset[0],m.offset[1]])
-	add_note.disabled=standalone or result.state!="pending" or current.status!="manual"
-	add_note.tooltip_text="Поставьте или уточните точки вручную, чтобы добавить пожелание к исправлению."
+	if right.read_only:
+		inform(label+". Эта деталь исключена из поиска.")
+	elif not anchors:
+		inform("Бирюзовый отрезок слева — ориентир. Жёлтый — выбранная мера.")
+	elif not records.get(i,{}).has("points"):
+		inform(label+". Укажите два края вручную или запустите поиск.")
+	else:
+		var m:=measurement(i)
+		inform(label+" · "+measure_text(m))
+		add_note.disabled=standalone or result.state!="pending" or records[i].status!="manual"
+		add_note.tooltip_text="Для замечания поставьте или уточните точки вручную."
+		status.text+=" · пунктир прогнозирует положение, жёлтый показывает результат"
 
 func manual():
-	if not active(list.selected) or not anchors:
+	if not active(list.selected) or not anchors or right.read_only:
 		return
-	serial+=1
-	scan.disabled=false
+	cancel_scan()
 	records.erase(list.selected)
 	show_line(list.selected)
 
+func toggle_hidden():
+	var i:=list.selected
+	if not active(i):
+		return
+	cancel_scan()
+	if records.get(i,{}).get("status")=="occluded":
+		records.erase(i)
+	else:
+		records[i]={"status":"occluded"}
+	show_line(i)
+
+func _exit_tree():
+	if worker.is_started():
+		worker.wait_to_finish()
+
 func scan_all():
-	if not source or not anchors or scan.disabled:
+	if not source or pairs.is_empty() or scan.disabled:
 		return
 	serial+=1
 	var run := serial
 	scan.disabled=true
 	for i in list.item_count:
-		if active(i) and records.get(i,{}).get("status")!="manual":
-			inform("Поиск · %d / %d" % [i+1,list.item_count])
+		var n:=group_id(i)
+		if not active(i) or not pairs.has(n) or records.get(i,{}).get("status") in ["manual","occluded"]:
+			continue
+		inform("Поиск · %d / %d" % [i+1,list.item_count])
+		await get_tree().process_frame
+		if serial!=run or not visible:
+			return
+		# A cancelled pass still owns its worker until the read finishes.
+		# Never apply its output to a different map or revised landmarks.
+		while worker.is_started():
 			await get_tree().process_frame
 			if serial!=run or not visible:
 				return
-			if records.get(i,{}).get("status")!="manual":
-				var line: Dictionary=entry.map.guides[i]
-				records[i]=P.search(source,target,entry.map.base,anchors,line)
-				list.set_item_text(i,line.name+" · "+STATUS[records[i].status])
+		var search:=P.search.bind(source,target,groups[n].base,pairs[n],entry.map.guides[i])
+		var answer:Dictionary
+		if worker.start(search)==OK:
+			while worker.is_alive():
+				await get_tree().process_frame
+			answer=worker.wait_to_finish()
+		else:
+			answer=search.call()
+		if serial!=run or not visible:
+			return
+		records[i]=answer
+		list.set_item_text(i,entry.map.guides[i].name+" · "+line_status(i))
 	scan.disabled=false
 	show_line(list.selected)
 
@@ -214,10 +334,11 @@ func correction():
 	var i:=list.selected
 	if add_note.disabled or not active(i) or panel.current_result().get("id")!=result.id:
 		return
-	var line: Dictionary=entry.map.guides[i]
-	var m:=P.compare(entry.map.base,anchors,line.points,records[i].points)
-	var text: String="№%d · %s. При том же ракурсе сохрани размер %.3f от ориентира «%s»." % [slot,line.name,m.before,entry.map.anchor]
-	if absf(m.change)>1.0:
+	var m:=measurement(i)
+	var text: String="№%d · %s. При том же ракурсе сохрани размер %.3f от ориентира «%s»." % [slot,entry.map.guides[i].name,m.before,groups[current].anchor]
+	if m.range_1px[0]<=0 and m.range_1px[1]>=0:
+		text+=" Замер %.3f совместим с образцом при точности разметки ±1 пикс. Не меняй размер по этой разнице." % m.after
+	else:
 		text+=" Сейчас %.3f." % m.after
 	if not panel.notes.text.contains(text):
 		panel.notes.text=(panel.notes.text+" "+text).strip_edges()
@@ -225,24 +346,26 @@ func correction():
 
 func demo():
 	if standalone and panel.demo_points:
-		clear_anchors()
-		right.marks=panel.demo_points.duplicate(true)
-		marked()
+		cancel_scan()
+		pairs.merge(panel.demo_points.duplicate(true))
+		scan.disabled=false
+		show_line(0)
 		await scan_all()
 
 func report() -> String:
-	if not anchors:
+	if not pairs and not records:
 		return ""
-	var lines:=PackedStringArray(["Почерк · "+entry.title,"Ориентир · "+entry.map.anchor])
-	for i in list.item_count:
-		var line:Dictionary=entry.map.guides[i]
-		var current:Dictionary=records.get(i,{})
-		var label:String=STATUS.get(current.get("status",""),"Не измерено") if active(i) else STATUS.hidden
-		var info:String="%s · %s" % [line.name,label]
-		if current.has("points"):
-			var m:=P.compare(entry.map.base,anchors,line.points,current.points)
-			info+=" · %.3f → %.3f (%+.1f %%) · сдвиг центра в %% опоры (%+.1f, %+.1f)" % [m.before,m.after,m.change,m.offset[0],m.offset[1]]
-		lines.append(info)
+	var lines:=PackedStringArray(["Почерк · "+entry.title])
+	for n in groups.size():
+		lines.append("Ориентир · "+groups[n].anchor)
+		for i in list.item_count:
+			if group_id(i)!=n:
+				continue
+			var info:String="%s · %s" % [entry.map.guides[i].name,line_status(i)]
+			if active(i) and records.get(i,{}).has("points"):
+				var m:=measurement(i)
+				info+=" · "+measure_text(m)
+			lines.append(info)
 	return "\n".join(lines)
 
 func copy_report():
@@ -252,6 +375,55 @@ func copy_report():
 		return
 	DisplayServer.clipboard_set(value)
 	inform("Отчёт скопирован. Подсказки требуют ручной проверки.")
+
+func source_id() -> String:
+	return panel.source_hash if standalone else entry.file.get_basename()
+
+func target_id() -> String:
+	return panel.candidate_hash if standalone else result.file.get_basename()
+
+func pick_session(save_file: bool):
+	if not source:
+		return
+	var picker:=FileDialog.new()
+	picker.access=FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode=FileDialog.FILE_MODE_SAVE_FILE if save_file else FileDialog.FILE_MODE_OPEN_FILE
+	picker.add_filter("*.json","Разметка сверки")
+	if save_file:
+		picker.current_file="Check-"+target_id().left(8)+".json"
+	picker.file_selected.connect(save_session if save_file else load_session)
+	picker.visibility_changed.connect(func():
+		if not picker.visible:
+			picker.queue_free())
+	add_child(picker)
+	picker.popup_centered_ratio(0.85)
+
+func save_session(path:String):
+	if not source or (not pairs and not records):
+		inform("Сначала отметьте ориентир или скрытую деталь.")
+		return
+	if not path.to_lower().ends_with(".json"):
+		path+=".json"
+	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,Session.pack(entry.map,source_id(),target_id(),pairs,records)):
+		inform("Выберите свободное имя в доступной папке.")
+		return
+	inform("Сохранены опоры, ручные измерения и скрытые детали. Поиск можно повторить.")
+
+func load_session(path:String):
+	if not source:
+		return
+	var restored:=Session.unpack(Store.read(path),entry.map,source_id(),target_id(),target.get_size())
+	if not restored:
+		inform("Нужна разметка именно этой карты и пары рисунков.")
+		return
+	cancel_scan()
+	pairs=restored.pairs
+	records=restored.records
+	for i in records.keys():
+		if not active(i):
+			records.erase(i)
+	scan.disabled=pairs.is_empty()
+	show_line(list.selected)
 
 func export_map(folder: String):
 	if not source or not Maps.intact(panel.book,entry):

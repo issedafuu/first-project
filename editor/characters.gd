@@ -539,6 +539,11 @@ func pocherk_from_result(compare_mode := false):
 		return null
 	if compare_mode:
 		var entries:=map_options(role.key,item.file)
+		# Compare to the map actually used for this shot before newer maps.
+		for n in entries.size():
+			if entries[n].id==role.get("pocherk"):
+				entries.push_front(entries.pop_at(n))
+				break
 		if entries.is_empty():
 			message("Сначала создайте карту этого облика на другом рисунке или эталоне.")
 			return null
@@ -573,8 +578,10 @@ func choose_map():
 		picker.add_item("%s · %s · %s" % [entry.title,tag,entry.id.left(6)])
 		if entry.id==role.get("pocherk"):
 			picker.select(picker.item_count-1)
-	var text:=Label.new()
-	text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var text:=TextEdit.new()
+	text.editable=false
+	text.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
+	text.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	body.add_child(text)
 	var preview_map:=func(n):
 		text.text="Задание без измерений."

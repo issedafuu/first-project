@@ -78,10 +78,9 @@ func create(title: String, nodes: Dictionary, source := "user://") -> String:
 	if error:
 		return ""
 	var refs := references(nodes)
-	for ref in refs:
-		if not FileAccess.file_exists(source.path_join(ref)):
-			error = "Нет файла " + ref
-			return ""
+	error = media_problem(source,refs)
+	if error:
+		return ""
 	var id := Crypto.new().generate_random_bytes(16).hex_encode()
 	var folder := folder_for(id)
 	error = "Не удалось создать проект"
@@ -103,3 +102,49 @@ func discard_new(folder: String, refs: Dictionary):
 	for name in refs.keys() + ["story.json","story.json.tmp","project.json.tmp","art","audio"]:
 		DirAccess.remove_absolute(folder.path_join(name))
 	DirAccess.remove_absolute(folder)
+
+# A handoff is an ordinary project folder. Never enumerate or import unrelated files.
+func receive(manifest: String) -> String:
+	error = "Выберите файл project.json из папки проекта"
+	if manifest.get_file() != "project.json":
+		return ""
+	var source := manifest.get_base_dir()
+	var meta = Storage.read(manifest)
+	if not meta is Dictionary or meta.get("version") != VERSION or not title_ok(meta.get("title")):
+		error = "Неизвестный формат или версия проекта"
+		return ""
+	var doc := Document.new({})
+	error = doc.open_from(source.path_join("story.json"))
+	if error:
+		return ""
+	return create(meta.title,doc.nodes,source)
+
+func send(parent: String, title: String, nodes: Dictionary, source: String) -> String:
+	var target = get_script().new(parent)
+	var id: String = target.create(title,nodes,source)
+	error = target.error
+	return target.folder_for(id) if id else ""
+
+static func media_problem(source: String, refs: Dictionary) -> String:
+	var seen := {}
+	var root_dir := DirAccess.open(source)
+	for ref in refs:
+		var file: String = ref.get_file()
+		var stem := file.get_slice(".",0).strip_edges().to_upper()
+		if stem in ["CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"] or seen.has(ref.to_lower()):
+			return "Неоднозначное имя для Windows: " + ref
+		seen[ref.to_lower()] = true
+		var path := source.path_join(ref)
+		if not root_dir or not FileAccess.file_exists(path):
+			return "Нет файла " + ref + " · " + str(refs[ref].keys()[0])
+		if root_dir.is_link(ref.get_base_dir()) or root_dir.is_link(ref):
+			return "Вместо ссылки нужен файл " + ref
+		if ref.begins_with("art/"):
+			var image := Image.load_from_file(path)
+			if not image or image.is_empty():
+				return "Не читается рисунок " + ref
+		else:
+			var stream := Audio.decode(path)
+			if not stream or stream.get_length() <= 0:
+				return "Не читается звук " + ref
+	return ""

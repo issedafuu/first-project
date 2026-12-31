@@ -30,6 +30,8 @@ func _init(host):
 	form.add_child(row)
 	editor.action(row,"Открыть выбранный",request_open)
 	rename_button = editor.action(row,"Переименовать",rename_project)
+	editor.action(row,"Импорт…",choose.bind(false))
+	editor.action(row,"Передать…",choose.bind(true)).tooltip_text = "Скопировать открытый проект в выбранную папку"
 	field.max_length = 64
 	field.placeholder_text = "Название нового проекта или новое имя выбранного"
 	form.add_child(field)
@@ -120,3 +122,39 @@ func switch_to(id: String):
 		hint.text = problem
 	else:
 		hide()
+
+func choose(sending: bool):
+	if not sending and editor.doc.saved != editor.doc.nodes:
+		confirm_change(pick.bind(false))
+	else:
+		pick(sending)
+
+func pick(sending: bool):
+	var picker := FileDialog.new()
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	if sending:
+		picker.title = "Куда поместить копию открытого проекта?"
+		picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+		picker.dir_selected.connect(send_copy)
+	else:
+		picker.title = "Импортировать проект как отдельную копию"
+		picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		picker.add_filter("project.json","Карточка проекта")
+		picker.file_selected.connect(receive_copy)
+	add_child(picker)
+	picker.visibility_changed.connect(func():
+		if not picker.visible:
+			picker.queue_free())
+	picker.popup_centered_ratio(.8)
+
+func send_copy(parent: String):
+	var path: String = editor.projects.send(parent,editor.project_title,editor.doc.nodes,editor.asset_root)
+	hint.text = editor.projects.error if not path else "Передайте всю папку " + path
+	hint.tooltip_text = hint.text
+
+func receive_copy(path: String):
+	var id: String = editor.projects.receive(path)
+	if id:
+		switch_to(id)
+	else:
+		hint.text = editor.projects.error

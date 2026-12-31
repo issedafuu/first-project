@@ -92,6 +92,27 @@ func run():
 	assert(DirAccess.remove_absolute(path+".bak") == OK)
 	assert(editor.switch_project(damaged) != "" and editor.project_id == copy_id)
 	assert(editor.doc.nodes.start.text == "Исправление")
+	dialog = editor.show_projects()
+	dialog.send_copy(temp+"/exchange")
+	var dirs := DirAccess.get_directories_at(temp+"/exchange")
+	assert(dirs.size() == 1)
+	var package := temp+"/exchange/"+dirs[0]
+	assert(DirAccess.get_files_at(package).size() == 2)
+	assert(Projects.Storage.write(package+"/private.json",{"test":true}))
+	dialog.receive_copy(package+"/project.json")
+	await process_frame
+	assert(editor.project_id != copy_id and editor.doc.nodes.start.text == "Исправление")
+	assert(not FileAccess.file_exists(editor.asset_root+"/private.json"))
+	assert(FileAccess.file_exists(editor.asset_root+"/audio/effect.wav"))
+	var count := projects.catalog().size()
+	assert(DirAccess.remove_absolute(package+"/art/item.png") == OK)
+	assert(projects.receive(package+"/project.json") == "" and projects.error.contains("item.png"))
+	assert(Projects.Storage.write(package+"/story.json",{"start":{"text":"B","pos":[0]}}))
+	assert(projects.receive(package+"/project.json") == "" and projects.error.contains("координат"))
+	assert(Projects.Storage.write(package+"/project.json",{"title":"B","version":2}))
+	assert(projects.receive(package+"/project.json") == "" and projects.catalog().size() == count)
+	assert(Projects.media_problem(temp,{"art/CON.png":{"start":true}}) != "")
+	assert(Projects.media_problem(temp,{"art/item.png":{"start":true},"art/ITEM.png":{"start":true}}) != "")
 	editor.queue_free()
 	await process_frame
 	await create_timer(.35).timeout

@@ -10,6 +10,7 @@ const GRAPHITE_PROMPT := """Чёрно-белая манга на тёплой �
 
 const FACE_VIEWS = ["Лицо","Анфас","Три четверти","Профиль"]
 const MultiViewGuide = preload("res://editor/multiview.gd")
+const MultiViewCalibration = preload("res://editor/multiview_calibration.gd")
 
 static func requested_view(direction: String) -> String:
 	var hint := direction.to_lower()
@@ -216,12 +217,26 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 				lines.append("Для №%d файл %s — реальный утверждённый размеченный ракурс %.1f° (заданный поворот %.1f°, знак задаёт сторону носа на экране). Размер эталона %d×%d. Координаты ниже относятся только к этому файлу, не к пикселям нового кадра." % [i+1,name,observed.yaw,yaw,observed.size[0],observed.size[1]])
 				var labels: Array = observed.marks.keys()
 				labels.sort()
+				var normalized := MultiViewGuide.normalized_marks(observed)
+				var calibration: Dictionary = multiview.get("calibration",{})
+				var baseline := 0.0
+				if not calibration.is_empty():
+					baseline = MultiViewCalibration.baseline(observed,calibration)
+					if baseline > 0.0:
+						lines.append("Для этого эталона начало — метка «%s», единица — вертикальное расстояние до метки «%s» (%.1f px). Относительные смещения: x вправо, y вниз, в единицах этой вертикали, только 2D этого рисунка. Это не координаты нового кадра и не 3D-геометрия." % [calibration.origin,calibration.scale,baseline])
+					else:
+						lines.append("В этом эталоне калибровочная вертикаль непригодна: скрытая, неразмеченная, короткая, наклонная или перевёрнутая. Относительные смещения не вычислены; используй только проценты исходного изображения.")
 				for mark in labels:
 					var point = observed.marks[mark]
 					if point == null:
 						lines.append("Метка «%s»: скрыта/не видна в этом утверждённом ракурсе." % mark)
 					else:
-						lines.append("Метка «%s»: видима (%.1f, %.1f) в этом эталоне." % [mark,point[0],point[1]])
+						var percent: Array = normalized[mark]
+						var line := "Метка «%s»: видима (%.1f, %.1f) в этом эталоне; %.3f%% ширины и %.3f%% высоты от левого верхнего угла исходного изображения." % [mark,point[0],point[1],percent[0]*100.0,percent[1]*100.0]
+						if baseline > 0.0:
+							var origin: Array = observed.marks[calibration.origin]
+							line += " Смещение от начала: (%.4f, %.4f)." % [(point[0]-origin[0])/baseline,(point[1]-origin[1])/baseline]
+						lines.append(line)
 				lines.append("Неразмеченные признаки неизвестны, а не отсутствуют. Учитывай видимость в новом кадре; не выдумывай и не отражай скрытые детали. Приоритет реального ракурса над приближённой проекцией для расположения видимых отметин; главный портрет остаётся источником внешности.")
 			if look.has("face") and ref.file == look.face.ref.file and ref.file != look.face.crop.file:
 				lines.append("Файл %s — исходный лист №%d для фигуры, причёски или деталей. Используй лишь утверждённые элементы этого героя; не копируй посторонних людей, фон, одежду вопреки заданию или лицо вместо вырезанного портрета." % [name,i+1])

@@ -55,17 +55,29 @@ static func valid(data, refs) -> bool:
 	if data.is_empty():
 		return true
 	# JSON decodes numbers as floats; reject booleans and nonfinite values.
-	if data.size() != 2 or not Face.finite(data.get("version")) or data.version != VERSION or not data.get("views") is Array or not refs is Array:
+	if data.size() != (3 if data.has("calibration") else 2) or not Face.finite(data.get("version")) or data.version != VERSION or not data.get("views") is Array or not refs is Array:
 		return false
 	if data.views.is_empty() or data.views.size() > MAX_VIEWS:
 		return false
 	var angles := []
 	var files := {}
+	var labels := {}
 	for record in data.views:
 		if not valid_view(record) or record.ref not in refs or record.yaw in angles or files.has(record.ref.file):
 			return false
 		angles.append(float(record.yaw))
 		files[record.ref.file] = true
+		for label in record.marks:
+			labels[label] = true
+	if data.has("calibration"):
+		var calibration = data.calibration
+		# This is an author's baseline, not a reconstruction certificate.
+		# A marked label can be hidden in some/all views; the solver reports
+		# inadequate visible observations rather than losing the annotation.
+		if not calibration is Dictionary or calibration.size() != 2 or not valid_label(calibration.get("origin")) or not valid_label(calibration.get("scale")):
+			return false
+		if calibration.origin == calibration.scale or not labels.has(calibration.origin) or not labels.has(calibration.scale):
+			return false
 	return true
 
 # Compare with entries from valid approved data. Validate the structure again

@@ -1,0 +1,131 @@
+extends SceneTree
+
+const Projects = preload("res://editor/projects.gd")
+const Brief = preload("res://editor/brief.gd")
+const Publisher = preload("res://editor/publisher.gd")
+const Calibration = preload("res://editor/multiview_calibration.gd")
+const KNOWN := Vector3(0.23,0.42,0.31)
+
+func _initialize():
+	call_deferred("run")
+
+func clean(folder: String):
+	var dir := DirAccess.open(folder)
+	dir.include_hidden = true
+	for file in dir.get_files():
+		assert(DirAccess.remove_absolute(folder.path_join(file)) == OK)
+	for name in dir.get_directories():
+		clean(folder.path_join(name))
+	assert(DirAccess.remove_absolute(folder) == OK)
+
+func draw_fixture(path: String, n: int, origin: Vector2, scale: float, yaw: float) -> Dictionary:
+	# Neutral synthetic geometry with per-view scale and translation. No real
+	# facial images and no claim that this estimates anatomical likeness.
+	var image := Image.create_empty(400,400,false,Image.FORMAT_RGBA8)
+	image.fill(Color(0.3+n*0.1,0.3+n*0.1,0.3+n*0.1))
+	var a := deg_to_rad(yaw)
+	var pixel := origin + scale*Vector2(KNOWN.x*cos(a)+KNOWN.z*sin(a),KNOWN.y)
+	image.fill_rect(Rect2i(Vector2i(pixel),Vector2i(3,3)),Color.BLACK)
+	assert(image.save_png(path) == OK)
+	return {"origin":[origin.x,origin.y],"lower":[origin.x,origin.y+scale],"lower_alt":[origin.x,origin.y+2*scale],
+		"freckle":[pixel.x,pixel.y]}
+
+func solved(report: Dictionary, expected: Vector3):
+	assert(report.usable_views == 3 and report.rejected_views == 1)
+	assert(report.marks.freckle.status == "ok" and report.marks.freckle.samples == 3)
+	var p: Array = report.marks.freckle.point
+	assert(Vector3(p[0],p[1],p[2]).distance_to(expected) < 0.0001)
+	assert(report.marks.freckle.rms < 0.0001 and report.marks.freckle.cross_checked)
+	# One true visible sample cannot become a 3D estimate: the explicitly
+	# occluded mark, absent annotation, and rejected view count for neither.
+	assert(report.marks.scar.status == "insufficient" and report.marks.scar.samples == 1 and not report.marks.scar.has("point"))
+
+func run():
+	var temp := "user://calibration-exchange-"+Brief.uid()
+	var projects := Projects.new(temp+"/projects")
+	var nodes := {"start":{"text":"A"}}
+	var id := projects.create("Calibration fixture",nodes)
+	assert(id != "")
+	var book := Brief.new(projects.folder_for(id))
+	var refs := []
+	var views := []
+	for i in 4:
+		var yaw: float = [-60.0,0.0,60.0,85.0][i]
+		var scale: float = [80.0,100.0,120.0,70.0][i]
+		var origin := Vector2(150+i*9,70+i*5)
+		var path := temp+"/view-%d.png" % i
+		var marks := draw_fixture(path,i,origin,scale,yaw)
+		if i == 0:
+			marks["scar"] = [origin.x-10,origin.y+20]
+		elif i == 1:
+			marks["scar"] = null
+		elif i == 3:
+			marks["scar"] = [origin.x+6,origin.y+20]
+			# A view missing both anchor baselines is retained in history,
+			# but must not be used by the calibration solver.
+			marks.lower = null
+			marks.lower_alt = null
+		var ref := book.attach(path,["Три четверти","Анфас","Три четверти","Профиль"][i])
+		refs.append(ref)
+		views.append({"ref":ref,"yaw":yaw,"size":[400,400],"marks":marks})
+	var data := {"version":1,"views":views,"calibration":{"origin":"origin","scale":"lower"}}
+	var fields := {"name":"Fixture person","look":"Calibration","keep":"Neutral stable marks"}
+	var first := book.approve(fields,refs,"","",{},data)
+	assert(not first.is_empty() and first.multiview == data)
+	var baseline := Calibration.estimate(first.multiview)
+	solved(baseline,KNOWN)
+	# The author changes the choice of baseline only. Older look, fitted
+	# point and selected labels remain immutable, including hidden marks.
+	var revised := data.duplicate(true)
+	revised.calibration.scale = "lower_alt"
+	var second := book.approve(fields,refs,first.character_id,first.look_id,{},revised)
+	assert(not second.is_empty() and second.look_revision == 2)
+	var later := Calibration.estimate(second.multiview)
+	solved(later,KNOWN/2.0)
+	assert(Calibration.estimate(book.find(book.key(first)).multiview) == baseline)
+	# Include an accepted runtime frame, then hand the editable project to
+	# a new author and recompute from the preserved exact observations.
+	var job := book.build(id,"start","Fixture frame",[{ "key":book.key(second),"direction":"Анфас","outfit":"","view_yaw":0,"refs":[refs[1]]}])
+	assert(not job.is_empty() and book.export_job(temp,job) != "")
+	draw_fixture(temp+"/candidate.png",4,Vector2(190,90),90,15)
+	var result := book.submit(job.id,temp+"/candidate.png")
+	assert(result != "" and book.review(result,true,"Neutral test acceptance"))
+	var frame := Brief.asset(book.data.results.back())
+	nodes.start.shot = {"back":frame}
+	var handoff := projects.send(temp,"Handoff",nodes,book.root)
+	assert(handoff != "")
+	var other := projects.receive(handoff.path_join("project.json"))
+	assert(other != "" and other != id)
+	var restored := Brief.new(projects.folder_for(other))
+	for ref in refs:
+		assert(restored.intact(ref.file))
+	var old_data: Dictionary = restored.find(book.key(first)).multiview
+	var new_data: Dictionary = restored.find(book.key(second)).multiview
+	assert(old_data.calibration.scale == "lower" and new_data.calibration.scale == "lower_alt")
+	assert(old_data.views[1].marks.has("scar") and old_data.views[1].marks["scar"] == null)
+	assert(not old_data.views[2].marks.has("scar") and old_data.views[3].marks.scar != null)
+	var copied_baseline := Calibration.estimate(old_data)
+	var copied_later := Calibration.estimate(new_data)
+	solved(copied_baseline,KNOWN)
+	solved(copied_later,KNOWN/2.0)
+	var saved: Dictionary = Projects.Storage.read(book.index)
+	assert(old_data == saved.looks[0].multiview and new_data == saved.looks[1].multiview)
+	assert(copied_baseline == Calibration.estimate(saved.looks[0].multiview))
+	assert(copied_later == Calibration.estimate(saved.looks[1].multiview))
+	var publisher := Publisher.new()
+	publisher.template = temp+"/template"
+	assert(DirAccess.make_dir_absolute(publisher.template) == OK)
+	for name in Publisher.FILES:
+		assert(Projects.Storage.write(publisher.template.path_join(name),{"fixture":true}))
+	var release := publisher.publish(temp,projects,other,nodes)
+	assert(release != "")
+	var novel := release.path_join("novel")
+	assert(not DirAccess.dir_exists_absolute(novel.path_join("identity")))
+	assert(DirAccess.get_files_at(novel.path_join("art")) == PackedStringArray([frame]))
+	assert(FileAccess.get_sha256(novel.path_join("art/"+frame)) == FileAccess.get_sha256(temp+"/candidate.png"))
+	assert(not refs.any(func(ref): return ref.file.get_basename() == FileAccess.get_sha256(temp+"/candidate.png")))
+	assert(not FileAccess.get_file_as_string(novel.path_join("story.json")).contains("calibration"))
+	assert(not FileAccess.get_file_as_string(novel.path_join("story.json")).contains("lower_alt"))
+	clean(temp)
+	print("PASS calibration author exchange")
+	quit()

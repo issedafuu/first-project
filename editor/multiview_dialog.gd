@@ -1,6 +1,7 @@
 extends AcceptDialog
 
 const Multiview = preload("res://editor/multiview.gd")
+const MultiviewCalibration = preload("res://editor/multiview_calibration.gd")
 
 # All coordinates are exact pixels in a single approved source image.
 class ViewCanvas extends Control:
@@ -84,6 +85,7 @@ var visible_button: Button
 var hidden_button: Button
 var delete_button: Button
 var apply_button: Button
+var calibration_button: Button
 var selected_label := ""
 
 func _init(owner, selected_ref: int):
@@ -136,7 +138,11 @@ func _init(owner, selected_ref: int):
 	body.add_child(status)
 	hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	body.add_child(hint)
-	apply_button = panel.host.action(body,"Сохранить в черновике облика",apply)
+	var final_actions = panel.line(body)
+	calibration_button = panel.host.action(final_actions,"Калибровка…",open_calibration)
+	calibration_button.tooltip_text = "Приближённая проверка геометрии по одноимённым устойчивым меткам. Не оценка сходства."
+	apply_button = panel.host.action(final_actions,"Сохранить в черновике облика",apply)
+	apply_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reference_picker.item_selected.connect(select_reference)
 	fill_refs(selected_ref)
 	visibility_changed.connect(func():
@@ -199,6 +205,7 @@ func refresh_marks():
 	hidden_button.disabled = not enabled
 	delete_button.disabled = not enabled
 	apply_button.disabled = not Multiview.valid(draft,refs) and not draft.is_empty()
+	refresh_calibration_button()
 	hint.text = "Записано ракурсов: %d / 8. Метки и углы вводит автор; это не автоматическое сходство." % draft.get("views",[]).size()
 
 func register_view():
@@ -228,9 +235,12 @@ func remove_view():
 	var item := selected_view()
 	if item.is_empty():
 		return
-	draft.views.erase(item)
-	if draft.views.is_empty():
-		draft = {}
+	var updated := draft.duplicate(true)
+	updated.views.erase(item)
+	if not baseline_labels_present(updated):
+		inform("Удаление уберёт последнюю метку базы. Сначала измените или явно удалите калибровку.")
+		return
+	draft = {} if updated.views.is_empty() else updated
 	fill_refs(reference_picker.selected)
 	inform("Ракурс удалён из черновика. Старые утверждённые версии не изменятся.")
 
@@ -277,6 +287,9 @@ func save_mark(hidden: bool):
 	for view in updated.views:
 		if view.ref == item.ref:
 			view.marks = marks
+	if not baseline_labels_present(updated):
+		inform("Переименование уберёт последнюю метку базы. Сначала измените или явно удалите калибровку.")
+		return
 	if not Multiview.valid(updated,refs):
 		inform("Недопустимая метка или превышен лимит 64 меток на ракурс.")
 		return
@@ -287,7 +300,14 @@ func save_mark(hidden: bool):
 func delete_mark():
 	if selected_label.is_empty() or selected_view().is_empty():
 		return
-	selected_view().marks.erase(selected_label)
+	var updated := draft.duplicate(true)
+	for item in updated.views:
+		if item.ref == selected_view().ref:
+			item.marks.erase(selected_label)
+	if not baseline_labels_present(updated):
+		inform("Удаление уберёт последнюю метку базы. Сначала измените или явно удалите калибровку.")
+		return
+	draft = updated
 	refresh_marks()
 
 func apply():
@@ -306,3 +326,119 @@ func apply():
 	panel.draw_refs()
 	panel.message("Многовидовой эталон в черновике. Утвердите новую версию облика.")
 	hide()
+
+
+func calibration_labels(data: Dictionary) -> Array:
+	var distinct := {}
+	for item in data.get("views",[]):
+		for label in item.marks:
+			distinct[label] = true
+	var labels := distinct.keys()
+	labels.sort()
+	return labels
+
+func baseline_labels_present(data: Dictionary) -> bool:
+	if not data.has("calibration"):
+		return true
+	var labels := calibration_labels(data)
+	return data.calibration.origin in labels and data.calibration.scale in labels
+
+func refresh_calibration_button():
+	calibration_button.text = "Калибровка ✓…" if draft.has("calibration") else "Калибровка…"
+	calibration_button.disabled = calibration_labels(draft).size() < 2 and not draft.has("calibration")
+
+func set_calibration(origin: String, scale: String) -> bool:
+	var updated := draft.duplicate(true)
+	updated.calibration = {"origin":origin,"scale":scale}
+	if not Multiview.valid(updated,refs):
+		inform("Выберите две разные существующие метки.")
+		return false
+	draft = updated
+	refresh_calibration_button()
+	inform("База калибровки записана в черновике. Утверждение облика остаётся ручным.")
+	return true
+
+func remove_calibration():
+	draft.erase("calibration")
+	refresh_calibration_button()
+	inform("Калибровка удалена из черновика. Старые утверждённые версии сохранены.")
+
+func calibration_text() -> String:
+	if not draft.has("calibration"):
+		return "База не выбрана. Запишите верхнюю и нижнюю метки, чтобы получить диагностическую оценку."
+	# Report derived only from currently annotated and intact author sources.
+	# Do not estimate using a stale source's coordinates.
+	for item in draft.get("views",[]):
+		if not panel.book.intact(item.ref.file):
+			return "Оценка недоступна: отсутствует или изменён исходник. Верните точный файл."
+	var report: Dictionary = MultiviewCalibration.estimate(draft)
+	var lines := PackedStringArray(["База: %s → %s" % [draft.calibration.origin,draft.calibration.scale],
+		"Пригодных ракурсов: %d · отвергнуто: %d" % [report.get("usable_views",0),report.get("rejected_views",0)],
+		"RMS и X/Y/Z — в единицах длины базы; это грубая модель, не оценка узнаваемости.",
+		"Скрытые и неразмеченные точки не считаются наблюдениями и не дорисовываются.",""])
+	var marks: Dictionary = report.get("marks",{})
+	var labels := marks.keys()
+	labels.sort()
+	var captions := {"ok":"согласуется","insufficient":"недостаточно наблюдений","unstable":"неустойчиво","inconsistent":"не согласуется"}
+	for label in labels:
+		var entry: Dictionary = marks[label]
+		var line_text := "%s · %s · точек: %d" % [label,captions.get(entry.get("status",""),"не оценено"),entry.get("samples",0)]
+		if entry.has("rms") and (entry.rms is float or entry.rms is int) and is_finite(float(entry.rms)):
+			line_text += " · RMS %.3f" % entry.rms
+		if entry.get("status") == "ok" and entry.has("point"):
+			line_text += " · XYZ %.3f, %.3f, %.3f" % entry.point
+			if entry.get("cross_checked",int(entry.get("samples",0)) >= 3):
+				line_text += " · 3+ наблюдения / избыточность"
+			elif int(entry.get("samples",0)) == 2:
+				line_text += " · по двум ракурсам, не проверено третьим"
+			else:
+				line_text += " · угловой избыточности недостаточно"
+		lines.append(line_text)
+	if marks.is_empty():
+		lines.append("Пока нет оценённых меток. Проверьте видимость базы и добавьте другие ракурсы.")
+	return "\n".join(lines)
+
+func open_calibration():
+	var dialog := AcceptDialog.new()
+	dialog.title = "База многовидовой калибровки · диагностика"
+	dialog.ok_button_text = "Закрыть"
+	var body := VBoxContainer.new()
+	dialog.add_child(body)
+	panel.host.label_at(body,"Выберите два устойчивых ориентира на одной центральной линии лица.")
+	panel.host.label_at(body,"Например, верх переносицы и низ подбородка. Не используйте меняющуюся мимику.")
+	var labels := calibration_labels(draft)
+	var origin := OptionButton.new()
+	var scale := OptionButton.new()
+	panel.caption(body,"Верхняя метка · начало")
+	panel.menu(body,origin)
+	panel.caption(body,"Нижняя метка · единица масштаба")
+	panel.menu(body,scale)
+	for label in labels:
+		origin.add_item(label)
+		scale.add_item(label)
+	if labels.size():
+		origin.select(maxi(0,labels.find(draft.get("calibration",{}).get("origin",""))))
+		scale.select(maxi(0,labels.find(draft.get("calibration",{}).get("scale",""))) if draft.has("calibration") else mini(1,labels.size()-1))
+	var report := TextEdit.new()
+	report.editable = false
+	report.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	report.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	report.custom_minimum_size.y = 175
+	body.add_child(report)
+	report.text = calibration_text()
+	var actions = panel.line(body)
+	var save = panel.host.action(actions,"Записать базу и оценить",func():
+		if origin.selected < 0 or scale.selected < 0 or not set_calibration(origin.text,scale.text):
+			report.text = "Выберите две разные существующие метки. База не изменена."
+			return
+		report.text = calibration_text())
+	save.disabled = labels.size() < 2
+	panel.host.action(actions,"Удалить базу",func():
+		remove_calibration()
+		report.text = calibration_text())
+	add_child(dialog)
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible:
+			dialog.queue_free())
+	dialog.popup_centered(Vector2i(700,435))
+	return dialog

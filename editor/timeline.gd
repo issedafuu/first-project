@@ -151,6 +151,10 @@ func update_length():
 	for actor in shot.get("actors",[]):
 		if actor.has("animation"):
 			end = maxf(end,ceil(Picture.Frames.end(actor.animation)))
+	for track in Lib.TRACKS:
+		var curve: Array = item(track).get("curve",[])
+		if curve:
+			end = maxf(end,ceil(curve.back().at))
 	for cue in ruler.cues:
 		end = maxf(end,ceil(cue.at+1))
 	if not ruler.motion.is_empty():
@@ -215,7 +219,10 @@ func assign_clip(id: String, key: String):
 	elif key == "cue":
 		item(key).clip = id
 	else:
-		audio[key] = {"clip":id,"gain":item(key).get("gain",.65)}
+		var track := item(key)
+		track.clip = id
+		track.gain = track.get("gain",.65)
+		audio[key] = track
 	refresh_picker(key)
 	seek(ruler.cursor)
 

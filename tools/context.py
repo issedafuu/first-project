@@ -16,7 +16,7 @@ TOPICS = {
     "reader": ("Чтение и профиль", "main.gd reader/stage.gd reader/profile.gd reader/menu.gd", "test_reader test_save test"),
     "shot": ("Постановка", "visual/art.gd visual/picture.gd visual/dialogue.gd editor/composer.gd", "test_visual test_composer test_camera"),
     "motion": ("Анимация и свет", "visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd", "test_frames test_light test_camera"),
-    "timeline": ("Шкала и звук", "editor/timeline.gd editor/ruler.gd sound/mixer.gd sound/library.gd", "test_audio test_timeline test_frames"),
+    "timeline": ("Шкала и звук", "editor/timeline.gd editor/ruler.gd sound/mixer.gd sound/library.gd", "test_audio test_timeline test_frames test_curve"),
     "release": ("Выпуск", "editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd", "test_standalone test_publish"),
     "perf": ("Профиль", "tools/measure.py tools/bench.gd tools/texture_bench.gd tools/context.py", "test_camera test_frames test_textures"),
 }
@@ -164,6 +164,7 @@ def verify():
         ("test_composer.gd", [], "PASS shot composer"),
         ("test_camera.gd", [], "PASS camera and replay"),
         ("test_audio.gd", [], "PASS audio transitions"),
+        ("test_curve.gd", [], "PASS volume automation"),
         ("test_timeline.gd", [], "PASS timeline parity"),
         ("test_reader.gd", [], "PASS reader slots history preferences"),
         ("test_audit.gd", [], "PASS graph audit"),

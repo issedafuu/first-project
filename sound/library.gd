@@ -16,6 +16,8 @@ static func range_ok(value: Variant, limit: float) -> bool:
 static func valid_clip(item: Variant, track: String) -> bool:
 	if not item is Dictionary or not item.get("clip") is String or not range_ok(item.get("gain",.65),1):
 		return false
+	if item.has("curve") and (track == "cue" or not valid_curve(item.curve)):
+		return false
 	if path_ok(item.clip):
 		return true
 	if track == "cue":
@@ -122,3 +124,27 @@ static func synthesize(id: String) -> AudioStreamWAV:
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_end = count
 	return wav
+
+static func valid_curve(points: Variant) -> bool:
+	if not points is Array or points.size() > 32:
+		return false
+	var previous := -1.0
+	for point in points:
+		if not point is Dictionary or not range_ok(point.get("at"),60) or not range_ok(point.get("gain"),1):
+			return false
+		if point.at <= previous:
+			return false
+		previous = point.at
+	return true
+
+# Relative to the channel fader. An implicit 100% key at zero is overridden
+# by an explicit first key at zero. The final key holds until the next cut.
+static func level(points: Array, at: float) -> float:
+	var start := 0.0
+	var gain := 1.0
+	for point in points:
+		if at < point.at and point.at > start:
+			return lerpf(gain,point.gain,clampf((at-start)/(point.at-start),0,1))
+		start = point.at
+		gain = point.gain
+	return gain

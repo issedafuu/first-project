@@ -61,7 +61,10 @@ func ramp(voice: Dictionary, target: float, duration: float):
 func mix(voice: Dictionary, delta: float):
 	voice.age += delta
 	var t := 1.0 if voice.duration <= 0 else smoothstep(0,voice.duration,voice.age)
-	voice.gain = lerpf(voice.start,voice.target,t)
+	var target: float = voice.target
+	if target > 0 and not voice.curve.is_empty():
+		target *= Library.level(voice.curve,time)
+	voice.gain = lerpf(voice.start,target,t)
 	voice.player.volume_linear = 0.0 if muted else voice.gain * HEADROOM
 
 func enter(config: Dictionary, restored := false):
@@ -73,9 +76,11 @@ func enter(config: Dictionary, restored := false):
 		var target: Dictionary = config.get(track,{})
 		var id: String = target.get("clip","")
 		var gain: float = target.get("gain",.65)
+		var curve: Array = target.get("curve",[])
 		if channels.has(track) and channels[track].clip == id:
 			var same = channels[track]
-			if not is_equal_approx(same.target,gain):
+			if not is_equal_approx(same.target,gain) or curve or same.curve:
+				same.curve = curve
 				ramp(same,gain,fade)
 			continue
 		# Reverse an interrupted crossfade without restarting the outgoing audio.
@@ -96,6 +101,7 @@ func enter(config: Dictionary, restored := false):
 			if not player:
 				continue
 			reuse = {"clip":id,"player":player,"gain":0.0}
+		reuse.curve = curve
 		channels[track] = reuse
 		ramp(reuse,gain,fade)
 	if fade == 0:
@@ -152,7 +158,7 @@ func _process(delta):
 			outgoing.erase(track)
 	var busy := not pending.is_empty() or not outgoing.is_empty() or not events.is_empty()
 	for voice in channels.values():
-		if voice.age < voice.duration:
+		if voice.age < voice.duration or (voice.curve and time-delta <= voice.curve.back().at):
 			mix(voice,delta)
 			busy = true
 	set_process(busy)

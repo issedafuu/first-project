@@ -41,6 +41,9 @@ func _initialize():
 	img.set_pixel(15,15,Color.BLACK)
 	var pair := [[.25,.5],[.75,.5]]
 	assert(Probe.compare(img,pair).contains("+255"))
+	assert(Probe.agreement(img,pair,img,pair).contains("совпадает"))
+	assert(Probe.agreement(img,pair,img,[pair[1],pair[0]]).contains("поменялись"))
+	assert(Probe.agreement(img,[pair[0],pair[0]],img,pair).contains("потерян"))
 	pair.reverse()
 	assert(Probe.compare(img,pair).contains("светлее"))
 	assert(Probe.compare(img,[[0,0],[.1,.1]]).contains("один тон"))

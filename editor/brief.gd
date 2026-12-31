@@ -88,7 +88,7 @@ static func reference_role(view: String, primary: bool) -> String:
 		return "pose"
 	return "detail"
 
-func build(project: String, scene: String, goal: String, cast: Array, extras := [], style := 0, graphite := false, ink_plan := 0) -> Dictionary:
+func build(project: String, scene: String, goal: String, cast: Array, extras := [], style := 0, graphite := false, ink_plan := 0, exposure := 0) -> Dictionary:
 	error = "Укажите задачу кадра и добавьте персонажа"
 	if locked or recovered or not goal.strip_edges() or cast.is_empty() or not scene:
 		return {}
@@ -350,7 +350,7 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 					error = "Укажите единственную роль для метки «%s» или обновите 3D-постановку" % figure.color
 					return {}
 				lines.append("%s — персонаж №%d." % [figure.color,slots[0]])
-	if not Ink.bind_job(self,job,lines,ink_plan):
+	if not Ink.bind_job(self,job,lines,ink_plan,exposure):
 		error = "Проверьте план и оба закреплённых образца туши"
 		return {}
 	lines.append("\nПроверка результата: сравни каждое лицо и возраст с основным эталоном его номера, затем ракурс, позу, одежду и свет; в спорном случае нужен новый вариант.")
@@ -618,9 +618,9 @@ func ink_intact(job: Dictionary, item: Dictionary) -> bool:
 			return false
 	return true
 
-func confirm_ink(id: String, marks: Array, probes := {}) -> bool:
+func confirm_ink(id: String, marks: Array, probes := {}, guide_probes := {}) -> bool:
 	error = "Укажите решение для каждого пункта"
-	if not Ink.valid_marks(marks) or not Ink.Probe.valid(probes):
+	if not Ink.valid_marks(marks) or not Ink.Probe.valid(probes) or not Ink.Probe.valid(guide_probes):
 		return false
 	var next := data.duplicate(true)
 	error = "Сначала выберите кадр на проверке"
@@ -631,7 +631,7 @@ func confirm_ink(id: String, marks: Array, probes := {}) -> bool:
 		if not ink_intact(job,item):
 			error = "Нет точной копии кадра или образцов туши"
 			return false
-		item.ink_check = {"candidate":id,"frame":item.file,"job":job.id,"version":job.ink.version,"marks":marks.duplicate(),"probes":probes.duplicate(true)}
+		item.ink_check = {"candidate":id,"frame":item.file,"job":job.id,"version":job.ink.version,"marks":marks.duplicate(),"probes":probes.duplicate(true),"guide_probes":guide_probes.duplicate(true)}
 		return save(next)
 	return false
 

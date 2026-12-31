@@ -12,6 +12,7 @@ var advice := Label.new()
 var worker := Thread.new()
 var error := Label.new()
 var probes := {}
+var guide_probes := {}
 var frame: Image
 var measure_button: Button
 
@@ -20,6 +21,7 @@ func _init(owner_panel, candidate: Dictionary):
 	entry = candidate
 	job = panel.current_job()
 	title = "%s · v%d · %s" % [Ink.TITLE,job.ink.version,Ink.PLANS[int(job.ink.plan)]]
+	title += " · "+Ink.LIGHT_LABELS[int(job.ink.get("exposure",0))]
 	dialog_hide_on_ok = false
 	var pending: bool = entry.state == "pending"
 	ok_button_text = "Сохранить сверку" if pending else "Закрыть"
@@ -86,6 +88,7 @@ func _init(owner_panel, candidate: Dictionary):
 		return
 	frame = pictures[1]
 	probes = entry.get("ink_check",{}).get("probes",{}).duplicate(true)
+	guide_probes = entry.get("ink_check",{}).get("guide_probes",{}).duplicate(true)
 	measure_button = add_button("Свет и тень · %d" % probes.size(),true,"probe")
 	custom_action.connect(func(_name): open_probe())
 	advice.text = "Подсказки по тону и резкости. Нажмите на рисунок для увеличения."
@@ -97,10 +100,11 @@ func open_probe():
 	for ref in job.files:
 		if ref.get("reference_role") == "ink_light":
 			guide = ref.file
-	var probe := Ink.Probe.new(panel,frame,probes,entry.state != "pending",guide)
+	var probe := Ink.Probe.new(panel,frame,probes,entry.state != "pending",guide,guide_probes)
 	add_child(probe)
 	probe.confirmed.connect(func():
 		probes = probe.points.duplicate(true)
+		guide_probes = probe.guide_points.duplicate(true)
 		measure_button.text = "Свет и тень · %d" % probes.size())
 	probe.popup_centered(Vector2i(984,552))
 	return probe
@@ -111,7 +115,7 @@ static func compute(images: Array) -> Array:
 func display(values: Array):
 	for i in values.size():
 		metrics[i].text = Proof.describe(values[i])
-	var hints := Proof.hints(values[1],values[0],values[2])
+	var hints := Proof.hints(values[1],values[0],values[2],int(job.ink.get("exposure",0)))
 	advice.text = " ".join(hints) if hints else "Явных отклонений тона и резкости не найдено. Сверьте рисунок вручную."
 
 func _process(_delta):
@@ -126,7 +130,7 @@ func _exit_tree():
 func commit():
 	if entry.state == "pending":
 		var marks := controls.map(func(menu): return Ink.VALUES[menu.selected])
-		if not panel.book.confirm_ink(entry.id,marks,probes):
+		if not panel.book.confirm_ink(entry.id,marks,probes,guide_probes):
 			error.text = panel.book.error
 			return
 		panel.fill_results()

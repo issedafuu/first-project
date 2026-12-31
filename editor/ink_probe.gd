@@ -6,6 +6,9 @@ var canvas := Canvas.new()
 var part := OptionButton.new()
 var value := Label.new()
 var frame: Image
+var guide_image: Image
+var guide_canvas: Canvas
+var guide_points := {}
 var points := {}
 var readonly := false
 
@@ -53,11 +56,27 @@ static func compare(img: Image, pair: Array) -> String:
 		hint = "Почти один тон. Проверьте поворот формы"
 	return "%d → %d  ·  Δ %+d  ·  %s" % [lit,dark,delta,hint]
 
-func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String):
+static func agreement(img: Image, pair: Array, reference: Image, marks: Array) -> String:
+	var values := [median(img,pair[0]),median(img,pair[1]),median(reference,marks[0]),median(reference,marks[1])]
+	if values.has(-1):
+		return "Нет плотной заливки"
+	var delta: int = values[0]-values[1]
+	var expected: int = values[2]-values[3]
+	var hint := "Направление совпадает"
+	if absi(expected) <= 12:
+		hint = "На схеме почти один тон"
+	elif absi(delta) <= 12:
+		hint = "На рисунке потерян перепад"
+	elif signi(delta) != signi(expected):
+		hint = "Свет и тень поменялись местами"
+	return "Рисунок Δ %+d   ·   Схема Δ %+d   ·   %s" % [delta,expected,hint]
+
+func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String, anchors: Dictionary):
 	title = "Объём · две точки на одном материале"
 	frame = image
 	points = saved.duplicate(true)
 	readonly = locked
+	guide_points = anchors.duplicate(true)
 	ok_button_text = "Закрыть" if readonly else "Вернуть замеры в сверку"
 	if not readonly:
 		add_cancel_button("Отмена")
@@ -71,18 +90,26 @@ func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String):
 	for text in PARTS:
 		part.add_item(text)
 	part.item_selected.connect(select_part)
-	panel.host.action(top,"Вписать",canvas.fit)
+	panel.host.action(top,"Вписать",fit)
 	if not readonly:
 		panel.host.action(top,"Очистить пару",clear_pair)
+	if guide and panel.book.intact(guide):
+		guide_image = Image.load_from_file(panel.book.folder.path_join(guide))
 	panel.caption(body,"1 — свет    2 — тень    Колесо — масштаб    ПКМ — сдвиг")
+	if guide_image:
+		panel.caption(body,"Слева рисунок, справа схема. Отметьте одни и те же места в том же порядке.")
+	elif guide:
+		panel.caption(body,"Схема недоступна. Восстановите исходный файл.")
 	var row = panel.line(body)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_child(canvas)
-	if guide:
-		var thumb := TextureRect.new()
-		panel.picture(row,thumb)
-		thumb.size_flags_stretch_ratio = .5
-		panel.load_image(thumb,guide)
+	if guide_image:
+		guide_canvas = Canvas.new()
+		row.add_child(guide_canvas)
+		guide_canvas.measure_mode = true
+		guide_canvas.read_only = readonly
+		guide_canvas.show_image(guide_image,[])
+		guide_canvas.changed.connect(changed)
 	value.custom_minimum_size.x = 760
 	body.add_child(value)
 	value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -92,25 +119,46 @@ func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String):
 	canvas.show_image(frame,[])
 	select_part(0)
 
+func fit():
+	canvas.fit()
+	if guide_canvas:
+		guide_canvas.fit()
+
 func clear_pair():
 	points.erase(PARTS[part.selected])
+	guide_points.erase(PARTS[part.selected])
 	select_part(part.selected)
 
 func select_part(i: int):
-	canvas.drag = -1
-	canvas.marks = []
-	for p in points.get(PARTS[i],[]):
-		canvas.marks.append([p[0]*frame.get_width(),p[1]*frame.get_height()])
-	canvas.queue_redraw()
+	restore(canvas,frame,points.get(PARTS[i],[]))
+	if guide_canvas:
+		restore(guide_canvas,guide_image,guide_points.get(PARTS[i],[]))
 	changed()
 
-func changed():
-	canvas.marks.resize(mini(2,canvas.marks.size()))
-	if canvas.marks.size() < 2:
-		value.text = "Нет пары" if readonly else "Поставьте точку %d. Сравнение по медиане участка 5 × 5." % (1+canvas.marks.size())
+static func restore(view: Canvas, img: Image, pair: Array):
+	view.drag = -1
+	view.marks = []
+	for p in pair:
+		view.marks.append([p[0]*img.get_width(),p[1]*img.get_height()])
+	view.queue_redraw()
+
+func record(view: Canvas, img: Image, dest: Dictionary):
+	if view.marks.size() < 2:
 		return
+	view.marks.resize(2)
 	var pair := []
-	for p in canvas.marks:
-		pair.append([float(p[0])/frame.get_width(),float(p[1])/frame.get_height()])
-	points[PARTS[part.selected]] = pair
-	value.text = compare(frame,pair)
+	for p in view.marks:
+		pair.append([float(p[0])/img.get_width(),float(p[1])/img.get_height()])
+	dest[PARTS[part.selected]] = pair
+
+func changed():
+	var key: String = PARTS[part.selected]
+	record(canvas,frame,points)
+	if guide_canvas:
+		record(guide_canvas,guide_image,guide_points)
+	if not points.has(key):
+		value.text = "Нет пары" if readonly else "Поставьте точку %d на рисунке. Сравнение по медиане участка 5 × 5." % (1+canvas.marks.size())
+	elif guide_canvas and guide_points.has(key):
+		value.text = agreement(frame,points[key],guide_image,guide_points[key])
+	else:
+		value.text = compare(frame,points[key])

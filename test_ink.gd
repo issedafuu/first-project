@@ -24,6 +24,11 @@ func measure():
 	var base := Proof.measure(img)
 	assert(img.get_data()==original and base.color == 0 and base.span > 220)
 	assert(Proof.hints(base,base,base).is_empty())
+	var dark := base.duplicate()
+	dark.paper = 5
+	dark.black = 65
+	assert(Proof.hints(dark,base,base,2).is_empty())
+	assert(Proof.hints(dark,base,base,1)[0].contains("города"))
 	img.fill(Color("e5c4a0"))
 	assert(Proof.hints(Proof.measure(img),base,base).size() >= 3)
 	img.fill(Color(1,0,0,0))
@@ -67,9 +72,16 @@ func run():
 		assert(brief.prompt.contains(Brief.Ink.CITY) and not brief.prompt.contains("Оставь лицо светлым") and brief.prompt.contains(Brief.Ink.DIRECTIONS[i].trim_prefix("Оставь лицо светлым. ")) and brief.prompt.contains(Brief.Ink.RULES))
 		assert(brief.files.size()==3 and brief.files[0].file==face.file)
 		assert(brief.files[1].file==pair[0] and brief.files[2].file==pair[1])
+	for key in [1,2]:
+		var directed := book.build(id,"start","A",cast,[],0,false,1,key)
+		assert(directed.prompt.contains(Brief.Ink.EXPOSURE[key]))
+		directed.ink.exposure = 0
+		assert(not Brief.Ink.valid_job(book.data,directed))
+	assert(book.build(id,"start","A",cast,[],0,false,0,3).is_empty())
 	var job := book.build(id,"start","A",cast)
 	var legacy := job.duplicate(true)
 	legacy.ink.erase("city")
+	legacy.ink.erase("exposure")
 	legacy.prompt = Brief.Ink.direction(1,0,[job.files[1].name,job.files[2].name])
 	assert(Brief.Ink.valid_job(book.data,legacy))
 	assert(book.export_job(temp,job) != "")
@@ -129,6 +141,7 @@ func run():
 	assert(panel.style.disabled and panel.ink_version.selected==1)
 	panel.tabs.current_tab = 2
 	panel.ink_plan.select(2)
+	panel.ink_light.select(1)
 	panel.direction.text = "Анфас"
 	panel.add_role()
 	var stage = panel.open_blocking()
@@ -159,9 +172,13 @@ func run():
 	assert(probe.size.x <= 1070 and probe.size.y <= 590)
 	probe.canvas.marks = [[12,12],[80,40]]
 	probe.changed()
+	assert(probe.guide_canvas != null)
+	probe.guide_canvas.marks = [[210,170],[180,200]]
+	probe.changed()
+	assert(probe.value.text.contains("Схема"))
 	probe.confirmed.emit()
 	probe.hide()
-	assert(dialog.probes.has("Лицо"))
+	assert(dialog.probes.has("Лицо") and dialog.guide_probes.has("Лицо"))
 	for menu in dialog.controls:
 		menu.select(1)
 	dialog.controls[3].select(2)
@@ -171,12 +188,14 @@ func run():
 	await process_frame
 	assert(panel.notes.text == "draft")
 	assert(is_equal_approx(Brief.new(root_dir).data.results.back().ink_check.probes["Лицо"][1][1],40.0/120))
+	assert(Brief.new(root_dir).data.results.back().ink_check.guide_probes.has("Лицо"))
 	var wrong: Dictionary = panel.book.data.duplicate(true)
 	wrong.results.back().ink_check.probes["Лицо"][0][0] = -1
 	assert(not Brief.valid(wrong))
 	assert(panel.accept_button.disabled and not panel.book.review(result,true,""))
 	panel.retry_job(temp)
 	var correction: Dictionary = panel.current_job()
+	assert(correction.ink.exposure == 1)
 	assert(correction.ink.plan == 2 and correction.prompt.contains(Brief.Ink.CHECKS[3]))
 	assert(correction.ink_correction == Brief.Ink.FIX+Brief.Ink.CHECKS[3]+".")
 	assert(correction.files.size()==6 and correction.files.back().view=="Исправляемый кадр")

@@ -69,7 +69,7 @@ static func describe(m: Dictionary) -> String:
 
 # The two supplied examples bound a range. Only large departures warrant
 # a hint: the amount of ink in a close-up and a skyline legitimately differs.
-static func hints(m: Dictionary, a: Dictionary, b: Dictionary) -> PackedStringArray:
+static func hints(m: Dictionary, a: Dictionary, b: Dictionary, exposure := 0) -> PackedStringArray:
 	var lines := PackedStringArray()
 	if not m or not a or not b:
 		return PackedStringArray(["Мало данных для сравнения. Проверьте вручную."])
@@ -77,7 +77,14 @@ static func hints(m: Dictionary, a: Dictionary, b: Dictionary) -> PackedStringAr
 		lines.append("Проверьте цветной оттенок бумаги и теней.")
 	if m.span < minf(a.span,b.span)-40 or m.black < minf(a.black,b.black)*.15:
 		lines.append("Проверьте плотность туши и контраст.")
-	if m.paper < minf(a.paper,b.paper)*.45:
+	if exposure == 2:
+		if m.black < minf(a.black,b.black):
+			lines.append("Для тёмной комнаты проверьте, где объединить тени.")
+		if m.paper < 1:
+			lines.append("Проверьте, есть ли световой акцент в темноте.")
+	elif exposure == 1 and m.paper < a.paper*.75:
+		lines.append("Проверьте белые просветы дальнего города.")
+	elif m.paper < minf(a.paper,b.paper)*.45:
 		lines.append("Мало светлой бумаги. Проверьте заливку теней.")
 	if m.edges < minf(a.edges,b.edges)*.32:
 		lines.append("Редкие резкие границы. Проверьте резкость пера.")

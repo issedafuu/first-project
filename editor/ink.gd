@@ -28,26 +28,33 @@ static func valid_bank(book: Dictionary) -> bool:
 			return false
 	return true
 
+const LIGHT_LABELS := ["По сцене","Белый город","Тёмная комната"]
+const EXPOSURE := ["",
+	"Белый город. Оставь открытую бумагу между дальними зданиями. Самое плотное пятно вблизи, глаза и силуэт читаются на просвет. При взгляде вниз покажи глубину убывающим шагом окон, без лишней линии горизонта.",
+	"Тёмная комната. Объедини предметы вне света в большую чёрную массу. Оставь один ясный световой разрыв на лице или главном предмете. Проведи его через поворот ткани и комнаты от единственного источника. Следи за числом и направлением теней от переплёта. Не высветляй всё помещение ради деталей."]
+
 const CITY := """Главный ориентир — первый образец пространства. Второй уточняет только технику штриха. Удержи контраст между воздушной глубиной и плотным ближним силуэтом. Ближний край темнее, в глубине тонкие линии и просветы, без серого тумана. В городе окна, крыши и опоры уменьшаются к общей точке схода своего ряда.
 Построй свет от одного источника. У окна оставь дальний город бумагой, кожу в контровом свете собери в спокойное серое пятно. Взгляд читай по тёмному верхнему веку и крошечному просвету, не выбеливай всё лицо. Свет на скуле обрывается у поворота плоскости. Чёлка затеняет лоб, нос отбрасывает короткую тень от света, челюсть — на шею. На рукаве свет огибает объём, под складкой темнее. Рама прерывает свет и на фигуре, и на полу. Сохрани направление и точки контакта даже при смене крупности."""
 
 static func light_note(name: String) -> String:
 	return name+" — схема объёма. Перенеси сторону света и падающие тени на реальные формы. Не переноси геометрию манекена, ступени тона и техническую обводку."
 
-static func direction(version: int, plan: int, names: Array, city := false) -> String:
+static func direction(version: int, plan: int, names: Array, city := false, exposure := 0) -> String:
 	var detail: String = DIRECTIONS[plan]
 	if city:
 		detail = detail.trim_prefix("Оставь лицо светлым. ")+ "\n"+CITY
+		if exposure:
+			detail += "\n"+EXPOSURE[exposure]
 	return "\n".join([TITLE+" · v%d · %s" % [version,PLANS[plan]],
 		"%s задаёт только тональные массы и перспективу пространства. %s задаёт только нажим пера, блики и штриховку." % names,
 		"Не заимствуй людей, лица, вещи, одежду, позы, текст или композицию из этих образцов. Геометрию бери из паспортов и постановки.",
 		RULES,detail])
 
-static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int) -> bool:
+static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int, exposure := 0) -> bool:
 	var version := int(owner.data.get("ink_active",0))
 	if not version:
 		return true
-	if plan < 0 or plan >= PLANS.size() or job.style or job.has("style_preset"):
+	if exposure < 0 or exposure >= EXPOSURE.size() or plan < 0 or plan >= PLANS.size() or job.style or job.has("style_preset"):
 		return false
 	var names := []
 	for i in 2:
@@ -56,8 +63,8 @@ static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int
 			return false
 		names.append(owner.append_file(job,lines,{"file":file,"view":"Стиль"},0,TAGS[i]))
 	job.style_preset = ID
-	job.ink = {"version":version,"plan":plan,"city":true}
-	lines.append(direction(version,plan,names,true))
+	job.ink = {"version":version,"plan":plan,"city":true,"exposure":exposure}
+	lines.append(direction(version,plan,names,true,exposure))
 	return true
 
 # Called after generic file validation. The two samples cannot double as faces,
@@ -89,7 +96,16 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 			names[i] = ref.name
 		elif ref.view == "Стиль" or ref.sha256 in [pair[0].get_basename(),pair[1].get_basename()]:
 			return false
-	return job.ink.get("city",false) is bool and not names.has("") and job.prompt.contains(direction(v,plan,names,job.ink.get("city",false)))
+	var exposure = job.ink.get("exposure",0)
+	var city = job.ink.get("city",false)
+	if not city is bool or typeof(exposure) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(exposure) or exposure != int(exposure) or exposure < 0 or exposure >= EXPOSURE.size() or (exposure and not city):
+		return false
+	if names.has("") or not job.prompt.contains(direction(v,plan,names,city,int(exposure))):
+		return false
+	for i in range(1,EXPOSURE.size()):
+		if i != exposure and job.prompt.contains("\n"+EXPOSURE[i]):
+			return false
+	return true
 
 const VALUES := ["","ok","fix","hidden"]
 const FIX := "\nИсправить рисовку по тем же двум образцам, сохранив лица, позы и постановку — "
@@ -106,7 +122,11 @@ static func valid_review(item: Dictionary, job: Dictionary) -> bool:
 	if not item.has("ink_check"):
 		return not job.has("ink") or item.state != "accepted"
 	var proof = item.ink_check
-	return job.has("ink") and proof is Dictionary and proof.get("candidate") == item.id \
+	if not proof is Dictionary or not Probe.valid(proof.get("guide_probes",{})):
+		return false
+	if proof.get("guide_probes",{}) and not job.files.any(func(f): return f.get("reference_role") == "ink_light"):
+		return false
+	return job.has("ink") and proof.get("candidate") == item.id \
 		and proof.get("frame") == item.file and proof.get("job") == job.id \
 		and proof.get("version") == job.ink.version and Probe.valid(proof.get("probes",{})) and valid_marks(proof.get("marks")) \
 		and (item.state != "accepted" or "fix" not in proof.marks)

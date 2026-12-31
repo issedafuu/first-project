@@ -47,6 +47,7 @@ var notes := LineEdit.new()
 var prompt := TextEdit.new()
 var ink_version := OptionButton.new()
 var ink_plan := OptionButton.new()
+var ink_light := OptionButton.new()
 var ink_samples := [TextureRect.new(),TextureRect.new()]
 var ink_files := ["",""]
 var ink_pin: Button
@@ -418,6 +419,9 @@ func design_page(row):
 	ink_pin.tooltip_text = "Для новых заданий Studio приложит оба файла. Они войдут в копию для соавтора. Для читателя сохраняется только готовая иллюстрация."
 	for plan in Brief.Ink.PLANS:
 		ink_plan.add_item(plan)
+	for label in Brief.Ink.LIGHT_LABELS:
+		ink_light.add_item(label)
+	ink_light.tooltip_text = "Тон кадра. Сторону и высоту источника задайте на 3D-площадке."
 
 func pick_ink(i: int):
 	pick(set_ink_sample.bind(i))
@@ -454,6 +458,7 @@ func fill_ink():
 		ink_version.add_item("Закреплено · Тушь v%d" % (i+1))
 	ink_version.select(active)
 	ink_plan.visible = active > 0
+	ink_light.visible = active > 0
 	style.disabled = active > 0
 	if active:
 		style.add_item("Тушь v%d · закреплено" % active)
@@ -552,6 +557,7 @@ func preparation(row):
 	var design = line(right)
 	menu(design,style)
 	menu(design,ink_plan)
+	menu(design,ink_light)
 	field(right,goal,"Что нарисовать · свет, действие, монтаж")
 	host.action(right,"Подготовить генерацию…",prepare_export)
 	host.action(right,"Открыть последнюю папку",func():
@@ -849,7 +855,7 @@ func prepare_export():
 
 func export_task(parent: String):
 	var graphite := uses_graphite()
-	var job: Dictionary = book.build(host.project_id,host.doc.selected,goal.text,cast,extras,0 if graphite or style.disabled else style.selected,graphite,ink_plan.selected)
+	var job: Dictionary = book.build(host.project_id,host.doc.selected,goal.text,cast,extras,0 if graphite or style.disabled else style.selected,graphite,ink_plan.selected,ink_light.selected)
 	if job.is_empty():
 		message(book.error)
 		return

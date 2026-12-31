@@ -584,6 +584,7 @@ func review_page(row):
 	picture(pair,reference)
 	picture(pair,candidate)
 	field(right,notes,"Замечания для повторной генерации")
+	notes.tooltip_text = "До решения черновик замечаний доступен в этом окне отдельно для каждого варианта."
 	right.add_child(controls)
 	accept_button = host.action(controls,"Принять в библиотеку",request_accept)
 	reject_button = host.action(controls,"Отклонить",decide.bind(false))
@@ -867,11 +868,13 @@ func compare():
 		message("Выберите эталон и результат для сравнения")
 		return null
 	var dialog := AcceptDialog.new()
-	dialog.title = "Совмещение · перетащите верхний рисунок мышью"
+	dialog.title = "Совмещение · мышь или стрелки · Shift: шаг 10"
 	var body := VBoxContainer.new()
 	dialog.add_child(body)
 	var frame := ColorRect.new()
 	frame.color = Color("101520")
+	frame.focus_mode = Control.FOCUS_ALL
+	frame.tooltip_text = "Перетащите рисунок или выберите область клавишей Tab. Стрелки: 1 пиксель; Shift + стрелки: 10."
 	frame.clip_contents = true
 	frame.custom_minimum_size = Vector2(760,350)
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -888,7 +891,18 @@ func compare():
 	top.texture = candidate.texture
 	frame.gui_input.connect(func(event):
 		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			top.position += event.relative)
+			top.position += event.relative
+		elif event is InputEventKey and event.pressed and frame.has_focus():
+			if event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
+				return
+			var step := 10 if event.shift_pressed else 1
+			match event.keycode:
+				KEY_LEFT: top.position.x -= step
+				KEY_RIGHT: top.position.x += step
+				KEY_UP: top.position.y -= step
+				KEY_DOWN: top.position.y += step
+				_: return
+			frame.accept_event())
 	var row = line(body)
 	caption(row,"Видимость")
 	var opacity := HSlider.new()

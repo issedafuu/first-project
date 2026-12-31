@@ -74,7 +74,13 @@ func _init(node: Dictionary, base := "user://"):
 		number(transport,"delay",0,45,.1,ruler.motion.get("delay",0))
 		label(transport,"Длительность")
 		number(transport,"seconds",1,15,.1,ruler.motion.get("seconds",5))
-	body.add_child(ruler)
+	ruler.set_layers(shot.get("actors",[]))
+	var viewport := ScrollContainer.new()
+	viewport.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	viewport.custom_minimum_size.y = minf(204,ruler.custom_minimum_size.y)
+	body.add_child(viewport)
+	viewport.add_child(ruler)
+	ruler.retimed.connect(retime)
 	ruler.scrubbed.connect(seek)
 	ruler.picked.connect(select)
 	ruler.moved.connect(move_marker)
@@ -97,7 +103,7 @@ func _init(node: Dictionary, base := "user://"):
 	button(effects,"Убрать",remove_cue)
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	body.add_child(status)
-	status.text = "Щёлкните на шкале и добавьте звук. Метки можно перетаскивать."
+	status.text = "Двигайте полосы камеры и слоёв. Правый край камеры меняет длительность."
 	update_length()
 	refresh_list(0 if ruler.cues.size() else -1)
 	seek(0)
@@ -122,6 +128,13 @@ func number(row, key: String, low: float, high: float, increment: float, value: 
 	field.value_changed.connect(change_number.bind(key))
 	row.add_child(field)
 	numbers[key] = field
+
+func retime(value: float):
+	if numbers.has("delay"):
+		numbers.delay.set_value_no_signal(ruler.motion.get("delay",0))
+		numbers.seconds.set_value_no_signal(ruler.motion.get("seconds",5))
+	update_length()
+	seek(value)
 
 func change_number(value: float, key: String):
 	if key == "length":

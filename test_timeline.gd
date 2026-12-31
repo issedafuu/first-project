@@ -28,6 +28,21 @@ func run():
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
+	press.position = Vector2(ruler.xpos(3),41)
+	ruler._gui_input(press)
+	var motion := InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion.position = Vector2(ruler.xpos(4),41)
+	ruler._gui_input(motion)
+	assert(timeline.numbers.delay.value == 3 and ruler.cursor == 3)
+	press.position = Vector2(ruler.xpos(7),41)
+	ruler._gui_input(press)
+	motion.position = Vector2(ruler.xpos(6),41)
+	ruler._gui_input(motion)
+	assert(timeline.numbers.seconds.value == 3 and ruler.cursor == 6)
+	assert(timeline.picture.motion.delay == 3 and timeline.picture.motion.seconds == 3)
+	timeline.numbers.delay.value = 2
+	timeline.numbers.seconds.value = 4
 	press.position = Vector2(ruler.xpos(1.0),109)
 	ruler._gui_input(press)
 	var drag := InputEventMouseMotion.new()

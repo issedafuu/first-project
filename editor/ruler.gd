@@ -3,42 +3,102 @@ extends Control
 signal scrubbed(at: float)
 signal picked(index: int)
 signal moved(index: int, at: float)
+signal retimed(at: float)
+const Frames = preload("res://visual/frames.gd")
 const LEFT = 110.0
 const RIGHT = 18.0
+const ROW = 33.0
 var cursor := 0.0
 var duration := 10.0
 var motion := {}
 var cues := []
+var animations := []
 var selected := -1
-var dragging := -2
+var dragging := ""
+var grab_time := 0.0
+var layer := -1
 
 func _init():
 	custom_minimum_size.y = 136
+	size_flags_horizontal = SIZE_EXPAND_FILL
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
+
+func set_layers(actors: Array):
+	animations.clear()
+	for i in actors.size():
+		if actors[i].has("animation"):
+			animations.append({"number":i+1,"asset":actors[i].asset,"config":actors[i].animation})
+	custom_minimum_size.y = 136 + animations.size()*ROW
 
 func xpos(t: float) -> float:
 	return LEFT + (size.x-LEFT-RIGHT)*t/duration
 
 func seconds(x: float) -> float:
-	return snappedf(clampf((x-LEFT)/(size.x-LEFT-RIGHT),0,1)*duration,.05)
+	return snappedf(clampf((x-LEFT)/maxf(1,size.x-LEFT-RIGHT),0,1)*duration,.05)
+
+func has_camera() -> bool:
+	return motion.get("zoom",1) > 1 or motion.get("pan",0) != 0
+
+func _get_tooltip(pos: Vector2) -> String:
+	var index := floori((pos.y-126)/ROW)
+	if index >= 0 and index < animations.size():
+		var entry: Dictionary = animations[index]
+		return "%s   ·   %.2f с   ·   %d кадр/с" % [entry.asset,entry.config.get("delay",0),entry.config.fps]
+	if pos.y >= 28 and pos.y < 60 and has_camera():
+		return "Перетащите полосу для сдвига, правый край для изменения длительности"
+	return "%.2f с" % seconds(pos.x)
+
+func begin_drag(pos: Vector2):
+	var t := seconds(pos.x)
+	var start: float = motion.get("delay",0)
+	if pos.y >= 28 and pos.y < 60 and has_camera():
+		var finish := xpos(start + motion.get("seconds",5))
+		if absf(pos.x-finish) <= 6:
+			dragging = "trim"
+			return
+		if pos.x >= xpos(start)-3 and pos.x < finish:
+			dragging = "camera"
+			grab_time = t-start
+			return
+	if pos.y >= 95 and pos.y < 126:
+		for i in range(cues.size()-1,-1,-1):
+			if absf(xpos(cues[i].at)-pos.x) < 9:
+				dragging = "cue"
+				picked.emit(i)
+				return
+	layer = floori((pos.y-126)/ROW)
+	if layer >= 0 and layer < animations.size():
+		var config: Dictionary = animations[layer].config
+		start = config.get("delay",0)
+		if pos.x >= xpos(start)-4 and pos.x <= maxf(xpos(start)+8,xpos(Frames.end(config))):
+			dragging = "animation"
+			grab_time = t-start
+			return
+	dragging = "cursor"
+	scrubbed.emit(t)
 
 func _gui_input(event):
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		dragging = -2
+		dragging = ""
 		if event.pressed:
-			dragging = -1
-			if event.position.y >= 95:
-				for i in range(cues.size()-1,-1,-1):
-					if absf(xpos(cues[i].at)-event.position.x) < 9:
-						dragging = i
-						picked.emit(i)
-						return
-			scrubbed.emit(seconds(event.position.x))
-	elif event is InputEventMouseMotion and dragging != -2 and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		if dragging >= 0:
-			moved.emit(dragging,seconds(event.position.x))
-		else:
-			scrubbed.emit(seconds(event.position.x))
+			begin_drag(event.position)
+	elif event is InputEventMouseMotion and dragging and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		var t := seconds(event.position.x)
+		match dragging:
+			"cue": moved.emit(selected,t)
+			"cursor": scrubbed.emit(t)
+			"camera":
+				motion.delay = snappedf(clampf(t-grab_time,0,45),.1)
+				retimed.emit(motion.delay)
+			"trim":
+				var start: float = motion.get("delay",0)
+				motion.seconds = snappedf(clampf(t-start,1,15),.1)
+				retimed.emit(start+motion.seconds)
+			"animation":
+				var config: Dictionary = animations[layer].config
+				var latest: float = 60.0 - (Frames.end(config)-config.get("delay",0))
+				config.delay = clampf(snappedf(t-grab_time,.05),0,floorf(latest*20)/20)
+				retimed.emit(config.delay)
 
 func _draw():
 	var font := ThemeDB.fallback_font
@@ -47,18 +107,34 @@ func _draw():
 	var tick := 1 if duration < 16 else 2 if duration <= 30 else 5
 	for i in range(0,int(duration)+1,tick):
 		var x := xpos(i)
-		draw_line(Vector2(x,26),Vector2(x,131),Color("304057"))
+		draw_line(Vector2(x,26),Vector2(x,size.y-5),Color("304057"))
 		draw_string(font,Vector2(x-8,20),str(i),HORIZONTAL_ALIGNMENT_LEFT,-1,13,ink)
 	for i in 3:
-		draw_string(font,Vector2(12,48+i*33),["Камера","Кисть","Эффекты"][i],HORIZONTAL_ALIGNMENT_LEFT,-1,14,ink)
-	if not motion.is_empty():
-		var delay: float = motion.get("delay",0)
-		if motion.get("zoom",1) > 1 or motion.get("pan",0) != 0:
-			draw_rect(Rect2(xpos(delay),32,xpos(delay+motion.get("seconds",5))-xpos(delay),20),Color("487995"))
-		if motion.get("reveal",false):
-			draw_rect(Rect2(LEFT,65,xpos(1.1)-LEFT,20),Color("a77763"))
-	var head := xpos(cursor)
-	draw_line(Vector2(head,24),Vector2(head,132),Color.WHITE,1.5)
+		draw_string(font,Vector2(12,48+i*ROW),["Камера","Кисть","Эффекты"][i],HORIZONTAL_ALIGNMENT_LEFT,-1,14,ink)
+	if has_camera():
+		var begin := xpos(motion.get("delay",0))
+		var finish := xpos(motion.get("delay",0)+motion.get("seconds",5))
+		draw_rect(Rect2(begin,32,finish-begin,20),Color("487995"))
+		draw_rect(Rect2(finish-4,32,4,20),Color("93d9ed"))
+	if motion.get("reveal",false):
+		draw_rect(Rect2(LEFT,65,xpos(1.1)-LEFT,20),Color("a77763"))
+	for i in animations.size():
+		var config: Dictionary = animations[i].config
+		var y := 131+i*ROW
+		var start := xpos(config.get("delay",0))
+		var end := xpos(Frames.end(config))
+		draw_string(font,Vector2(12,y+16),"Слой %d" % animations[i].number,HORIZONTAL_ALIGNMENT_LEFT,-1,14,ink)
+		if config.get("mode") != "once":
+			draw_rect(Rect2(end,y,xpos(duration)-end,20),Color("223d42"))
+		draw_rect(Rect2(start,y,maxf(3,end-start),20),Color("42796f"))
+		var step: float = (xpos(1)-LEFT)/config.fps
+		if step > 5:
+			var x := start + step
+			while x < end-.01:
+				draw_line(Vector2(x,y),Vector2(x,y+20),Color("2b5851"))
+				x += step
 	for i in cues.size():
 		var p := Vector2(xpos(cues[i].at),109)
 		draw_circle(p,8 if selected == i else 6,Color("ffce88") if selected == i else Color("94d6cb"),true,-1,true)
+	var head := xpos(cursor)
+	draw_line(Vector2(head,24),Vector2(head,size.y-4),Color.WHITE,1.5)

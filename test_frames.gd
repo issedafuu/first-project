@@ -58,6 +58,22 @@ func run():
 	assert(dialog.ruler.duration == 14 and dialog.picture.items[0].sprite.frame == 1)
 	dialog.seek(12.5)
 	assert(dialog.picture.items[0].sprite.frame == 2)
+	await process_frame
+	await process_frame
+	var ruler = dialog.ruler
+	assert(ruler.animations.size() == 1 and ruler.size.x > 600)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(ruler.xpos(12.5),142)
+	ruler._gui_input(press)
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	drag.position = Vector2(ruler.xpos(2.5),142)
+	ruler._gui_input(drag)
+	assert(dialog.shot.actors[0].animation.delay == 2 and config.delay == 12)
+	dialog.seek(2.75)
+	assert(dialog.picture.items[0].sprite.frame == 3)
 	dialog.hide()
 	config.columns = 5
 	view.present(shot)

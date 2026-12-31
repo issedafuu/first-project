@@ -1,7 +1,7 @@
-# T3 · визуальная настройка цикла
-«Постановка кадра» → «Анимация слоя…». Настройка сетки и покадровый просмотр, применение через общий снимок документа. test_frames.gd проверяет путь от окна до повторного открытия и игры. Устранено разрастание окон при автопереносе.
-Далее режиссура на шкале, свет и переходы. После новых изменений пересобрать Studio. Windows GUI и E13 открыты.
-PASS Linux headless · 2575630661c02bce
+# T3 · монтаж на шкале
+editor/ruler.gd — сдвиг камеры и покадровых слоёв, длительность за правый край, прокрутка нескольких дорожек. Тесты test_frames.gd и test_timeline.gd сравнивают перемотку и воспроизведение.
+Далее свет и переходы. После T3 пересобрать Studio. Windows GUI и E13 открыты.
+PASS Linux headless · 2ffcec577db68e8f
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28
@@ -16,8 +16,8 @@ editor/editor.gd 36 функций (поиск по имени файла) → d
 editor/projects.gd 12 функций (поиск по имени файла) → editor/document.gd, sound/library.gd, storage.gd, visual/picture.gd
 editor/publisher.gd available@10 publish@16 remove_staging@83 → editor/audit.gd, editor/projects.gd
 editor/report.gd _init@15 show_record@68
-editor/ruler.gd _init@15 xpos@19 seconds@22 _gui_input@25 _draw@43
-editor/timeline.gd 25 функций (поиск по имени файла) → editor/ruler.gd, sound/library.gd, sound/mixer.gd, visual/picture.gd
+editor/ruler.gd _init@21 set_layers@26 xpos@33 seconds@36 has_camera@39 _get_tooltip@42 begin_drag@51 _gui_input@80 _draw@103 → visual/frames.gd
+editor/timeline.gd 26 функций (поиск по имени файла) → editor/ruler.gd, sound/library.gd, sound/mixer.gd, visual/picture.gd
 reader/diagnostic.gd run@4 exercise@23
 reader/menu.gd 13 функций (поиск по имени файла) → reader/profile.gd
 reader/profile.gd _init@9 valid@19 configure@29 file@35 occupied@40 write_slot@44 describe@53 transcript@62 → storage.gd

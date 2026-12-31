@@ -1,7 +1,10 @@
 # T12 · быстрый ввод диалога
 «+ Реплики после сцены» создаёт до 64 карточек с предпросмотром и тремя вариантами переноса постановки. test_writer.gd проверяет разбор, сохранение веток, автоматические переходы и единую отмену.
 Далее повторное использование постановки между существующими сценами и непрерывность анимации, затем T13. Windows GUI и E13 открыты.
-PASS Linux headless · d51987ee73fbdcf0
+
+## Review читателя P2 · база T12
+Параметры чтения сохраняют открытый текст и паузу автоперехода в Studio и самостоятельной новелле. После истории и настроек клавиатурный фокус возвращается к прежней кнопке; недоступная кнопка или загруженная сцена используют первый ответ. Сценарий и сохранения не менялись.
+PASS Linux headless · f1f4cdee86b7d195
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 story · Ветвление и повторы — story.gd validate.gd editor/rule.gd tools/trace.gd → test test_rules test_save test_audit
 graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd → test_editor test_navigation test_rules test_writer

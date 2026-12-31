@@ -31,6 +31,21 @@ func run():
 	assert(stage.slot == first and not stage.has_method("open_editor"))
 	assert(stage.caption == "Проверка" and stage.line.text == "A")
 	assert(stage.picture.folder == temp+"/art/" and stage.mixer.folder == temp+"/audio/")
+	# The separated player uses the same reveal-clock behavior as editor/preview.
+	stage.data = {"start":{"text":"A".repeat(90),"choices":[{"id":"one","label":"→","to":"b"}]},"b":{"text":"B"}}
+	var prefs = stage.profile.settings.duplicate()
+	prefs.merge({"speed":20,"auto":false},true)
+	assert(stage.profile.configure(prefs))
+	stage.restart()
+	stage._process(.55)
+	assert(stage.line.visible_characters == 11)
+	stage.open_menu(2)
+	stage.menu.prefs.speed = 65
+	stage.menu.apply_settings()
+	assert(stage.line.visible_characters == 11)
+	stage.menu.hide()
+	stage._process(.2)
+	assert(stage.line.visible_characters == 24)
 	stage.advance(0)
 	assert(stage.story.current == "b" and stage.line.text == "B")
 	stage.queue_free()

@@ -161,8 +161,9 @@ static func style_line(line: Label, settings: Dictionary):
 	line.add_theme_constant_override("line_spacing",int(settings.spacing))
 
 func apply_settings():
+	var previous: Dictionary = stage.profile.settings
 	if stage.profile.configure(prefs):
-		stage.apply_reading()
+		stage.apply_reading(previous)
 		status.text = "Настройки сохранены"
 	else:
 		status.text = "Не удалось записать настройки"

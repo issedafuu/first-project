@@ -56,6 +56,41 @@ static func exercise(stage) -> bool:
 	if not editor.player or editor.player.story.current != "train" or not editor.player.slot.is_empty():
 		return false
 	editor.close_preview()
+	if "--verify-publish" in OS.get_cmdline_user_args() and not exercise_publication(editor):
+		return false
 	editor.leave()
 	await tree.process_frame
 	return stage.visible and not stage.mixer.suspended
+
+# Invoked by the Studio packager in a disposable distribution directory only.
+static func exercise_publication(editor) -> bool:
+	var root := OS.get_executable_path().get_base_dir().path_join("publish-check")
+	if DirAccess.make_dir_absolute(root) != OK:
+		return false
+	for dir in ["art","audio"]:
+		if DirAccess.make_dir_absolute(root.path_join(dir)) != OK:
+			return false
+	var sheet := Image.create_empty(32,16,false,Image.FORMAT_RGBA8)
+	sheet.fill(Color.GRAY)
+	sheet.fill_rect(Rect2i(16,0,16,16),Color.WHITE)
+	if sheet.save_png(root+"/art/sheet.png") != OK:
+		return false
+	var effect := preload("res://sound/library.gd").synthesize("cloth")
+	if effect.save_to_wav(root+"/audio/test.wav") != OK:
+		return false
+	var nodes := {"start":{"text":"A","title":"Draft","pos":[10,20],
+		"shot":{"back":"empty","light":{"tone":"warm"},"motion":{"entry":"black"},
+			"actors":[{"asset":"sheet.png","animation":{"columns":2,"rows":1,"count":2,"fps":5}}]},
+		"audio":{"bed":{"clip":"test.wav"}},
+		"choices":[{"id":"a","label":"A","to":"mid","counter":{"n":{"by":1,"min":0,"max":2}}}]},
+		"mid":{"text":"B","choices":[{"id":"b","label":"B","to":"end","at_least":{"n":1}}]},
+		"end":{"text":"C"}}
+	editor.projects = preload("res://editor/projects.gd").new(root+"/projects")
+	var id: String = editor.projects.create("Studio QA",nodes,root)
+	if not id or editor.switch_project(id):
+		return false
+	var catalog = editor.show_projects()
+	catalog.publish(root)
+	var ok: bool = catalog.publisher.error.is_empty()
+	catalog.hide()
+	return ok

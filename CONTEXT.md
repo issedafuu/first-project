@@ -1,7 +1,7 @@
-# T6 · компактный контекст
-tools/context.py — карта по модулям, тематические тесты --focus без изменения общего статуса, полный --verify проверяет охват карты. Поиск показывает сначала определение, затем ссылки.
-Далее выпуск через реальный шаблон Studio, затем T7 — библиотека и диагностика. Windows GUI и E13 открыты.
-PASS Linux headless · f5ba96fd10c44dcc
+# T6 · сквозная проверка Studio
+tools/windows.py --with-player с Windows или --linux-template запускает экспорт временного проекта из собранного редактора и проверяет состав и запуск созданной новеллы. Linux headless прошёл тест Studio от выпуска до запуска, 78 и 45 записей PCK.
+Далее T7 — библиотека и диагностика по сценам. Windows GUI и E13 открыты.
+PASS Linux headless · d68f42a1b68162a4
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 story · Ветвление и повторы — story.gd validate.gd editor/rule.gd tools/trace.gd → test test_rules test_save test_audit
 graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd → test_editor test_navigation test_rules

@@ -117,21 +117,60 @@ def build(args, godot, temp, dist, player):
         }))
     else:
         shutil.copyfile(ROOT/"docs/START.txt", dist/FILES[3])
-    required = "PLAYER_OK " if player else "RELEASE_OK "
-    if os.name == "nt":
-        run([str(dist/(name+".exe")), "--headless", "--", "--verify-build"], dist, required+"Windows")
-    elif args.linux_template:
-        runner = dist/name
-        shutil.copy(args.linux_template, runner)
-        runner.chmod(0o755)
-        run([str(runner), "--headless", "--", "--verify-build"], dist, required+"Linux")
-        runner.unlink()
-    else:
-        print("Native launch skipped on " + sys.platform)
+    if player or not args.with_player:
+        exercise(args, dist, name)
     if player:
         shutil.rmtree(novel)
         return ["Player.exe", "Player.pck", FILES[2]]
     return FILES.copy()
+
+
+def exercise(args, dist, name, *extra):
+    marker = "PLAYER_OK " if name == "Player" else "RELEASE_OK "
+    if os.name == "nt":
+        runner = dist/(name+".exe")
+        marker += "Windows"
+    elif args.linux_template:
+        runner = dist/name
+        shutil.copy(args.linux_template, runner)
+        runner.chmod(0o755)
+        marker += "Linux"
+    else:
+        print("Native launch skipped on " + sys.platform)
+        return False
+    run([str(runner), "--headless", "--", "--verify-build", *extra], dist, marker)
+    if os.name != "nt":
+        runner.unlink()
+    return True
+
+
+def exercise_publication(args, dist, template_files):
+    if not exercise(args, dist, "NovelEngine", "--verify-publish"):
+        return
+    probe = dist/"publish-check"
+    (game,) = probe.glob("Novel-*")
+    expected = set(template_files) | {"novel/project.json", "novel/story.json",
+                                      "novel/art/sheet.png", "novel/audio/test.wav"}
+    actual = {p.relative_to(game).as_posix() for p in game.rglob("*") if p.is_file()}
+    if expected != actual:
+        raise ValueError(f"Unexpected publication contents: {actual ^ expected}")
+    for path in template_files:
+        if digest(game/path) != digest(dist/"player"/path):
+            raise ValueError(f"Template copy differs: {path}")
+    story = json.loads((game/"novel/story.json").read_text(encoding="utf8"))
+    if "title" in story["start"] or "pos" in story["start"]:
+        raise ValueError("Editor metadata in published story")
+    exercise(args, game, "Player")
+    shutil.rmtree(probe)
+    print("Verified end-to-end Studio publication")
+
+
+def digest(path):
+    result = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024*1024), b""):
+            result.update(chunk)
+    return result.hexdigest()
 
 
 def main():
@@ -154,7 +193,9 @@ def main():
         dist = temp/"dist"
         files = build(args, godot, temp, dist, args.player)
         if args.with_player:
-            files.extend("player/"+f for f in build(args, godot, temp, dist/"player", True))
+            template_files = build(args, godot, temp, dist/"player", True)
+            files.extend("player/"+f for f in template_files)
+            exercise_publication(args, dist, template_files)
         destination = output/(package+suffix+".zip")
         staging = destination.with_suffix(".zip.tmp")
         with zipfile.ZipFile(staging, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -164,7 +205,7 @@ def main():
             if archive.testzip() is not None or archive.namelist() != [package+"/"+f for f in files]:
                 raise ValueError("Corrupt archive")
         staging.replace(destination)
-        print(destination.name, destination.stat().st_size, hashlib.sha256(destination.read_bytes()).hexdigest())
+        print(destination.name, destination.stat().st_size, digest(destination))
 
 
 if __name__ == "__main__":

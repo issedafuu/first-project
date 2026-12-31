@@ -55,14 +55,40 @@ func _init(data: Dictionary, limit := DEFAULT_LIMIT, stop_at := ""):
 		cursor += 1
 	if stop_at != "":
 		return
+	var variants := {}
+	for i in states.size():
+		variants.get_or_add(states[i].id,[]).append(i)
 	for id in nodes:
 		if not reached.has(id):
 			findings.append({"kind":"unreachable","node":id,"state":-1})
 			continue
 		for edge in nodes[id].get("choices",[]):
 			if not used.get(id,{}).has(edge.id):
-				findings.append({"kind":"disabled","node":id,"state":reached[id],"choice":edge.id})
+				findings.append({"kind":"disabled","node":id,"state":closest_witness(variants[id],edge),"choice":edge.id})
 	closed_cycles()
+
+# Only used for a never-enabled choice after a complete BFS. Minimize the
+# number of failed individual comparisons, not the numerical distance from
+# a threshold. BFS order makes shortest paths win ties.
+func closest_witness(variants: Array, edge: Dictionary) -> int:
+	var best: int = variants[0]
+	var best_score := -1
+	for i in variants:
+		var score := 0
+		for field in Schema.CONDITIONS:
+			for key in edge.get(field,{}):
+				if not Story.condition_matches(field,key,edge[field][key],states[i].flags):
+					score += 1
+					if best_score >= 0 and score >= best_score:
+						break
+			if best_score >= 0 and score >= best_score:
+				break
+		if best_score < 0 or score < best_score:
+			best = i
+			best_score = score
+			if score == 1: # Zero would have enabled this choice.
+				break
+	return best
 
 static func state_key(id: String, flags: Dictionary) -> String:
 	return JSON.stringify([id,flags],"",true,true)

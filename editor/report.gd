@@ -73,7 +73,7 @@ func show_record(i: int):
 	play_btn.disabled = state < 0
 	var text := ""
 	if state < 0:
-		text = "Ни один допустимый выбор не ведёт к этой сцене. Проверьте входящие связи."
+		text = explain_unreachable(entry.node)
 	else:
 		var steps := PackedStringArray(["start"])
 		var session = audit.replay(state)
@@ -81,14 +81,38 @@ func show_record(i: int):
 			steps.append("%s → %s" % [step.choice,step.to])
 		text = "Путь   " + "   /   ".join(steps) + "\nПеременные   " + JSON.stringify(session.flags)
 		if entry.kind == "blocked" or entry.kind == "disabled":
+			if entry.kind == "disabled":
+				text += "\nПоказан достижимый путь с наименьшим числом невыполненных условий."
 			for edge in audit.nodes[entry.node].choices:
 				if not entry.has("choice") or entry.choice == edge.id:
 					var rules := PackedStringArray()
 					for field in audit.Schema.CONDITIONS:
 						for key in edge.get(field,{}):
-							var actual := str(session.flags[key]) if session.flags.has(key) else "не задано"
-							rules.append("%s %s %s (сейчас %s)" % [key,audit.Schema.CONDITIONS[field],str(edge[field][key]),actual])
-					text += "\n«%s» требует %s" % [edge.label,", ".join(rules)]
+							if audit.Story.condition_matches(field,key,edge[field][key],session.flags):
+								continue
+							var actual := JSON.stringify(session.flags[key]) if session.flags.has(key) else "не задано"
+							rules.append("%s %s %s (сейчас %s)" % [key,audit.Schema.CONDITIONS[field],JSON.stringify(edge[field][key]),actual])
+					text += "\n«%s»: не выполнено: %s" % [edge.label,", ".join(rules)]
 		if entry.kind == "loop":
 			text += "\nВнутри цикла состояний %d. Добавьте доступный выход." % entry.size
 	detail.text = text
+
+
+# Only complete audits create unreachable records. A static link from a
+# reachable source to an unreachable target must be disabled on every visit.
+func explain_unreachable(target: String) -> String:
+	var lines := PackedStringArray()
+	var count := 0
+	for source in audit.nodes:
+		for edge in audit.nodes[source].get("choices",[]):
+			if edge.to != target:
+				continue
+			count += 1
+			if lines.size() < 5:
+				var cause := "ответ закрыт на всех путях" if audit.reached.has(source) else "исходная сцена недостижима"
+				lines.append("%s / «%s» [%s]: %s" % [source,edge.label,edge.id,cause])
+	if count == 0:
+		return "Нет входящих переходов. Свяжите эту карточку с достижимой сценой."
+	if count > lines.size():
+		lines.append("Ещё входящих переходов: %d." % (count-lines.size()))
+	return "Входящие переходы:\n" + "\n".join(lines)

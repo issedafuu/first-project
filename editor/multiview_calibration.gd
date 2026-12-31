@@ -147,3 +147,59 @@ static func estimate(data) -> Dictionary:
 	for label in ordered:
 		report.marks[label] = fit(labels[label])
 	return report
+
+# Predict the marked coordinates of one actual, withheld reference. Only its
+# two independent anchors register the fitted geometry; the target's scored
+# marks never enter the fit. There is no prediction for hidden/unmarked points.
+static func holdout(data, target_ref) -> Dictionary:
+	var report := {"status":"unavailable","marks":{}}
+	if not data is Dictionary or not valid_anchors(data.get("calibration")) or not data.get("views") is Array or not target_ref is Dictionary:
+		return report
+	if data.views.is_empty() or data.views.size() > Multiview.MAX_VIEWS:
+		return report
+	# Fail closed against duplicate files/angles even if one of them is the
+	# target; otherwise the same source could leak into the training fit.
+	var refs := []
+	for record in data.views:
+		if not Multiview.valid_view(record):
+			return report
+		refs.append(record.ref)
+	if not Multiview.valid(data,refs) or target_ref not in refs:
+		return report
+	var target := {}
+	var training := []
+	for record in data.views:
+		if record.ref == target_ref:
+			target = record
+		else:
+			training.append(record)
+	var calibration: Dictionary = data.calibration
+	var basis := view_basis(target,calibration)
+	if basis.is_empty():
+		return report
+	var fit_marks: Dictionary = estimate({"views":training,"calibration":calibration}).marks
+	var labels: Array = target.marks.keys()
+	labels.sort()
+	var origin := Vector2(basis.origin[0],basis.origin[1])
+	var scale: float = basis.scale
+	report.status = "ok"
+	for label in labels:
+		if label in [calibration.origin,calibration.scale]:
+			continue
+		var mark = target.marks[label]
+		var fitted: Dictionary = fit_marks.get(label,{"status":"insufficient","samples":0})
+		var entry := {"status":fitted.status,"samples":fitted.samples}
+		report.marks[label] = entry
+		if mark == null:
+			entry.status = "hidden"
+			continue
+		entry.observed = mark.duplicate()
+		if fitted.status != "ok":
+			continue
+		var predicted := project(fitted.point,target.yaw)*scale+origin
+		if not predicted.is_finite() or not Rect2(0,0,target.size[0],target.size[1]).has_point(predicted):
+			entry.status = "out_of_bounds"
+			continue
+		entry.predicted = [predicted.x,predicted.y]
+		entry.error = predicted.distance_to(Vector2(mark[0],mark[1]))/scale
+	return report

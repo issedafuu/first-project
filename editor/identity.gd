@@ -303,7 +303,11 @@ func new_files_intact(next: Dictionary) -> bool:
 			files[item.file] = true
 			coverage[str(int(item.slot))+"/"+item.view+"/"+item.file] = true
 		for slot in job.cast.size():
-			for ref in job.cast[slot].refs:
+			var role: Dictionary = job.cast[slot]
+			if role.has("multiview_reference") and not multiview_view_intact(role.multiview_reference):
+				error = "Исходник размеченного ракурса отсутствует, изменён или имеет неверный размер"
+				return false
+			for ref in role.refs:
 				if not coverage.has(str(slot+1)+"/"+ref.view+"/"+ref.file):
 					error = "В задании пропущен эталон персонажа"
 					return false
@@ -338,12 +342,22 @@ func new_files_intact(next: Dictionary) -> bool:
 		return false
 	return true
 
-# All multiview refs are already included in the hash validation above.
-# Verify the actual decoded size for each new annotation, never rescale marks.
+# Annotation coordinates apply to these exact bytes at their decoded size.
+# Check the actual source, including historical records loaded from disk.
+# Never rescale marks to conceal a mismatched image or trust a path alone.
+func multiview_view_intact(view) -> bool:
+	if not Multiview.valid_view(view) or not intact(view.ref.file):
+		return false
+	var image := Image.load_from_file(folder.path_join(view.ref.file))
+	return image != null and not image.is_empty() and image.get_width() == view.size[0] and image.get_height() == view.size[1]
+
 func multiview_images_intact(views: Dictionary) -> bool:
-	for view in views.get("views",[]):
-		var image := Image.load_from_file(folder.path_join(view.ref.file))
-		if not image or image.is_empty() or image.get_width() != view.size[0] or image.get_height() != view.size[1]:
+	if views.is_empty():
+		return true
+	if not views.get("views") is Array or views.views.is_empty():
+		return false
+	for view in views.views:
+		if not multiview_view_intact(view):
 			return false
 	return true
 

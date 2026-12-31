@@ -184,6 +184,9 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			job.cast[i].multiview_requested_yaw = yaw
 			observed = MultiViewGuide.nearest(multiview,yaw)
 			if not observed.is_empty():
+				if not multiview_view_intact(observed):
+					error = "Исходник размеченного ракурса отсутствует, изменён или имеет неверный размер"
+					return {}
 				job.cast[i].multiview_reference = observed.duplicate(true)
 				# Keep exact annotated reference bytes and label, even when the
 				# original was cropped for the canonical portrait. Move one
@@ -312,6 +315,10 @@ func export_job(parent: String, job: Dictionary) -> String:
 	if not valid(next):
 		error = "Проверьте новое задание"
 		return ""
+	for role in job.cast:
+		if role.has("multiview_reference") and not multiview_view_intact(role.multiview_reference):
+			error = "Исходник размеченного ракурса отсутствует, изменён или имеет неверный размер"
+			return ""
 	for i in job.files.size():
 		var item: Dictionary = job.files[i]
 		if not intact(item.file) or item.name != "%02d_%02d.%s" % [item.slot,i+1,item.file.get_extension()]:

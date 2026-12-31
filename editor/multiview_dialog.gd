@@ -8,6 +8,8 @@ class ViewCanvas extends Control:
 	signal point_selected(point: Vector2)
 	var artwork: Texture2D
 	var marks := {}
+	# Derived diagnostic rows only; never saved or painted into the source.
+	var holdout_marks := {}
 	var zoom := 1.0
 	var shift := Vector2.ZERO
 
@@ -39,6 +41,12 @@ class ViewCanvas extends Control:
 			return
 		var tr := placement()
 		draw_texture_rect(artwork,Rect2(tr.origin,artwork.get_size()*tr.x.x),false)
+		# Both endpoints use the very same source-pixel transform as the artwork.
+		for entry in holdout_marks.values():
+			var observed := tr*Vector2(entry.observed[0],entry.observed[1])
+			var predicted := tr*Vector2(entry.predicted[0],entry.predicted[1])
+			draw_line(observed,predicted,Color.BLACK,4,true)
+			draw_line(observed,predicted,Color("ff92d2"),2,true)
 		for label in marks:
 			var mark = marks[label]
 			if mark == null:
@@ -47,6 +55,13 @@ class ViewCanvas extends Control:
 			draw_arc(point,5,0,TAU,24,Color.BLACK,4,true)
 			draw_arc(point,5,0,TAU,24,Color("65e9db"),2,true)
 			draw_string(ThemeDB.fallback_font,point+Vector2(7,-6),label,HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("ffc458"))
+		# Draw the prediction last so a zero-error overlap still shows both symbols.
+		for entry in holdout_marks.values():
+			var p := tr*Vector2(entry.predicted[0],entry.predicted[1])
+			for arm in [Vector2(4,4),Vector2(4,-4)]:
+				var d: Vector2 = arm
+				draw_line(p-d,p+d,Color.BLACK,4,true)
+				draw_line(p-d,p+d,Color("ff92d2"),2,true)
 
 	func _gui_input(event):
 		if not artwork:
@@ -86,6 +101,7 @@ var hidden_button: Button
 var delete_button: Button
 var apply_button: Button
 var calibration_button: Button
+var holdout_toggle := CheckButton.new()
 var selected_label := ""
 
 func _init(owner, selected_ref: int):
@@ -141,6 +157,16 @@ func _init(owner, selected_ref: int):
 	var final_actions = panel.line(body)
 	calibration_button = panel.host.action(final_actions,"Калибровка…",open_calibration)
 	calibration_button.tooltip_text = "Приближённая проверка геометрии по одноимённым устойчивым меткам. Не оценка сходства."
+	holdout_toggle.text = "Проверить этот ракурс"
+	holdout_toggle.tooltip_text = "Исключить выбранный ракурс из расчёта меток и сравнить прогноз с отмеченными координатами."
+	final_actions.add_child(holdout_toggle)
+	holdout_toggle.toggled.connect(func(_enabled): refresh_overlay())
+	yaw.value_changed.connect(func(_value):
+		if holdout_toggle.button_pressed:
+			refresh_overlay())
+	focus_entered.connect(func():
+		if holdout_toggle.button_pressed:
+			refresh_overlay())
 	apply_button = panel.host.action(final_actions,"Сохранить в черновике облика",apply)
 	apply_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reference_picker.item_selected.connect(select_reference)
@@ -181,7 +207,7 @@ func select_reference(index: int):
 		image = null
 	canvas.show_image(image)
 	var item := selected_view()
-	yaw.value = item.get("yaw",0)
+	yaw.set_value_no_signal(item.get("yaw",0))
 	if image:
 		x.max_value = image.get_width()-1
 		y.max_value = image.get_height()-1
@@ -206,7 +232,64 @@ func refresh_marks():
 	delete_button.disabled = not enabled
 	apply_button.disabled = not Multiview.valid(draft,refs) and not draft.is_empty()
 	refresh_calibration_button()
-	hint.text = "Записано ракурсов: %d / 8. Метки и углы вводит автор; это не автоматическое сходство." % draft.get("views",[]).size()
+	refresh_overlay()
+
+func refresh_overlay():
+	canvas.holdout_marks.clear()
+	canvas.queue_redraw()
+	var item := selected_view()
+	var enabled := holdout_toggle.button_pressed
+	var rows := {}
+	var summary := "Записано ракурсов: %d / 8. Метки и углы вводит автор; это не автоматическое сходство." % draft.get("views",[]).size()
+	var detail := summary
+	if enabled:
+		if item.is_empty() or image == null:
+			summary = "Проверка недоступна: нужен записанный ракурс и точный исходник."
+		elif not is_equal_approx(float(item.yaw),yaw.value):
+			summary = "Проверка недоступна: сначала запишите изменённый угол."
+		elif not draft.has("calibration"):
+			summary = "Проверка недоступна: выберите две метки базы в «Калибровка…»."
+		elif not Multiview.valid(draft,refs) or not panel.book.multiview_images_intact(draft):
+			summary = "Проверка недоступна: отсутствует или изменён исходник, либо неверен его размер."
+		else:
+			var report: Dictionary = MultiviewCalibration.holdout(draft,item.ref)
+			if report.get("status") != "ok":
+				summary = "Проверка недоступна: проверьте видимость и положение двух меток базы."
+			else:
+				rows = report.get("marks",{})
+				for label in rows:
+					var entry: Dictionary = rows[label]
+					if entry.get("status") == "ok" and item.marks.get(label) != null:
+						canvas.holdout_marks[label] = entry.duplicate(true)
+				summary = "Без этого ракурса: %d прогнозов · круг — факт, крест — прогноз · ошибка / база." % canvas.holdout_marks.size()
+				if canvas.holdout_marks.is_empty():
+					summary = "Нет оцениваемых меток: см. причины в списке. Нужны другие ракурсы."
+		detail = summary + "\nБирюзовый круг — наблюдение, розовый крест — прогноз.\nВыбранный ракурс исключён из расчёта; его база нужна только для регистрации.\nЭто геометрическая проверка, не оценка узнаваемости."
+	for i in mark_list.item_count:
+		var label: String = mark_list.get_item_metadata(i)
+		var mark = item.marks[label]
+		var caption := label+(" · скрыта" if mark == null else " · %.1f, %.1f" % [mark[0],mark[1]])
+		var tooltip := caption
+		if enabled and MultiviewCalibration.valid_anchors(draft.get("calibration")):
+			if label in [draft.calibration.origin,draft.calibration.scale]:
+				caption += " · база"
+				tooltip += " · регистрация, не оценивается"
+			elif mark == null:
+				tooltip += " · скрыта, не оценивается"
+			elif rows.has(label):
+				var entry: Dictionary = rows[label]
+				var caption_status: String = {"insufficient":"мало точек","unstable":"неустойчиво","inconsistent":"не согласуется","out_of_bounds":"прогноз вне рисунка","hidden":"скрыта"}.get(entry.get("status"),"не оценено")
+				if entry.get("status") == "ok":
+					caption_status = "ош. %.3f" % float(entry.error)
+					tooltip += " · прогноз %.1f, %.1f · ошибка %.3f длины базы" % [entry.predicted[0],entry.predicted[1],entry.error]
+				else:
+					tooltip += " · " + caption_status
+				caption += " · " + caption_status
+				tooltip += " · других наблюдений: %d" % int(entry.get("samples",0))
+		mark_list.set_item_text(i,caption)
+		mark_list.set_item_tooltip(i,tooltip)
+	hint.text = summary
+	hint.tooltip_text = detail
 
 func register_view():
 	if image == null or reference_picker.selected < 0:
@@ -355,12 +438,14 @@ func set_calibration(origin: String, scale: String) -> bool:
 		return false
 	draft = updated
 	refresh_calibration_button()
+	refresh_overlay()
 	inform("База калибровки записана в черновике. Утверждение облика остаётся ручным.")
 	return true
 
 func remove_calibration():
 	draft.erase("calibration")
 	refresh_calibration_button()
+	refresh_overlay()
 	inform("Калибровка удалена из черновика. Старые утверждённые версии сохранены.")
 
 func calibration_text() -> String:
@@ -368,13 +453,12 @@ func calibration_text() -> String:
 		return "База не выбрана. Запишите верхнюю и нижнюю метки, чтобы получить диагностическую оценку."
 	# Report derived only from currently annotated and intact author sources.
 	# Do not estimate using a stale source's coordinates.
-	for item in draft.get("views",[]):
-		if not panel.book.intact(item.ref.file):
-			return "Оценка недоступна: отсутствует или изменён исходник. Верните точный файл."
+	if not Multiview.valid(draft,refs) or not panel.book.multiview_images_intact(draft):
+		return "Оценка недоступна: отсутствует или изменён исходник, либо неверен его размер. Верните точный файл."
 	var report: Dictionary = MultiviewCalibration.estimate(draft)
 	var lines := PackedStringArray(["База: %s → %s" % [draft.calibration.origin,draft.calibration.scale],
 		"Пригодных ракурсов: %d · отвергнуто: %d" % [report.get("usable_views",0),report.get("rejected_views",0)],
-		"RMS и X/Y/Z — в единицах длины базы; это грубая модель, не оценка узнаваемости.",
+		"RMS по всем использованным ракурсам и X/Y/Z — в единицах длины базы; это грубая модель, не оценка узнаваемости.",
 		"Скрытые и неразмеченные точки не считаются наблюдениями и не дорисовываются.",""])
 	var marks: Dictionary = report.get("marks",{})
 	var labels := marks.keys()

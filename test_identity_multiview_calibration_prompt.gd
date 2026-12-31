@@ -53,6 +53,57 @@ func run():
 	job = book.build("P","S","Кадр",cast)
 	assert(job.prompt.contains("35.000% ширины и 40.000% высоты") and job.prompt.contains("Относительные смещения не вычислены"))
 	assert(not job.prompt.contains("Смещение от начала:"))
+	# A historical catalogue may be structurally valid but have false image
+	# dimensions. Hash matching does not establish the coordinate basis.
+	# Reopen such a revision, reject its annotated job without writing files,
+	# and let the author explicitly approve a corrected new revision.
+	var repair := book.approve({"name":"A","look":"I","keep":"Шрам"},[front,right,left,tilted],look.character_id,look.look_id,{},data)
+	assert(not repair.is_empty())
+	cast[0].key = Brief.key(repair)
+	cast[0].view_yaw = 40
+	var prepared := book.build("P","S","Кадр",cast)
+	assert(not prepared.is_empty())
+	var corrupted := book.data.duplicate(true)
+	corrupted.looks[-1].multiview.views[1].size = [900,900]
+	assert(Brief.valid(corrupted))
+	assert(Brief.Storage.write(book.index,corrupted))
+	book = Brief.new(temp+"/project")
+	assert(not book.locked and not book.recovered and book.intact(right.file))
+	assert(not book.multiview_images_intact(corrupted.looks[-1].multiview))
+	assert(not book.multiview_view_intact(corrupted.looks[-1].multiview.views[1]))
+	assert(book.multiview_view_intact(front_record))
+	assert(book.multiview_images_intact({}))
+	assert(not book.multiview_images_intact({"views":null}))
+	assert(not book.multiview_images_intact({"views":[{}]}))
+	var stamp := book.stamp()
+	assert(book.build("P","S","Кадр",cast).is_empty())
+	assert(book.error.contains("размер"))
+	# A manually supplied/retried manifest also cannot bypass this check.
+	prepared.cast[0].multiview_reference = book.find(Brief.key(repair)).multiview.views[1].duplicate(true)
+	var next := book.data.duplicate(true)
+	next.jobs.append(prepared)
+	assert(Brief.valid(next))
+	assert(not book.save(next))
+	assert(book.export_job(temp,prepared).is_empty())
+	assert(book.error.contains("размер"))
+	assert(not DirAccess.dir_exists_absolute(temp.path_join("Frame-"+prepared.id.left(12))))
+	assert(book.stamp() == stamp)
+	# Other actual annotated views remain usable, even if an unselected view
+	# has invalid metadata. A repair can preserve all historical revisions.
+	cast[0].view_yaw = 0
+	assert(not book.build("P","S","Кадр",cast).is_empty())
+	var fixed := book.approve({"name":"A","look":"I","keep":"Шрам"},[front,right,left,tilted],look.character_id,look.look_id,{},data)
+	assert(fixed.look_revision == repair.look_revision+1)
+	cast[0].key = Brief.key(fixed)
+	cast[0].view_yaw = 40
+	assert(book.multiview_images_intact(fixed.multiview))
+	assert(not book.export_job(temp,book.build("P","S","Кадр",cast)).is_empty())
+	# The exact helper checks bytes even when altered dimensions still match.
+	assert(DirAccess.copy_absolute(temp+"/front.png",book.folder.path_join(left.file)) == OK)
+	assert(not book.multiview_view_intact(left_record))
+	assert(not book.multiview_images_intact(fixed.multiview))
+	assert(DirAccess.copy_absolute(temp+"/left.png",book.folder.path_join(left.file)) == OK)
+	assert(book.multiview_images_intact(fixed.multiview))
 	clean(temp)
 	print("PASS identity multiview calibration prompt")
 	quit()

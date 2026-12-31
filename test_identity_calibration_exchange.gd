@@ -40,6 +40,34 @@ func solved(report: Dictionary, expected: Vector3):
 	# occluded mark, absent annotation, and rejected view count for neither.
 	assert(report.marks.scar.status == "insufficient" and report.marks.scar.samples == 1 and not report.marks.scar.has("point"))
 
+func withheld(data: Dictionary, expected_error: float) -> Array:
+	# Exercise the exact ref identity rather than a mutable array index or
+	# coarse view label: two approved references share the same label.
+	var snapshot := data.duplicate(true)
+	var reports := []
+	for view in data.views:
+		reports.append(Calibration.holdout(data,view.ref))
+	assert(data == snapshot)
+	for i in 3:
+		var report: Dictionary = reports[i]
+		assert(report.status == "ok" and report.marks.freckle.status == "ok")
+		var point: Dictionary = report.marks.freckle
+		assert(point.samples == 2 and point.error < 0.0001)
+		assert(Vector2(point.predicted[0],point.predicted[1]).distance_to(
+			Vector2(point.observed[0],point.observed[1])) < 0.001)
+		assert(not report.marks.has(data.calibration.origin) and not report.marks.has(data.calibration.scale))
+	# The target's shifted mark is excluded from training and the normalized
+	# error is measured using independent target registration anchors.
+	var shifted: Dictionary = reports[1].marks.check_mark
+	assert(shifted.status == "ok" and shifted.samples == 2)
+	assert(absf(shifted.error-expected_error) < 0.0001)
+	assert(absf(shifted.observed[0]-shifted.predicted[0]-5.0) < 0.001)
+	assert(reports[0].marks.scar.status == "insufficient" and not reports[0].marks.scar.has("predicted"))
+	assert(reports[1].marks.scar.status == "hidden" and not reports[1].marks.scar.has("predicted") and not reports[1].marks.scar.has("error"))
+	assert(not reports[2].marks.has("scar"))
+	assert(reports[3].status == "unavailable")
+	return reports
+
 func run():
 	var temp := "user://calibration-exchange-"+Brief.uid()
 	var projects := Projects.new(temp+"/projects")
@@ -55,6 +83,9 @@ func run():
 		var origin := Vector2(150+i*9,70+i*5)
 		var path := temp+"/view-%d.png" % i
 		var marks := draw_fixture(path,i,origin,scale,yaw)
+		# An independently scored annotation, moved only in the held-out
+		# middle view. Its five-pixel discrepancy must survive author transfer.
+		marks["check_mark"] = [marks.freckle[0]+(5.0 if i == 1 else 0.0),marks.freckle[1]+4.0*scale/100.0]
 		if i == 0:
 			marks["scar"] = [origin.x-10,origin.y+20]
 		elif i == 1:
@@ -83,6 +114,16 @@ func run():
 	var later := Calibration.estimate(second.multiview)
 	solved(later,KNOWN/2.0)
 	assert(Calibration.estimate(book.find(book.key(first)).multiview) == baseline)
+	var exact_index := FileAccess.get_file_as_bytes(book.index)
+	withheld(first.multiview,0.05)
+	withheld(second.multiview,0.025)
+	# Use the persisted revision as the deterministic baseline of the exchange;
+	# JSON round-trip may round the unsaved in-memory float coordinates.
+	var before: Dictionary = Projects.Storage.read(book.index)
+	var first_diagnostics := withheld(before.looks[0].multiview,0.05)
+	var second_diagnostics := withheld(before.looks[1].multiview,0.025)
+	assert(FileAccess.get_file_as_bytes(book.index) == exact_index)
+	assert(book.find(book.key(first)).multiview == data and book.find(book.key(second)).multiview == revised)
 	# Include an accepted runtime frame, then hand the editable project to
 	# a new author and recompute from the preserved exact observations.
 	var job := book.build(id,"start","Fixture frame",[{ "key":book.key(second),"direction":"Анфас","outfit":"","view_yaw":0,"refs":[refs[1]]}])
@@ -99,6 +140,7 @@ func run():
 	var restored := Brief.new(projects.folder_for(other))
 	for ref in refs:
 		assert(restored.intact(ref.file))
+		assert(FileAccess.get_file_as_bytes(book.folder.path_join(ref.file)) == FileAccess.get_file_as_bytes(restored.folder.path_join(ref.file)))
 	var old_data: Dictionary = restored.find(book.key(first)).multiview
 	var new_data: Dictionary = restored.find(book.key(second)).multiview
 	assert(old_data.calibration.scale == "lower" and new_data.calibration.scale == "lower_alt")
@@ -112,6 +154,11 @@ func run():
 	assert(old_data == saved.looks[0].multiview and new_data == saved.looks[1].multiview)
 	assert(copied_baseline == Calibration.estimate(saved.looks[0].multiview))
 	assert(copied_later == Calibration.estimate(saved.looks[1].multiview))
+	var copied_index := FileAccess.get_file_as_bytes(restored.index)
+	assert(withheld(old_data,0.05) == first_diagnostics)
+	assert(withheld(new_data,0.025) == second_diagnostics)
+	assert(FileAccess.get_file_as_bytes(restored.index) == copied_index)
+	assert(restored.data == saved)
 	var publisher := Publisher.new()
 	publisher.template = temp+"/template"
 	assert(DirAccess.make_dir_absolute(publisher.template) == OK)
@@ -126,6 +173,10 @@ func run():
 	assert(not refs.any(func(ref): return ref.file.get_basename() == FileAccess.get_sha256(temp+"/candidate.png")))
 	assert(not FileAccess.get_file_as_string(novel.path_join("story.json")).contains("calibration"))
 	assert(not FileAccess.get_file_as_string(novel.path_join("story.json")).contains("lower_alt"))
+	for json in ["project.json","story.json"]:
+		var runtime_text := FileAccess.get_file_as_string(novel.path_join(json))
+		for author_only in ["check_mark","holdout","predicted","author_identity"]:
+			assert(not runtime_text.contains(author_only))
 	clean(temp)
 	print("PASS calibration author exchange")
 	quit()

@@ -1,9 +1,9 @@
-# T1 · перенос между авторами
-«Проекты» → «Передать…» копирует текущую историю и только используемые медиа в новый каталог. Импорт project.json проверяет сценарий, версию и файлы. Покрытие — test_projects.gd.
-Далее T2 — самостоятельная сборка для читателя без редактора, проверка PCK и профиля. Открыты нативная Windows GUI и сюжет E13.
-PASS Linux headless · ea9337346acd0b16
+# T2 · разделение режимов
+reader/stage.gd — общий показ. main.gd подключает редактор и демо. reader/standalone.tscn читает novel/ рядом с EXE, тестируется test_standalone.gd.
+Пакет редактора AMD64 (64 записи) прошёл RELEASE_OK Linux. Далее сборка чистого проигрывателя, экспорт из интерфейса и проверка состава и запуска. Windows GUI и E13 открыты.
+PASS Linux headless · e5516dca1b9cc024
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
-main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
+main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28
 story.gd _init@8 options@11 choose@23 status@35 summary@40 choose_id@46 snapshot@53 restore@57 → validate.gd
 validate.gd check@3 value_type@60 → sound/library.gd, visual/picture.gd
@@ -19,6 +19,8 @@ editor/timeline.gd 25 функций (поиск по имени файла) →
 reader/diagnostic.gd run@4 exercise@23
 reader/menu.gd 13 функций (поиск по имени файла) → reader/profile.gd
 reader/profile.gd _init@9 valid@19 configure@29 file@35 occupied@40 write_slot@44 describe@53 transcript@62 → storage.gd
+reader/stage.gd 18 функций (поиск по имени файла) → reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
+reader/standalone.gd prepare@6 _ready@26 verify_release@43 → reader/stage.gd, validate.gd
 sound/library.gd path_ok@10 range_ok@13 valid_clip@16 check@25 decode@41 stream_for@50 import_file@69 synthesize@84 → prepared/%s.res
 sound/mixer.gd 13 функций (поиск по имени файла) → sound/library.gd
 tools/audit.gd _initialize@3 → demo.json, editor/audit.gd, storage.gd
@@ -28,6 +30,4 @@ tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
 visual/art.gd svg@77 raster@121
 visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25
 visual/effects.gd _draw@11 draw_air@20 draw_steam@31 draw_paint@44
-visual/picture.gd 12 функций (поиск по имени файла) → prepared/%s.res, visual/art.gd, visual/effects.gd
-demo.json — 6 узлов. Поиск по ID сцены или перехода.
-Ещё 1. Уточни запрос.
+Ещё 3. Уточни запрос.

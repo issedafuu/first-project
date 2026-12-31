@@ -32,7 +32,7 @@ def stage(folder):
              "validate.gd", "project.godot", "export_presets.cfg", "tools/bake.gd"]
     for subdir in ["editor", "reader", "visual", "sound"]:
         for p in (ROOT / subdir).iterdir():
-            if p.suffix in {".tscn", ".gd"}:
+            if p.suffix in {".tscn", ".gd"} and p.stem != "standalone":
                 files.append(p.relative_to(ROOT).as_posix())
     for name in files:
         dest = folder / name

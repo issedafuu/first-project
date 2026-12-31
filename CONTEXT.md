@@ -20,7 +20,10 @@
 
 ## База review P4 · T16
 15 ранее проверенных улучшений P1–P3 перенесены на авторский T16 (6d1ab16). Это только review: не заменяет авторский этап или результаты Windows-приёмки.
-PASS Linux headless · 7b67ecfe942f1f76
+
+## Review P4 · возврат ракурса
+В 3D-площадке «Вернуть ракурс» возвращает авторский кадр до серии крупных планов. «Общий план» остаётся сбросом. Проверка: test_blocking сравнивает два программных изображения и отдельно проверяет сохранение правок света и позы. Данные карточки и готовые рисунки не менялись.
+PASS Linux headless · bee17dc1c7c86646
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 blocking · 3D-площадка — editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd → test_blocking test_identity test_projects test_publish
 identity · Паспорта и генерация — editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd → test_identity test_projects test_publish

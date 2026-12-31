@@ -3,6 +3,9 @@ extends AcceptDialog
 const Model = preload("res://editor/blocking.gd")
 const Renderer = preload("res://editor/blocking_render.gd")
 const Brief = preload("res://editor/brief.gd")
+const FRAMING_KEYS = ["orbit","elevation","roll","fov","distance","aim_x","aim_y","aim_z"]
+var master_view := {}
+var return_view_button: Button
 var panel
 var scene: String
 var state: Dictionary
@@ -54,6 +57,8 @@ func _init(parent):
 	panel.host.action(frame,"Общий план",wide)
 	panel.host.action(frame,"Лицо",focus.bind(false))
 	panel.host.action(frame,"Глаза",focus.bind(true))
+	return_view_button = panel.host.action(frame,"Вернуть ракурс",return_view)
+	return_view_button.tooltip_text = "Восстановить камеру, которая была до первого нажатия «Лицо» или «Глаза»"
 	var actors = panel.line(left)
 	panel.menu(actors,actor_list)
 	actor_list.item_selected.connect(select_actor)
@@ -125,6 +130,7 @@ func control(parent, key: String, spec: Array):
 func sync():
 	sets.select(state.set_id)
 	undo.disabled = previous.is_empty()
+	return_view_button.disabled = master_view.is_empty()
 	actor_list.clear()
 	for i in state.actors.size():
 		var a: Dictionary = state.actors[i]
@@ -167,23 +173,35 @@ func select_actor(i: int):
 	sync()
 
 func apply_set(i: int):
+	master_view.clear()
 	previous = state
 	state = Model.preset(i)
 	select_actor(0)
 
 func restore():
 	if not previous.is_empty():
+		master_view.clear()
 		state = previous
 		previous = {}
 		select_actor(0)
 
 func wide():
+	master_view.clear()
 	var original := Model.defaults(Model.VIEW)
-	for key in ["orbit","elevation","roll","fov","distance","aim_x","aim_y","aim_z"]:
+	for key in FRAMING_KEYS:
 		state.view[key] = original[key]
 	sync()
 
+func return_view():
+	if not master_view.is_empty():
+		state.view.merge(master_view,true)
+		master_view.clear()
+		sync()
+
 func focus(eyes: bool):
+	if master_view.is_empty():
+		for key in FRAMING_KEYS:
+			master_view[key] = state.view[key]
 	Model.focus(state,selected,eyes)
 	sync()
 

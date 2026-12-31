@@ -70,6 +70,37 @@ func run():
 	assert(next != dest and next != "")
 	assert(Projects.Storage.read(folder+"/story.json").start.text == "A")
 	assert(Projects.Storage.read(next+"/novel/story.json").start.text == "B")
+	# Author bundles preserve annotations on choices; readers receive only playable fields.
+	var notes := {"draft":"fixture-only: review the fork"}
+	var edge := {"id":"next","to":"middle","label":"Next","set":{"seen":true,"locked":false},"counter":{"n":{"by":1,"min":0,"max":3}}}
+	var gate := {"id":"finish","to":"end","label":"Finish","if":{"seen":true},"unless":{"locked":true},"at_least":{"n":1},"below":{"n":2}}
+	var annotated := {"start":{"text":"A","choices":[edge.duplicate(true)]},"middle":{"text":"B","choices":[gate.duplicate(true)]},"end":{"text":"C"}}
+	for scene in ["start","middle"]:
+		annotated[scene].choices[0].author_notes = notes.duplicate(true)
+	var source_copy: Dictionary = JSON.parse_string(JSON.stringify(annotated))
+	var choice_handoff := projects.send(temp,"Fixture",annotated,base)
+	var imported := projects.receive(choice_handoff.path_join("project.json"))
+	assert(imported != "")
+	var from_disk = Projects.Storage.read(projects.folder_for(imported).path_join("story.json"))
+	assert(from_disk.start.choices == source_copy.start.choices and from_disk.middle.choices == source_copy.middle.choices)
+	var before_publish: Dictionary = from_disk.duplicate(true)
+	var player_dir := publisher.publish(temp,projects,imported,from_disk)
+	assert(not player_dir.is_empty())
+	var release = Projects.Storage.read(player_dir.path_join("novel/story.json"))
+	var expected := before_publish.duplicate(true)
+	for scene in ["start","middle"]:
+		expected[scene].choices[0].erase("author_notes")
+	if release.start.choices != expected.start.choices or release.middle.choices != expected.middle.choices:
+		printerr("FAIL standalone choice export must preserve rules but omit author annotations")
+		quit(1)
+		return
+	assert(from_disk == before_publish and Projects.Storage.read(choice_handoff.path_join("story.json")) == source_copy)
+	# Saves from a release before filtering replay by stable choice IDs.
+	var previous = preload("res://story.gd").new(before_publish)
+	assert(previous.choose_id("next"))
+	var play = preload("res://story.gd").new(release)
+	assert(play.restore(previous.snapshot()) and play.summary() == previous.summary())
+	assert(play.choose_id("finish") and play.status() == "end")
 	# A valid but altered raster cannot masquerade as an accepted frame.
 	var book := Brief.new(base)
 	var ref := book.attach(base+"/art/a.png","Анфас")
@@ -86,7 +117,14 @@ func run():
 	assert(publisher.publish(temp,projects,id,generated) == "" and publisher.error.contains("подтверждения"))
 	assert(projects.send(temp,"Rejected",generated,base) == "" and projects.error.contains("подтверждения"))
 	assert(DirAccess.remove_absolute(base+"/art/"+pending) == OK)
-	assert(book.review(candidate,true,""))
+	assert(book.review(candidate,true,"fixture: accepted"))
+	# A different unused draft and its decision belong only to the editable copy.
+	image.fill(Color.MAGENTA)
+	assert(image.save_png(base+"/art/unused.png") == OK)
+	var unused := book.submit(job.id,base+"/art/unused.png")
+	assert(unused != "" and book.review(unused,false,"fixture: rejected"))
+	var draft_file: String = book.data.results.back().file
+	assert(draft_file != ref.file and book.intact(draft_file))
 	# An immutable portrait crop and projected skin guide must survive the
 	# same exchange, byte for byte, without entering the reader release.
 	var portrait := Image.create_empty(160,160,false,Image.FORMAT_RGBA8)
@@ -104,6 +142,11 @@ func run():
 	assert(skin_packet != "")
 	var reader_release := publisher.publish(temp,projects,id,generated)
 	assert(reader_release != "")
+	var novel := reader_release.path_join("novel")
+	assert(DirAccess.get_files_at(novel+"/art") == PackedStringArray([pending]))
+	assert(FileAccess.get_sha256(novel+"/art/"+pending) == ref.file.get_basename())
+	for file in DirAccess.get_files_at(novel):
+		assert(not FileAccess.get_file_as_string(novel.path_join(file)).contains("fixture:"))
 	var handoff := projects.send(temp,"Accepted",generated,base)
 	assert(handoff != "")
 	var transferred := projects.receive(handoff+"/project.json")
@@ -128,7 +171,8 @@ func run():
 	assert(FileAccess.get_sha256(handoff+"/art/"+pending) == ref.file.get_basename())
 	assert(DirAccess.rename_absolute(temp+"/lost.png",lost) == OK)
 	var copied_book := Brief.new(projects.folder_for(transferred))
-	assert(copied_book.intact(ref.file))
+	assert(copied_book.data == Brief.new(base).data)
+	assert(copied_book.intact(ref.file) and copied_book.intact(draft_file))
 	assert(FileAccess.get_sha256(projects.folder_for(transferred)+"/art/"+pending) == ref.file.get_basename())
 	var copy_job: Dictionary = copied_book.data.jobs.front().duplicate(true)
 	copy_job.id = Brief.uid()

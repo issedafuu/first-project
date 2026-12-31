@@ -33,6 +33,7 @@ func _init(node: Dictionary, base := "user://"):
 	ruler.cues = audio.get_or_add("cues",[])
 	ruler.motion = shot.get("motion",{})
 	confirmed.connect(commit)
+	add_button("Громкость по времени…",true).pressed.connect(edit_volume)
 	visibility_changed.connect(func():
 		if not visible:
 			mix.reset()
@@ -364,3 +365,18 @@ func commit():
 	if audio.size() == 1 and audio.has("fade"):
 		audio.clear()
 	applied.emit(audio,shot)
+
+func edit_volume():
+	stop()
+	if not Lib.TRACKS.keys().any(func(track): return audio.has(track)):
+		status.text = "Сначала выберите музыку или фоновый звук"
+		return
+	var dialog = preload("res://editor/automation.gd").new(audio,ruler.duration,mix.folder)
+	add_child(dialog)
+	dialog.applied.connect(func(config):
+		audio = config
+		ruler.cues = audio.get_or_add("cues",[])
+		update_length()
+		seek(ruler.cursor))
+	dialog.popup_centered(Vector2i(785,455))
+	return dialog

@@ -5,6 +5,52 @@ const Lib = preload("res://sound/library.gd")
 func _initialize():
 	call_deferred("run")
 
+# A frame can span several cue markers. Two voices using the same sound
+# must start at their own scene-relative phase, not replay both attacks together.
+func check_late_cues(stage) -> bool:
+	var mix = stage.mixer
+	var before: String = mix.folder
+	var folder := "user://late-cue-%s/" % Time.get_ticks_usec()
+	if DirAccess.make_dir_recursive_absolute(folder) != OK:
+		return false
+	var click := AudioStreamWAV.new()
+	click.mix_rate = 16000
+	click.format = AudioStreamWAV.FORMAT_16_BITS
+	var bytes := PackedByteArray()
+	bytes.resize(1280) # 40 ms neutral timing fixture; no recorded audio.
+	click.data = bytes
+	if click.save_to_wav(folder+"short.wav") != OK:
+		return false
+	mix.folder = folder
+	var config := {"cues":[{"clip":"short.wav","at":.01},{"clip":"cloth","at":.025},
+		{"clip":"cloth","at":.09},{"clip":"buzz","at":.2}]}
+	stage.data = {"start":{"text":"Cue timing","audio":config}}
+	stage.restart()
+	mix.set_process(false)
+	AudioServer.lock() # Compare the two playheads in the same audio callback interval.
+	mix._process(.1)
+	var ok: bool = mix.events.size() == 2 and mix.pending.size() == 1 and mix.missing.is_empty()
+	if ok:
+		var gap: float = mix.events[0].get_playback_position()-mix.events[1].get_playback_position()
+		ok = absf(gap-.065) < .005
+		if not ok:
+			printerr("Late cues lost 65 ms spacing: ",gap)
+	else:
+		printerr("Expected two live cues and one future marker, got ",mix.events.size()," voices / ",mix.pending.size()," pending")
+	AudioServer.unlock()
+	# Frame quantization at typical rates should not swallow a short attack.
+	mix.enter({"cues":[{"clip":"short.wav","at":.001}]})
+	mix._process(.045)
+	ok = ok and mix.events.size() == 1
+	# Audition still omits earlier markers; the marker at the cursor starts fresh.
+	mix.audition(config,.09)
+	ok = ok and mix.events.size() == 1 and mix.pending.size() == 1
+	mix.reset()
+	mix.folder = before
+	assert(DirAccess.remove_absolute(folder+"short.wav") == OK)
+	assert(DirAccess.remove_absolute(folder.trim_suffix("/")) == OK)
+	return ok
+
 func run():
 	var cap := AudioEffectCapture.new()
 	AudioServer.add_bus_effect(0,cap)
@@ -89,6 +135,9 @@ func run():
 	mix.reset()
 	for path in [source,Lib.FOLDER + id,Lib.FOLDER + second,stage.slot]:
 		assert(DirAccess.remove_absolute(path) == OK)
+	if not check_late_cues(stage):
+		quit(1)
+		return
 	stage.queue_free()
 	await process_frame
 	await process_frame

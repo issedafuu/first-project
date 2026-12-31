@@ -12,6 +12,70 @@ func press(stage, key):
 	event.pressed = true
 	stage._unhandled_key_input(event)
 
+# Exercise the real options dialog while a line is partially revealed.
+func check_reading_continuity(stage) -> bool:
+	stage.data = {
+		"start":{"text":"А".repeat(90), "continue":true,
+			"choices":[{"id":"go","label":"Дальше","to":"next"}]},
+		"next":{"text":"Б".repeat(30)}
+	}
+	var settings = stage.profile.settings.duplicate()
+	settings.merge({"speed":20,"auto":false},true)
+	assert(stage.profile.configure(settings))
+	stage.restart()
+	stage._process(.55)
+	var partial: int = stage.line.visible_characters
+	assert(partial == 11)
+	stage.open_menu(2)
+	var panel = stage.menu
+	stage._process(20)
+	panel.prefs.speed = 65
+	panel.prefs.size = 29
+	panel.apply_settings()
+	assert(stage.line.visible_characters == partial, "Applying typography or speed rewound a partial line")
+	panel.hide()
+	stage._process(.2)
+	assert(stage.line.visible_characters == 24, "New speed should apply only to unread characters")
+	stage.open_menu(2)
+	panel = stage.menu
+	panel.prefs.speed = 20
+	panel.apply_settings()
+	panel.hide()
+	stage._process(.5)
+	assert(stage.line.visible_characters == 34)
+	# Delay well past the auto threshold with auto off, then enable it:
+	# the finished line must stay visible and get a fresh dwell period.
+	stage._process(10)
+	assert(stage.line.visible_characters == -1)
+	stage.open_menu(2)
+	panel = stage.menu
+	panel.prefs.auto = true
+	panel.apply_settings()
+	assert(stage.line.visible_characters == -1)
+	panel.hide()
+	stage._process(1)
+	assert(stage.story.current == "start", "Enabling auto should not immediately turn the page")
+	stage.open_menu(2)
+	panel = stage.menu
+	panel.prefs.spacing = 12
+	panel.apply_settings()
+	panel.hide()
+	stage._process(7.1)
+	assert(stage.story.current == "next", "Unrelated preferences should not restart an active auto timer")
+	assert(stage.line.visible_characters == 0, "A new scene should start a fresh reveal")
+	stage._process(.3)
+	assert(stage.line.visible_characters == 6)
+	stage.open_menu(2)
+	panel = stage.menu
+	panel.prefs.speed = 0
+	panel.apply_settings()
+	assert(stage.line.visible_characters == -1)
+	panel.prefs.speed = 40
+	panel.apply_settings()
+	assert(stage.line.visible_characters == -1, "Turning the typewriter back on should not hide read text")
+	panel.hide()
+	return true
+
 func run():
 	var stage = preload("res://main.tscn").instantiate()
 	var dir := "user://reader-%d" % Time.get_ticks_usec()
@@ -91,6 +155,7 @@ func run():
 		await process_frame
 	assert(stage.scroll.get_v_scroll_bar().max_value > stage.scroll.size.y)
 	assert(stage.size.y <= 640)
+	assert(check_reading_continuity(stage))
 	stage.queue_free()
 	for file in DirAccess.get_files_at(dir):
 		assert(DirAccess.remove_absolute(dir+"/"+file) == OK)

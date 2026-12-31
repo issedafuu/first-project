@@ -1,7 +1,9 @@
 # После E12 · Godot 4.8
 tools/context.py — обратные зависимости, короткий статус, изолированные параллельные прогоны Linux. План T1–T5 в MASTER_PLAN.md.
 Далее T1 — разделить user://art и audio для именованных проектов, сохранить совместимость draft.json. Windows GUI и сюжет E13 открыты.
-PASS Linux headless · 6a95f0e5c414db99
+
+Review читателя (отдельная ветка): смена размера, интервала и скорости больше не прячет прочитанную часть реплики. Новая скорость применяется только к оставшимся символам. Включение автоперехода даёт отдельную паузу, новая страница начинает печать с нуля. Регрессия: test_reader.gd.
+PASS Linux headless · e3fea17142e8a119
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28

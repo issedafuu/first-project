@@ -219,11 +219,22 @@ static func stage_pose(state: Dictionary, actor: Dictionary) -> Dictionary:
 	var view: Dictionary = state.view
 	var model = preload("res://editor/blocking.gd")
 	var camera := Basis(Vector3.UP,deg_to_rad(view.orbit))*Basis(Vector3.RIGHT,-deg_to_rad(view.elevation))*Basis(Vector3.BACK,deg_to_rad(view.roll))
-	var head := Basis(Vector3.UP,deg_to_rad(actor.turn))*model.head_axes(actor)
-	var dir := camera.inverse()*head.z
+	var body := Basis(Vector3.UP,deg_to_rad(actor.turn))
+	var head := body*model.head_axes(actor)
+	# The blocking renderer is perspective, not orthographic: two actors
+	# at opposite edges of one frame do not share the optical-axis view.
+	var eye: Vector3 = Vector3(view.aim_x,view.aim_y,view.aim_z)+camera.z*view.distance
+	var center: Vector3 = Vector3(actor.x,0,actor.z)+body*model.head_center(actor)*(actor.height/1.78)
+	var ray := eye-center
+	if ray.length_squared() < 0.000001:
+		return {}
+	var dir := head.inverse()*ray.normalized()
 	if dir.z < -0.00001:
 		return {}
-	var turn := pose(roundf(rad_to_deg(atan2(dir.x,dir.z))),roundf(-rad_to_deg(asin(clampf(dir.y,-1,1)))))
+	# Skin coordinates use Y down. Inverting Y(yaw)*X(-pitch) to
+	# obtain the local camera ray yields x=-sin(yaw), y=-cos(yaw)*sin(pitch).
+	# The Y-down sign is reversed relative to the blocking head basis.
+	var turn := pose(roundf(-rad_to_deg(asin(clampf(dir.x,-1,1)))),roundf(rad_to_deg(atan2(dir.y,maxf(0,dir.z)))))
 	return turn if valid_pose(turn) else {}
 
 static func compose(face: Dictionary, turn: Dictionary) -> Dictionary:

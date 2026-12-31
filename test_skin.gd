@@ -97,6 +97,30 @@ func geometry():
 	assert(Map.stage_pose(state,state.actors[0]).yaw == -45)
 	state.actors[0].turn = 180
 	assert(Map.stage_pose(state,state.actors[0]).is_empty())
+	# Same room/camera, two actors with different lateral/depth positions.
+	# Their skin guides must expose opposite cheeks instead of both frontal.
+	state = Model.fresh()
+	state.view.merge({"orbit":0,"elevation":0,"roll":0,"aim_x":0,"aim_y":Model.head_center(state.actors[0]).y,"aim_z":0,"distance":2.0},true)
+	var left: Dictionary = state.actors[0]
+	left.x = -1.0
+	var right := Model.actor(1)
+	right.x = 1.0
+	state.actors.append(right)
+	assert(Map.stage_pose(state,left).yaw == -27)
+	assert(Map.stage_pose(state,right).yaw == 27)
+	right.z = 1.0
+	assert(Map.stage_pose(state,right).yaw == 45)
+	# A centered close-up has no spurious pitch. Elevation changes the
+	# direction to that head rather than assuming it is at screen centre.
+	state.view.aim_y += 0.5
+	assert(Map.stage_pose(state,right).is_empty())
+	state.view.aim_y -= 0.25
+	assert(Map.stage_pose(state,right).pitch == 14)
+	# Roll changes screen alignment, not visibility; eye/chin fit handles it.
+	var before_roll := Map.stage_pose(state,left)
+	state.view.roll = 35
+	assert(Map.stage_pose(state,left) == before_roll)
+
 
 func run():
 	geometry()

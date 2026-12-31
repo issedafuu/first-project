@@ -40,8 +40,10 @@ var styles := ItemList.new()
 var style_text := TextEdit.new()
 var sample := TextureRect.new()
 var controls := HBoxContainer.new()
-# Review marks are deliberately session-local: every candidate must be checked
-# independently. They are not measurements of visual similarity.
+# Unpinned review marks are session-local; pinned decisions are restored from
+# the candidate record. Neither is an automatic measurement of similarity.
+# Keep unpublished correction notes isolated per candidate within this window.
+var draft_notes := {}
 var reviewed_slots := {}
 var review_files := []
 var active_result := ""
@@ -611,6 +613,7 @@ func fill_jobs():
 		fill_results()
 
 func show_job(i: int):
+	stash_notes()
 	jobs.select(i)
 	results.clear()
 	candidate.texture = null
@@ -655,7 +658,12 @@ func show_reference(i: int):
 		load_image(reference,review_files[i].file)
 	update_review_controls()
 
+func stash_notes():
+	if not active_result.is_empty() and notes.editable:
+		draft_notes[active_result] = notes.text
+
 func fill_results():
+	stash_notes()
 	inspect_face.disabled = true
 	results.clear()
 	candidate.texture = null
@@ -677,6 +685,7 @@ func fill_results():
 		update_review_controls()
 
 func show_result(i: int):
+	stash_notes()
 	results.select(i)
 	var item: Dictionary = results.get_item_metadata(i)
 	if item.id != active_result:
@@ -684,8 +693,10 @@ func show_result(i: int):
 		active_result = item.id
 		for checked in item.get("checks",{}):
 			reviewed_slots[int(checked)] = true
-	notes.text = item.notes
 	notes.editable = item.state == "pending"
+	notes.text = draft_notes.get(item.id,item.notes) if notes.editable else item.notes
+	if not notes.editable:
+		draft_notes.erase(item.id)
 	load_image(candidate,item.file)
 	if item.state == "accepted":
 		message("В библиотеке проекта — "+Brief.asset(item))
@@ -698,9 +709,13 @@ func update_review_controls():
 	var slot := selected_slot()
 	var total: int = job.get("cast",[]).size()
 	var done := 0
+	var hidden := 0
+	var proofs: Dictionary = item.get("checks",{})
 	for n in range(1,total+1):
 		if reviewed_slots.get(n,false):
 			done += 1
+			if proofs.get(str(n),{}).get("status") == "hidden":
+				hidden += 1
 	role_context.text = "Общий материал · не подтверждает лицо"
 	if slot > 0:
 		var look: Dictionary = book.find(job.cast[slot-1].key)
@@ -708,13 +723,22 @@ func update_review_controls():
 		if look.avoid:
 			role_context.text += " · исключить: "+look.avoid
 	role_context.tooltip_text = role_context.text
+	if slot > 0:
+		var status: String = proofs.get(str(slot),{}).get("status","")
+		var decision: String = {"matched":"Сверено по меткам","manual":"Сверено вручную","hidden":"Лицо скрыто — сходство не оценивалось"}.get(status, "")
+		if decision:
+			role_context.tooltip_text += "\n"+decision
+		if status != "hidden" and book.find(job.cast[slot-1].key).get("face",{}).has("skin"):
+			role_context.tooltip_text += "\nСверьте видимые отметины кожи; перекрытые участки не оценивайте."
 	var pinned: bool = slot > 0 and job.cast[slot-1].has("face")
-	inspect_face.disabled = not pending or not job.get("cast",[]).any(func(role): return role.has("face"))
+	inspect_face.disabled = not pending or candidate.texture == null or not job.get("cast",[]).any(func(role): return role.has("face"))
 	role_mark.visible = not pinned
 	role_mark.disabled = pinned or not (pending and slot > 0 and reference.texture != null and candidate.texture != null)
 	role_mark.set_pressed_no_signal(reviewed_slots.get(slot,false))
 	role_progress.text = "Сверено: %d / %d" % [done,total] if pending else "Выберите вариант на проверке"
-	role_progress.tooltip_text = "Отметьте лицо каждого героя отдельно. Одежду, позу, свет и композицию оцените самостоятельно."
+	if pending and hidden > 0:
+		role_progress.text = "Решения: %d / %d · скрыто: %d" % [done,total,hidden]
+	role_progress.tooltip_text = "Отметьте лицо каждого героя отдельно. Скрытое лицо — отдельное решение, не подтверждение сходства. Одежду, позу, свет и композицию оцените самостоятельно."
 	accept_button.disabled = not (pending and total > 0 and done == total and candidate.texture != null)
 	accept_button.tooltip_text = "Сначала отметьте, что внешность каждого героя сверена. Это ручная проверка, не автоматическая оценка сходства."
 	reject_button.disabled = not pending
@@ -767,6 +791,8 @@ func decide(accept: bool):
 	if not book.review(item.id,accept,notes.text):
 		message(book.error)
 		return
+	draft_notes.erase(item.id)
+	notes.editable = false
 	fill_results()
 	results.select(i)
 	show_result(i)

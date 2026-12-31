@@ -146,7 +146,10 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		# A caller can omit refs; persist the actual selection in the manifest.
 		job.cast[i].refs = refs.duplicate(true)
 		job.cast[i].requested_view = requested
-		job.cast[i].requested_view_available = requested.is_empty() or refs.any(func(ref): return ref.view == requested)
+		# A pinned crop retains the source angle even though its view label is "Лицо".
+		# An approximate projected surface is not an independently approved angle.
+		var source_view: String = look.get("face",{}).get("ref",{}).get("view","")
+		job.cast[i].requested_view_available = requested.is_empty() or source_view == requested or refs.any(func(ref): return ref.view == requested)
 		job.cast[i].expression_requested = emotion
 		job.cast[i].expression_reference_available = refs.any(func(ref): return ref.view == "Эмоции")
 		job.cast[i].primary_reference = ""
@@ -156,11 +159,11 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			var name := append_file(job,lines,ref,i+1,"surface_projection" if guide else reference_role(ref.view,primary))
 			if guide:
 				var turn: Dictionary = job.cast[i].turn
-				lines.append("Для №%d файл %s показывает проекцию кожи. Поворот носа по экрану %d° %s, наклон %d° %s. Перенеси расположение веснушек, пор, шрамов и постоянных складок. Оставь скрытые детали за контуром. Не отражай их на другую щёку. Игнорируй обрезку и пустые области. Глубина мимических морщин зависит от выражения." % [i+1,name,absi(int(turn.yaw)),"влево" if turn.yaw < 0 else "вправо",absi(int(turn.pitch)),"вверх" if turn.pitch < 0 else "вниз"])
+				lines.append("Для №%d файл %s показывает проекцию кожи. Поворот носа по экрану %.1f° %s, наклон %.1f° %s. Эта приближённая проекция задаёт расположение видимых отметин, а не новый утверждённый портрет. Сохрани веснушки, шрамы, постоянные складки и различимые в эталоне поры относительно века, переносицы и скул. Не добавляй невидимые в оригинале поры. Не дорисовывай скрытые или перекрытые детали и не отражай их на другую щёку. Игнорируй обрезку, прозрачный край и пустые области. Свет и тени перестрой по задаче, не копируй освещение проекции. В чёрно-белой манге передавай отметины штрихом или тоном утверждённого стиля, не навязывай цвет или фотореализм. Глубину и форму мимических складок адаптируй к выражению." % [i+1,name,absf(turn.yaw),"без поворота" if is_zero_approx(turn.yaw) else ("влево" if turn.yaw < 0 else "вправо"),absf(turn.pitch),"без наклона" if is_zero_approx(turn.pitch) else ("вверх" if turn.pitch < 0 else "вниз")])
 			if primary:
 				job.cast[i].primary_reference = name
 		if look.has("face"):
-			lines.append("Главный портрет №%d — %s. Сохрани черты и возраст с этого портрета. Другие ракурсы уточняют объём, позу и выражение." % [i+1,job.cast[i].primary_reference])
+			lines.append("Главный портрет №%d — %s (исходный ракурс: %s). Сохрани черты и возраст с этого портрета. Другие ракурсы уточняют объём, позу и выражение." % [i+1,job.cast[i].primary_reference,source_view])
 		elif job.cast[i].primary_reference:
 			lines.append("Основной эталон лица — "+job.cast[i].primary_reference+". Остальные эталоны уточняют объём лица, мимику, фигуру и детали; не заменяют его.")
 		else:

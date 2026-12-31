@@ -76,7 +76,8 @@ func run():
 	var look := book.approve({"name":"A","look":"A","keep":"Face"},[ref])
 	assert(not look.is_empty())
 	var job := book.build(id,"start","Fixture",[{"key":book.key(look),"direction":"Анфас","outfit":"","refs":[ref]}])
-	assert(book.export_job(temp,job) != "")
+	var original_packet := book.export_job(temp,job)
+	assert(original_packet != "")
 	var candidate := book.submit(job.id,base+"/art/a.png")
 	assert(not candidate.is_empty())
 	var pending := "frame-"+candidate+".png"
@@ -86,16 +87,62 @@ func run():
 	assert(projects.send(temp,"Rejected",generated,base) == "" and projects.error.contains("подтверждения"))
 	assert(DirAccess.remove_absolute(base+"/art/"+pending) == OK)
 	assert(book.review(candidate,true,""))
-	assert(publisher.publish(temp,projects,id,generated) != "")
+	# An immutable portrait crop and projected skin guide must survive the
+	# same exchange, byte for byte, without entering the reader release.
+	var portrait := Image.create_empty(160,160,false,Image.FORMAT_RGBA8)
+	portrait.fill(Color.GRAY)
+	portrait.fill_rect(Rect2i(44,81,3,3),Color.DIM_GRAY)
+	assert(portrait.save_png(temp+"/portrait.png") == OK)
+	var portrait_ref := book.attach(temp+"/portrait.png","Анфас")
+	var face := {"size":[160,160],"marks":[[48,72],[112,72],[80,150]],"ref":portrait_ref,
+		"skin":{"shape":Brief.SurfaceMap.pose(0),"zones":{"Щека слева на портрете":[[38,76],[58,76],[58,96],[38,96]]}}}
+	var pinned := book.approve({"name":"B","look":"B","keep":"Face"},[portrait_ref],"","",face)
+	assert(not pinned.is_empty())
+	var projected := book.build(id,"start","Fixture skin",[{"key":book.key(pinned),"direction":"Три четверти","outfit":"","turn":Brief.SurfaceMap.pose(36,8)}])
+	assert(not projected.is_empty() and projected.cast[0].has("projection"))
+	var skin_packet := book.export_job(temp,projected)
+	assert(skin_packet != "")
+	var reader_release := publisher.publish(temp,projects,id,generated)
+	assert(reader_release != "")
 	var handoff := projects.send(temp,"Accepted",generated,base)
 	assert(handoff != "")
 	var transferred := projects.receive(handoff+"/project.json")
-	assert(transferred != "" and Brief.new(projects.folder_for(transferred)).intact(ref.file))
+	assert(transferred != "")
+	var copied_book := Brief.new(projects.folder_for(transferred))
+	assert(copied_book.intact(ref.file))
 	assert(FileAccess.get_sha256(projects.folder_for(transferred)+"/art/"+pending) == ref.file.get_basename())
+	var copy_job: Dictionary = copied_book.data.jobs.front().duplicate(true)
+	copy_job.id = Brief.uid()
+	copy_job.project = transferred
+	var rebuilt_packet := copied_book.export_job(temp,copy_job)
+	assert(rebuilt_packet != "")
+	assert(FileAccess.get_file_as_bytes(original_packet+"/prompt.txt") == FileAccess.get_file_as_bytes(rebuilt_packet+"/prompt.txt"))
+	for item in copy_job.files:
+		assert(FileAccess.get_file_as_bytes(original_packet.path_join(item.name)) == FileAccess.get_file_as_bytes(rebuilt_packet.path_join(item.name)))
+	var restored_skin: Dictionary = copied_book.data.jobs[1].duplicate(true)
+	assert(restored_skin == Projects.Storage.read(skin_packet+"/manifest.json") and copied_book.intact(pinned.face.crop.file))
+	restored_skin.id = Brief.uid()
+	restored_skin.project = transferred
+	var restored_packet := copied_book.export_job(temp,restored_skin)
+	assert(restored_packet != "")
+	assert(FileAccess.get_file_as_bytes(skin_packet+"/prompt.txt") == FileAccess.get_file_as_bytes(restored_packet+"/prompt.txt"))
+	for item in restored_skin.files:
+		assert(FileAccess.get_file_as_bytes(skin_packet.path_join(item.name)) == FileAccess.get_file_as_bytes(restored_packet.path_join(item.name)))
+	# A stripped reader package intentionally has no author folder and can
+	# still be opened as an independent ordinary project.
+	assert(not DirAccess.dir_exists_absolute(reader_release+"/novel/identity"))
+	assert(projects.receive(reader_release+"/novel/project.json") != "")
 	image.fill(Color.BLUE)
 	assert(image.save_png(base+"/art/"+pending) == OK)
 	assert(publisher.publish(temp,projects,id,generated) == "" and publisher.error.contains("принятый кадр"))
 	assert(projects.send(temp,"Corrupt",generated,base) == "" and projects.error.contains("принятый кадр"))
+	# Losing both catalogues must not silently downgrade an author frame
+	# to unchecked legacy media, even when its pixels remain correct.
+	assert(DirAccess.copy_absolute(base+"/art/a.png",base+"/art/"+pending) == OK)
+	assert(DirAccess.remove_absolute(book.index) == OK)
+	assert(DirAccess.remove_absolute(book.index+".bak") == OK)
+	assert(publisher.publish(temp,projects,id,generated) == "" and publisher.error.contains("каталога паспортов"))
+	assert(projects.send(temp,"Lost catalogue",generated,base) == "" and projects.error.contains("каталога паспортов"))
 	clean(temp)
 	print("PASS publish standalone")
 	quit()

@@ -92,6 +92,11 @@ static func identity_provenance(source: String, refs: Dictionary) -> Dictionary:
 	if book.locked:
 		return {"error":book.error,"hashes":{}}
 	if book.revision.is_empty() and not book.recovered:
+		# A reader package has no identity directory at all. An author
+		# project with residual passport assets but no catalogue cannot be
+		# treated as a legacy package: no accepted frame can be verified.
+		if DirAccess.dir_exists_absolute(book.folder):
+			return {"error":"Нет каталога паспортов. Восстановите book.json перед переносом или выпуском кадра.","hashes":{}}
 		return {"error":"","hashes":{}}
 	var approved := {}
 	for item in book.data.results:

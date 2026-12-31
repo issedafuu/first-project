@@ -116,7 +116,7 @@ if not args.verify:
     mark = next((line.split(" · ")[0] for line in old.splitlines()
                  if line.startswith("PASS ") and line.endswith(" · " + sig)), "RETEST")
 lines = list(index())
-limit = 12 if q else 24
+limit = 12 if q else 27
 report = [Path("WORK_CHECKPOINT.md").read_text(encoding="utf8").strip(),
           f"{mark} · {sig}", "Карта (функция@строка)", *(lines[:limit] or ["Нет совпадений"])]
 if len(lines) > limit:

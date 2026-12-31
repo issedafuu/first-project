@@ -1,10 +1,9 @@
 # E12 · Godot 4.8 · Windows x64
-Профиль и подготовка 6 слоёв и 4 шумов — docs/E12.md, tools/bench.gd, tools/bake.gd. Проверен тестовый экспорт в EXE + PCK.
-Далее — изолированный сборщик и проверка готового пакета. В выпуск не включать личные данные и исходники тестов. Затем E13 только после обсуждения сюжета с автором.
-Замеры Linux headless. Проверка Windows ещё впереди.
-PASS Linux headless · 1aaca18a4b0eeb8a
+Профиль docs/E12.md и сборщик tools/windows.py. Получены EXE AMD64 и PCK с 58 файлами. Пройден релизный сценарий Linux headless с тем же PCK. Проверки Windows и графического окна ещё впереди.
+Далее проверить Windows и актуализировать результат E12. Для E13 сначала обсудить сюжет с автором. Не публиковать личные материалы в открытом репозитории.
+PASS Linux headless · fb7c42a0006b1587
 Карта (функция@строка)
-main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
+main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28
 story.gd _init@8 options@11 choose@23 status@35 summary@40 choose_id@46 snapshot@53 restore@57 → validate.gd
 test.gd _initialize@3 run@6 → demo.json, main.tscn, story.gd, validate.gd
@@ -16,6 +15,7 @@ editor/editor.gd 33 функций (поиск по имени файла) → d
 editor/report.gd _init@15 show_record@68
 editor/ruler.gd _init@15 xpos@19 seconds@22 _gui_input@25 _draw@43
 editor/timeline.gd 25 функций (поиск по имени файла) → editor/ruler.gd, sound/library.gd, sound/mixer.gd, visual/picture.gd
+reader/diagnostic.gd run@4 exercise@23
 reader/menu.gd 13 функций (поиск по имени файла) → reader/profile.gd
 reader/profile.gd _init@9 valid@19 configure@29 file@35 occupied@40 write_slot@44 describe@53 transcript@62 → storage.gd
 sound/library.gd path_ok@10 range_ok@13 valid_clip@16 check@25 decode@41 stream_for@50 import_file@69 synthesize@84 → prepared/%s.res
@@ -28,4 +28,5 @@ visual/art.gd svg@77 raster@121
 visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25
 visual/effects.gd _draw@11 draw_air@20 draw_steam@31 draw_paint@44
 visual/picture.gd 12 функций (поиск по имени файла) → prepared/%s.res, visual/art.gd, visual/effects.gd
-Ещё 2. Уточни запрос.
+demo.json — 6 узлов. Поиск по ID сцены или перехода.
+Тесты: test, test_audio, test_audit, test_camera, test_composer, test_editor, test_reader, test_save, test_timeline, test_visual

@@ -22,6 +22,13 @@ var scroll: ScrollContainer
 var restore_motion := false
 
 func _ready():
+	var checking := "--verify-build" in OS.get_cmdline_user_args() and get_tree().current_scene == self
+	if checking:
+		var path := "user://verify-%d-%d" % [OS.get_process_id(),Time.get_ticks_usec()]
+		if DirAccess.make_dir_absolute(path) != OK:
+			get_tree().quit(1)
+			return
+		slot = path.path_join("check.save")
 	profile = Profile.new(slot)
 	autosave = autosave or get_tree().current_scene == self
 	add_child(mixer)
@@ -44,6 +51,9 @@ func _ready():
 		restart()
 	else:
 		refresh()
+
+	if checking:
+		preload("res://reader/diagnostic.gd").run(self)
 
 func restart():
 	var problem := preload("res://validate.gd").check(data)

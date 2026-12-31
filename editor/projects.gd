@@ -49,17 +49,17 @@ func rename(id: String, title: String) -> bool:
 	return Storage.write(folder_for(id).path_join("project.json"),meta)
 
 # Only files referenced by the validated story may cross a project boundary.
-static func references(nodes: Dictionary) -> Dictionary:
-	var result := {}
+static func bindings(nodes: Dictionary) -> Array:
+	var result := []
 	for scene in nodes:
 		var node: Dictionary = nodes[scene]
 		var shot: Dictionary = node.get("shot",{})
-		var ids := [shot.get("back",""),shot.get("front","")]
+		for key in ["back","front"]:
+			if shot.has(key) and shot[key] not in Picture.Art.Presets:
+				result.append({"ref":"art/"+shot[key],"scene":scene,"item":shot,"key":key})
 		for actor in shot.get("actors",[]):
-			ids.append(actor.asset)
-		for id in ids:
-			if id != "" and id not in Picture.Art.Presets:
-				result.get_or_add("art/"+id,{})[scene] = true
+			if actor.asset not in Picture.Art.Presets:
+				result.append({"ref":"art/"+actor.asset,"scene":scene,"item":actor,"key":"asset"})
 		var audio: Dictionary = node.get("audio",{})
 		var clips: Array = audio.get("cues",[]).duplicate()
 		for key in Audio.TRACKS:
@@ -67,7 +67,13 @@ static func references(nodes: Dictionary) -> Dictionary:
 				clips.append(audio[key])
 		for item in clips:
 			if Audio.path_ok(item.clip):
-				result.get_or_add("audio/"+item.clip,{})[scene] = true
+				result.append({"ref":"audio/"+item.clip,"scene":scene,"item":item,"key":"clip"})
+	return result
+
+static func references(nodes: Dictionary) -> Dictionary:
+	var result := {}
+	for binding in bindings(nodes):
+		result.get_or_add(binding.ref,{})[binding.scene] = true
 	return result
 
 func create(title: String, nodes: Dictionary, source := "user://", release_id := "") -> String:

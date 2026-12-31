@@ -115,24 +115,10 @@ func choose_file(role: String):
 	picker.popup_centered_ratio(.8)
 
 func import_file(path: String):
-	var name_only := path.get_file()
-	if not Picture.legal(name_only,file_role) or not FileAccess.file_exists(path):
-		status.text = "Выберите PNG, JPEG или WebP"
-		return
-	var image := Image.load_from_file(path)
-	if image == null or image.is_empty():
-		status.text = "Не удалось открыть рисунок"
-		return
-	if DirAccess.make_dir_recursive_absolute(picture.folder) != OK:
-		status.text = "Не удалось создать папку рисунков"
-		return
-	var id := name_only
-	var i := 1
-	while FileAccess.file_exists(picture.folder + id):
-		id = "%s-%d.%s" % [name_only.get_basename(),i,name_only.get_extension()]
-		i += 1
-	if DirAccess.copy_absolute(path, picture.folder + id) != OK:
-		status.text = "Не удалось скопировать рисунок"
+	var media := preload("res://editor/media.gd").new()
+	var id := media.import_art(path,picture.folder)
+	if id.is_empty():
+		status.text = media.error
 		return
 	assign_asset(file_role,id)
 

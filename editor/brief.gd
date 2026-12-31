@@ -127,12 +127,21 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		if not Wardrobe.valid_role(role,look,kits):
 			error = "Проверьте владельца комплекта, состав и видимость вещей у героя №%d" % (i+1)
 			return {}
+		if role.has("pocherk"):
+			error = "Нужна действующая карта этой версии с видимыми деталями"
+			if not role.pocherk is String:
+				return {}
+			var entry := Pocherk.for_id(data,role.pocherk)
+			if not entry or Pocherk.retired(data,entry) or not Pocherk.intact(self,entry) or not Pocherk.instruction(entry,role,i+1):
+				return {}
 		var who := "%d. %s · %s (версия %d)" % [i+1,look.name,look.look,look.look_revision]
 		job.cast[i].merge({"character_id":look.character_id,"look_id":look.look_id,
 			"look_revision":look.look_revision,"name":look.name,"look":look.look,
 			"slot":i+1},true)
 		lines.append("\n"+who)
 		lines.append("Сохранить — "+look.keep)
+		if role.has("pocherk"):
+			lines.append(Pocherk.instruction(Pocherk.for_id(data,role.pocherk),role,i+1))
 		for pair in [["Допускается",look.change],["Исключить",look.avoid],["Одежда и детали",role.outfit],["Постановка",role.direction]]:
 			if pair[1]:
 				lines.append(pair[0]+" — "+pair[1])

@@ -8,6 +8,8 @@ var shift := Vector2.ZERO
 var drag := -1
 var zone_mode := false
 var measure_mode := false
+var fixed_count := 0
+var guide := []
 var read_only := false
 
 func _init():
@@ -40,6 +42,12 @@ func _draw():
 		return
 	var tr := placement()
 	draw_texture_rect(artwork,Rect2(tr.origin,artwork.get_size()*tr.x.x),false)
+	if guide.size()==2:
+		var start := tr*Vector2(guide[0][0],guide[0][1])
+		var end := tr*Vector2(guide[1][0],guide[1][1])
+		draw_dashed_line(start,end,Color("f371be"),2.5,5)
+		for p in [start,end]:
+			draw_arc(p,11,0,TAU,32,Color("f371be"),2,true)
 	if measure_mode:
 		for i in range(1,marks.size(),2):
 			var a := tr*Vector2(marks[i-1][0],marks[i-1][1])
@@ -88,7 +96,7 @@ func _gui_input(event):
 			shift = Vector2.ZERO
 		queue_redraw()
 	elif event.button_index == MOUSE_BUTTON_LEFT and not read_only:
-		for i in marks.size():
+		for i in range(fixed_count,marks.size()):
 			if event.position.distance_to(tr*Vector2(marks[i][0],marks[i][1])) < 9:
 				drag = i
 				return

@@ -1,0 +1,100 @@
+extends SceneTree
+
+const P = preload("res://editor/pocherk.gd")
+const CLI = preload("res://tools/pocherk.gd")
+const Store = preload("res://storage.gd")
+
+static func canvas() -> Image:
+	var img:=Image.create_empty(320,256,false,Image.FORMAT_RGBA8)
+	img.fill(Color("1d1d1d"))
+	return img
+
+static func stamp(img: Image, center: Vector2i, radius: int):
+	for y in range(-radius,radius+1):
+		for x in range(-radius,radius+1):
+			if x*x+y*y <= radius*radius:
+				img.set_pixelv(center+Vector2i(x,y),Color.WHITE if x<0 or y<0 else Color.DIM_GRAY)
+
+static func sample() -> Dictionary:
+	return {"version":1,"size":[320,256],"anchor":"Окно","base":[[80,80],[180,80]],"guides":[{"kind":"Окружение","piece":0,"points":[[105,155],[145,155]],"name":"Вывеска"}]}
+
+func _initialize():
+	var map:=sample()
+	var source:=canvas()
+	stamp(source,Vector2i(125,155),20)
+	assert(P.valid(map,source.get_size()))
+	for bad in [null,{},[],[[],[]],[[0,0],[1,1]],[[0,0],[-100,10]],[[0,0],[INF,10]],[[0,NAN],[1,1]],[[0,0],[320,10]]]:
+		assert(not P.segment(bad,source.get_size()))
+	for bad in [{"version":10},{"guides":[]},{"guides":null},{"guides":[{},null]},{"anchor":"bad\nname"},{"guides":[map.guides[0],map.guides[0]]}]:
+		var broken:=map.duplicate(true)
+		broken.merge(bad,true)
+		assert(not P.valid(broken,source.get_size()))
+	var line:Array=map.guides[0].points
+	var base:Array=map.base
+	var target:=canvas()
+	var anchor:=[[132,50],[252,50]]
+	# Expected position after zoom and translation = (186,140).
+	var predicted:=P.project(base,anchor,line)
+	assert(P.midpoint(predicted)==Vector2(186,140))
+	stamp(target,Vector2i(192,134),28)
+	var original:=target.get_data()
+	var candidate:=P.locate(source,target,base,anchor,line)
+	assert(candidate.status=="suggested",str(candidate))
+	assert(P.midpoint(candidate.points).distance_to(Vector2(192,134))<3)
+	assert(abs(P.distance(candidate.points)-56)<5)
+	assert(target.get_data()==original)
+	assert(P.locate(source,target,base,anchor,line)==candidate)
+	var rotated:=[[220,20],[220,170]]
+	var expected:=P.project(base,rotated,line)
+	assert(P.midpoint(expected)==Vector2(107.5,87.5))
+	var m:=P.compare(base,rotated,line,expected)
+	assert(is_zero_approx(m.change) and m.offset==[0.0,0.0])
+	assert(P.locate(source,canvas(),base,base,line).status=="weak")
+	assert(P.locate(canvas(),source,base,base,line).status=="texture")
+	assert(P.locate(source,target,base,[[200,222],[300,222]],line).status=="outside")
+	assert(P.locate(source,source,base,base,[[121,155],[128,155]]).status=="size")
+	var transparent:=target.duplicate()
+	transparent.fill(Color.TRANSPARENT)
+	assert(not P.locate(source,transparent,base,anchor,line).has("points"))
+	var twins:=canvas()
+	stamp(twins,Vector2i(101,155),20)
+	stamp(twins,Vector2i(149,155),20)
+	var match_twins:=P.locate(source,twins,base,base,line)
+	assert(match_twins.status=="ambiguous",str(match_twins))
+	# On a long beam only the transverse edges give a unique dimension.
+	var wall:=canvas()
+	var changed:=canvas()
+	wall.fill_rect(Rect2i(100,0,60,256),Color.WHITE)
+	changed.fill_rect(Rect2i(104,0,66,256),Color.WHITE)
+	var beam:={"kind":P.BAND,"name":"Стойка","points":[[100,160],[160,160]],"piece":0}
+	var width:=P.search(wall,changed,base,base,beam)
+	assert(width.status=="section",str(width))
+	assert(abs(width.measurement.change-10)<2 and abs(width.measurement.offset[0]-7)<2)
+	assert(P.search(wall,canvas(),base,base,beam).status=="weak")
+	assert(P.search(canvas(),wall,base,base,beam).status=="texture")
+	assert(P.section(wall,changed,base,base,[[1,30],[99,30]]).status=="outside")
+	assert(P.section(wall,changed,base,base,[[90,30],[100,30]]).status=="size")
+	var with_beam:=map.duplicate(true)
+	with_beam.guides.append(beam)
+	assert(P.valid(with_beam,wall.get_size()))
+	var note:=P.reference_note(with_beam,"Фасад",[1])
+	assert(note.contains("Стойка") and not note.contains("Вывеска"))
+	var dir:="user://pocherk-"+str(Time.get_ticks_usec())
+	assert(DirAccess.make_dir_absolute(dir)==OK)
+	var a:=dir+"/a.png"
+	var b:=dir+"/b.png"
+	var f:=dir+"/map.json"
+	assert(source.save_png(a)==OK and target.save_png(b)==OK)
+	assert(Store.write(f,{"map":map,"sha256":FileAccess.get_sha256(a)}))
+	var args:=PackedStringArray([f,a,b,"132","50","252","50"])
+	var reply:=CLI.run(args)
+	assert(reply.results[0].kind=="Окружение" and reply.results[0].points==candidate.points)
+	args[1]=b
+	assert(CLI.run(args).has("error"))
+	args[1]=a
+	args[3]="invalid"
+	assert(CLI.run(args).has("error"))
+	for file in [a,b,f,dir]:
+		assert(DirAccess.remove_absolute(file)==OK)
+	print("PASS pocherk core")
+	quit()

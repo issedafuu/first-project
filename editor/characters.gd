@@ -1,5 +1,8 @@
 extends AcceptDialog
 
+const Maps = preload("res://editor/pocherk_book.gd")
+const MapEditor = preload("res://editor/pocherk_dialog.gd")
+const MapReview = preload("res://editor/pocherk_review.gd")
 const Wardrobe = preload("res://editor/wardrobe.gd")
 const WardrobeDialog = preload("res://editor/wardrobe_dialog.gd")
 const SurfaceMap = preload("res://editor/skin.gd")
@@ -206,6 +209,7 @@ func passports(row):
 	looks.item_selected.connect(show_look)
 	host.action(side,"+ Персонаж",reset)
 	host.action(side,"+ Облик этого героя",new_look)
+	host.action(side,"Почерк · карта…",pocherk_from_ref)
 	var middle = column(row)
 	for pair in [["name","Имя"],["look","Облик · возраст или период"],["keep","Сохранить · черты лица, пропорции"],["change","Допустимые изменения"],["avoid","Что исключить"],["notes","Личные заметки"]]:
 		caption(middle,pair[1])
@@ -464,7 +468,8 @@ func preparation(row):
 	var role_actions = line(right)
 	host.action(role_actions,"Ракурс лица…",open_projection)
 	host.action(role_actions,"Гардероб…",open_wardrobe)
-	host.action(role_actions,"Убрать из кадра",func(): remove_entry(roles,cast))
+	host.action(role_actions,"Почерк…",choose_map)
+	host.action(role_actions,"Убрать",func(): remove_entry(roles,cast))
 	var bar = line(right)
 	menu(bar,extra_view)
 	for label in ["Композиция","Стиль","Стык"]:
@@ -486,6 +491,8 @@ func update_role_label(i: int):
 	var text := label_for(book.find(role.key))
 	if role.has("kit"):
 		text += " · "+role.kit.title
+	if role.has("pocherk"):
+		text += " · Почерк · "+Maps.for_id(book.data,role.pocherk).title
 	text += " · "+role.direction+" · "+role.outfit
 	if role.has("turn"):
 		text += " · %d° / %d°" % [role.turn.yaw,role.turn.pitch]
@@ -493,6 +500,103 @@ func update_role_label(i: int):
 		text += " · %+.1f°" % role.view_yaw
 	roles.set_item_text(i,text)
 	roles.set_item_tooltip(i,text)
+
+func pocherk_from_ref():
+	if not looks.is_anything_selected() or not images.is_anything_selected() or not look_id:
+		message("Выберите сохранённую версию и её эталон.")
+		return null
+	var look: Dictionary=book.data.looks[looks.get_selected_items()[0]]
+	var ref: Dictionary=refs[images.get_selected_items()[0]]
+	if ref not in look.refs or not book.intact(ref.file):
+		message("Выберите исходный рисунок утверждённой версии.")
+		return null
+	var role := {"key":Brief.key(look)}
+	var origin := {"key":role.key,"source":"","slot":0,"kit":"","file":ref.file}
+	return show_map_dialog(MapEditor.new(self,role,0,origin,Image.load_from_file(book.folder.path_join(ref.file))))
+
+func map_options(key: String, exclude := "") -> Array:
+	var entries := []
+	for entry in book.data.get("pocherk",[]):
+		if entry.key==key and entry.file!=exclude and not Maps.retired(book.data,entry):
+			entries.push_front(entry)
+	return entries
+
+func show_map_dialog(dialog):
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(962,530))
+	return dialog
+
+func pocherk_from_result(compare_mode := false):
+	var item:=current_result()
+	var slot:=selected_slot()
+	if not item or slot<=0 or not book.intact(item.file):
+		message("Выберите рисунок и эталон нужного героя.")
+		return null
+	var role: Dictionary=current_job().cast[slot-1]
+	var image := Image.load_from_file(book.folder.path_join(item.file))
+	if not image or image.is_empty():
+		message("Не удалось открыть рисунок.")
+		return null
+	if compare_mode:
+		var entries:=map_options(role.key,item.file)
+		if entries.is_empty():
+			message("Сначала создайте карту этого облика на другом рисунке или эталоне.")
+			return null
+		return show_map_dialog(MapReview.new(self,role,slot,item,image,entries))
+	if item.state=="rejected":
+		message("Для карты нужен исходник без отметки об отказе.")
+		return null
+	var origin := {"key":role.key,"source":item.id,"slot":slot,"kit":role.get("kit",{}).get("id",""),"file":item.file}
+	return show_map_dialog(MapEditor.new(self,role,slot,origin,image))
+
+func choose_map():
+	if cast.is_empty() or (not roles.is_anything_selected() and cast.size()!=1):
+		message("Выберите героя в составе кадра.")
+		return null
+	var i: int = roles.get_selected_items()[0] if roles.is_anything_selected() else 0
+	var role: Dictionary=cast[i]
+	var options:=map_options(role.key)
+	if not options and not role.has("pocherk"):
+		message("Откройте «Облики» или «Проверка» и создайте карту «Почерк» для этой версии.")
+		return null
+	var dialog:=ConfirmationDialog.new()
+	dialog.title="Почерк · №%d · %s" % [i+1,label_for(book.find(role.key))]
+	dialog.ok_button_text="Применить"
+	dialog.cancel_button_text="Отмена"
+	var body:=VBoxContainer.new()
+	dialog.add_child(body)
+	var picker:=OptionButton.new()
+	menu(body,picker)
+	picker.add_item("Без карты")
+	for entry in options:
+		var tag := "Эталон" if not entry.source else "Кадр · №%d" % entry.slot
+		picker.add_item("%s · %s · %s" % [entry.title,tag,entry.id.left(6)])
+		if entry.id==role.get("pocherk"):
+			picker.select(picker.item_count-1)
+	var text:=Label.new()
+	text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(text)
+	var preview_map:=func(n):
+		text.text="Задание без измерений."
+		if n:
+			text.text=Maps.instruction(options[n-1],role,i+1)
+			if not text.text:
+				text.text="Нет видимых вещей этого комплекта."
+		dialog.get_ok_button().disabled=n!=0 and not Maps.instruction(options[n-1],role,i+1)
+	picker.item_selected.connect(preview_map)
+	preview_map.call(picker.selected)
+	dialog.confirmed.connect(func():
+		if picker.selected:
+			role.pocherk=options[picker.selected-1].id
+		else:
+			role.erase("pocherk")
+		update_role_label(i))
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible:
+			dialog.queue_free())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(625,295))
+	return dialog
 
 func open_wardrobe():
 	if cast.is_empty() or (not roles.is_anything_selected() and cast.size() != 1):
@@ -557,8 +661,13 @@ func clear_stage():
 func receive_stage(ref: Dictionary, state: Dictionary):
 	var outfits := {}
 	for role in cast:
-		if role.get("from_stage",false) and role.has("kit"):
-			outfits[role.key] = {"kit":role.kit,"wear":role.wear}
+		if role.get("from_stage",false):
+			var settings := {}
+			for field in ["kit","wear","pocherk"]:
+				if role.has(field):
+					settings[field]=role[field]
+			if settings:
+				outfits[role.key]=settings
 	clear_stage()
 	var model = preload("res://editor/blocking.gd")
 	ref.figures = []
@@ -690,6 +799,9 @@ func review_page(row):
 			pick(submit)
 		else:
 			message("Сначала создайте задание"))
+	var map_actions = line(left)
+	host.action(map_actions,"Почерк · карта…",pocherk_from_result)
+	host.action(map_actions,"Сравнить…",pocherk_from_result.bind(true))
 	listing(left,results)
 	results.item_selected.connect(show_result)
 	var right = column(row)

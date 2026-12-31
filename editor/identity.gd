@@ -2,6 +2,7 @@ extends RefCounted
 
 # Author data is never embedded in a story node. Images are immutable, addressed
 # by content. Only the catalogue is replaced, using the project's backup writer.
+const Pocherk = preload("res://editor/pocherk_book.gd")
 const Accessory = preload("res://editor/accessory_patch.gd")
 const Wardrobe = preload("res://editor/wardrobe.gd")
 const SurfaceMap = preload("res://editor/skin.gd")
@@ -272,7 +273,7 @@ static func valid(book) -> bool:
 				elif not Face.valid_marks(item):
 					return false
 		results[item.id] = item
-	return true
+	return Pocherk.valid(book,links,jobs,results)
 
 # The approved reference and its visible label belong to the exact look
 # revision selected by the parent job (not merely a newer similar view).
@@ -326,6 +327,9 @@ func add_style(text: String, path: String) -> bool:
 # Editing an approved look means appending another revision, not rewriting the
 # one a previous frame used. Only per-role checks may change before the final decision.
 static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
+	var old_maps: Array = previous.get("pocherk",[])
+	if next.get("pocherk",[]).slice(0,old_maps.size()) != old_maps:
+		return false
 	var old_kits: Array = previous.get("wardrobe",[])
 	if next.get("wardrobe",[]).slice(0,old_kits.size()) != old_kits:
 		return false
@@ -364,6 +368,11 @@ static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 # Verify only new content. A lost historical file remains visible for repair
 # and does not prevent an author from appending a replacement look revision.
 func new_files_intact(next: Dictionary) -> bool:
+	for i in range(_committed.get("pocherk",[]).size(),next.get("pocherk",[]).size()):
+		var entry: Dictionary = next.pocherk[i]
+		if Pocherk.retired(next,entry) or not Pocherk.intact(self,entry):
+			error = "Источник карты отсутствует, отклонён или изменился"
+			return false
 	var files := {}
 	for i in range(_committed.get("wardrobe",[]).size(),next.get("wardrobe",[]).size()):
 		for part in next.wardrobe[i].items:
@@ -384,6 +393,11 @@ func new_files_intact(next: Dictionary) -> bool:
 			coverage[str(int(item.slot))+"/"+item.view+"/"+item.file] = true
 		for slot in job.cast.size():
 			var role: Dictionary = job.cast[slot]
+			if role.has("pocherk"):
+				var entry := Pocherk.for_id(next,role.pocherk)
+				if Pocherk.retired(next,entry) or not Pocherk.intact(self,entry):
+					error = "Источник пропорций недоступен. Выберите другую карту."
+					return false
 			if role.has("multiview_reference") and not multiview_view_intact(role.multiview_reference):
 				error = "Исходник размеченного ракурса отсутствует, изменён или имеет неверный размер"
 				return false

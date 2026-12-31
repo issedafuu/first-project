@@ -118,7 +118,8 @@ func add_art(id: String, placement: Dictionary):
 	if not cache.has(id):
 		var image: Image
 		if id in Art.Presets:
-			image = Art.raster(id)
+			var path := "res://prepared/%s.res" % id
+			image = ResourceLoader.load(path,"Image") if ResourceLoader.exists(path) else Art.raster(id)
 		elif FileAccess.file_exists(Folder + id):
 			image = Image.load_from_file(Folder + id)
 		if image == null or image.is_empty():

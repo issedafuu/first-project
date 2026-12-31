@@ -26,7 +26,7 @@ def inputs():
                             {".godot", ".git", "build", "__pycache__", "assets"})
         for name in sorted(names):
             p = Path(path) / name
-            if not p.is_symlink() and p.suffix in {".gd", ".tscn", ".godot", ".json", ".tres", ".py"}:
+            if not p.is_symlink() and p.suffix in {".gd", ".tscn", ".godot", ".json", ".tres", ".py", ".cfg"}:
                 yield p
 
 

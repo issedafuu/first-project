@@ -50,7 +50,8 @@ static func decode(path: String) -> AudioStream:
 static func stream_for(id: String, looped: bool) -> AudioStream:
 	if id in BEDS or id in EFFECTS:
 		if not presets.has(id):
-			presets[id] = synthesize(id)
+			var path := "res://prepared/%s.res" % id
+			presets[id] = ResourceLoader.load(path,"AudioStreamWAV") if ResourceLoader.exists(path) else synthesize(id)
 		return presets[id]
 	if not path_ok(id):
 		return null

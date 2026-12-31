@@ -1,8 +1,8 @@
-# E11 · Godot 4.8 · Windows x64
-E10 — чтение, слоты и история. E11 — проверка состояний из редактора и tools/audit.gd. test_reader.gd и test_audit.gd. Демо содержит 6 сцен, 7 состояний и 2 финала.
-Далее E12 — измерить запуск и память, проверить доступность шаблонов Windows x64 для Godot 4.8, настроить экспорт. Не включать личные черновики и user://. Сверить MASTER_PLAN.md.
-Linux headless. Полноценная сборка и ввод на Windows ещё не проверены.
-PASS Linux headless · d60174205a0ed790
+# E12 · Godot 4.8 · Windows x64
+Профиль и подготовка 6 слоёв и 4 шумов — docs/E12.md, tools/bench.gd, tools/bake.gd. Проверен тестовый экспорт в EXE + PCK.
+Далее — изолированный сборщик и проверка готового пакета. В выпуск не включать личные данные и исходники тестов. Затем E13 только после обсуждения сюжета с автором.
+Замеры Linux headless. Проверка Windows ещё впереди.
+PASS Linux headless · 1aaca18a4b0eeb8a
 Карта (функция@строка)
 main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28
@@ -18,13 +18,14 @@ editor/ruler.gd _init@15 xpos@19 seconds@22 _gui_input@25 _draw@43
 editor/timeline.gd 25 функций (поиск по имени файла) → editor/ruler.gd, sound/library.gd, sound/mixer.gd, visual/picture.gd
 reader/menu.gd 13 функций (поиск по имени файла) → reader/profile.gd
 reader/profile.gd _init@9 valid@19 configure@29 file@35 occupied@40 write_slot@44 describe@53 transcript@62 → storage.gd
-sound/library.gd path_ok@10 range_ok@13 valid_clip@16 check@25 decode@41 stream_for@50 import_file@68 synthesize@83
+sound/library.gd path_ok@10 range_ok@13 valid_clip@16 check@25 decode@41 stream_for@50 import_file@69 synthesize@84 → prepared/%s.res
 sound/mixer.gd 13 функций (поиск по имени файла) → sound/library.gd
 tools/audit.gd _initialize@3 → demo.json, editor/audit.gd, storage.gd
+tools/bake.gd _initialize@6 → GODOT-NOTICES.txt, prepared, prepared/%s.res, sound/library.gd, visual/art.gd
+tools/bench.gd _initialize@4 percentile@7 run@12 → main.tscn
 tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
 visual/art.gd svg@77 raster@121
 visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25
 visual/effects.gd _draw@11 draw_air@20 draw_steam@31 draw_paint@44
-visual/picture.gd 12 функций (поиск по имени файла) → visual/art.gd, visual/effects.gd
-demo.json — 6 узлов. Поиск по ID сцены или перехода.
-Тесты: test, test_audio, test_audit, test_camera, test_composer, test_editor, test_reader, test_save, test_timeline, test_visual
+visual/picture.gd 12 функций (поиск по имени файла) → prepared/%s.res, visual/art.gd, visual/effects.gd
+Ещё 2. Уточни запрос.

@@ -2,6 +2,8 @@ extends Node
 
 const Library = preload("res://sound/library.gd")
 const HEADROOM = .30
+# Preserve short attacks on ordinary 20+ fps updates; real hitches need catch-up.
+const CUE_FRAME_GRACE := .05
 var channels := {}
 var outgoing := {}
 var events := []
@@ -42,17 +44,20 @@ func reset():
 	missing.clear()
 	set_process(false)
 
-func create_voice(clip: String, looped: bool):
+func create_voice(clip: String, looped: bool, offset := 0.0):
 	var sample := Library.stream_for(clip,looped,folder)
 	if not sample:
 		if not missing.has(clip):
 			missing.append(clip)
 		return null
+	# A fully elapsed cue is not missing: it simply no longer belongs to this frame.
+	if not looped and offset >= sample.get_length():
+		return null
 	var player := AudioStreamPlayer.new()
 	player.stream = sample
 	player.volume_linear = 0
 	add_child(player)
-	player.play()
+	player.play(offset)
 	player.stream_paused = suspended
 	return player
 
@@ -122,8 +127,8 @@ func enter(config: Dictionary, restored := false, advancing := false):
 	set_process(true)
 	_process(0.0)
 
-func trigger(item: Dictionary):
-	var player = create_voice(item.clip,false)
+func trigger(item: Dictionary, offset := 0.0):
+	var player = create_voice(item.clip,false,offset)
 	if not player:
 		return
 	if events.size() >= 8:
@@ -156,7 +161,8 @@ func _process(delta):
 			events.erase(player)
 			release(player)
 	while pending.size() and pending.front().at <= time:
-		trigger(pending.pop_front())
+		var cue: Dictionary = pending.pop_front()
+		trigger(cue,maxf(0,time-cue.at) if delta > CUE_FRAME_GRACE else 0.0)
 	for track in outgoing.keys():
 		var voice = outgoing[track]
 		mix(voice,delta)

@@ -1,0 +1,1993 @@
+{
+  "start": {
+    "title": "Дневной город",
+    "text": "Где-то за окном школьного туалета по мосту медленно ползёт автобус. Джимми смотрит, как он исчезает между крышами.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "window"
+      }
+    ],
+    "vars": {
+      "direct": "bool",
+      "help_lea": "bool",
+      "spoke": "bool",
+      "boundary": "bool"
+    },
+    "pos": [
+      0,
+      0
+    ],
+    "continue": true
+  },
+  "window": {
+    "title": "Джимми у окна",
+    "text": "В классе за стеной двигают стулья. Он выдыхает дым в сторону открытого окна. Внизу кто-то звонит в велосипедный звонок.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "mika_door"
+      }
+    ],
+    "pos": [
+      440,
+      0
+    ],
+    "continue": true
+  },
+  "mika_door": {
+    "title": "Мика у двери",
+    "text": "Джими? Ты долго там? Он нам опять бумажки раздаёт.",
+    "speaker": "Мика",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "school_reply"
+      }
+    ],
+    "pos": [
+      880,
+      0
+    ],
+    "continue": true
+  },
+  "school_reply": {
+    "title": "Ответ другу",
+    "text": "Скажи, что я думаю о будущем.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "class_form"
+      }
+    ],
+    "pos": [
+      1320,
+      0
+    ],
+    "continue": true
+  },
+  "class_form": {
+    "title": "Бланк будущего",
+    "text": "Это не экзамен. Напишите хотя бы два предложения. Где вы себя видите через десять лет?",
+    "speaker": "Господин Вебер",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "mika_job"
+      }
+    ],
+    "pos": [
+      1760,
+      0
+    ],
+    "continue": true
+  },
+  "mika_job": {
+    "title": "Будущее Мики",
+    "text": "У меня написано: «Работаю». Через десять лет ещё одно слово придумаю.",
+    "speaker": "Мика",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "jim_blank"
+      }
+    ],
+    "pos": [
+      2200,
+      0
+    ],
+    "continue": true
+  },
+  "jim_blank": {
+    "title": "Пустая строка",
+    "text": "Джимми уже вывел своё имя. Под ним пусто. Он поднимает руку.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "teacher_question"
+      }
+    ],
+    "pos": [
+      2640,
+      0
+    ],
+    "continue": true
+  },
+  "teacher_question": {
+    "title": "Первый выбор",
+    "text": "Джимми, я слушаю.",
+    "speaker": "Господин Вебер",
+    "choices": [
+      {
+        "id": "speak_plain",
+        "label": "А если я пока не знаю?",
+        "to": "plain_reply",
+        "set": {
+          "direct": true
+        }
+      },
+      {
+        "id": "speak_joke",
+        "label": "Через десять лет? Где-нибудь не здесь.",
+        "to": "joke_reply",
+        "set": {
+          "direct": false
+        }
+      }
+    ],
+    "pos": [
+      3080,
+      0
+    ]
+  },
+  "plain_reply": {
+    "title": "Честный ответ",
+    "text": "Тогда так и напиши. Только объясни почему.",
+    "speaker": "Господин Вебер",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "plain_jim"
+      }
+    ],
+    "pos": [
+      3520,
+      -140
+    ],
+    "continue": true
+  },
+  "joke_reply": {
+    "title": "Шутка",
+    "text": "В этом есть что-то общее с моей профессией. Давай немного конкретнее.",
+    "speaker": "Господин Вебер",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "joke_jim"
+      }
+    ],
+    "pos": [
+      3520,
+      140
+    ],
+    "continue": true
+  },
+  "plain_jim": {
+    "title": "Необязательный план",
+    "text": "Потому что я ещё ни разу не был даже в половине нашего города.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "film_idea"
+      }
+    ],
+    "pos": [
+      3960,
+      -140
+    ],
+    "continue": true
+  },
+  "joke_jim": {
+    "title": "Необязательный адрес",
+    "text": "Ладно. Адрес сообщу, как найду.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "film_idea"
+      }
+    ],
+    "pos": [
+      3960,
+      140
+    ],
+    "continue": true
+  },
+  "film_idea": {
+    "title": "Затея",
+    "text": "Мик, у тебя камера с собой? Давай вместо этих бумажек снимем нормальный день. Как он есть.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "film_yes"
+      }
+    ],
+    "pos": [
+      4400,
+      0
+    ],
+    "continue": true
+  },
+  "film_yes": {
+    "title": "Согласие",
+    "text": "Только не опять мой нос крупным планом. Я серьёзно.",
+    "speaker": "Мика",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "corridor"
+      }
+    ],
+    "pos": [
+      4840,
+      0
+    ],
+    "continue": true
+  },
+  "corridor": {
+    "title": "Наш фильм",
+    "text": "К концу уроков в камере есть семь секунд автобуса, пятнадцать — носа Мики и девочка из параллельного класса, которая показывает средний палец объективу.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "mika_last"
+      }
+    ],
+    "pos": [
+      5280,
+      0
+    ],
+    "continue": true
+  },
+  "mika_last": {
+    "title": "Не хватает конца",
+    "text": "Нужен последний кадр. Иначе это не фильм, а ты меня обманул.",
+    "speaker": "Мика",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "lea_board"
+      }
+    ],
+    "pos": [
+      5720,
+      0
+    ],
+    "continue": true
+  },
+  "lea_board": {
+    "title": "Лея с планшетом",
+    "text": "Ребят, кто-нибудь до остановки идёт? Мне это ещё до автобуса донести надо.",
+    "speaker": "Лея",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "mika_time"
+      }
+    ],
+    "pos": [
+      6160,
+      0
+    ],
+    "continue": true
+  },
+  "mika_time": {
+    "title": "Два обещания",
+    "text": "У меня тоже пять минут, потом батя забирает. Джим, ну один кадр.",
+    "speaker": "Мика",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "school_choice"
+      }
+    ],
+    "pos": [
+      6600,
+      0
+    ],
+    "continue": true
+  },
+  "school_choice": {
+    "title": "Второй выбор",
+    "text": "Подожди. Сейчас придумаем.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "lea_direct",
+        "label": "Помочь Лее донести планшет",
+        "to": "lea_plain",
+        "set": {
+          "help_lea": true
+        },
+        "if": {
+          "direct": true
+        }
+      },
+      {
+        "id": "mika_direct",
+        "label": "Снять с Микой последний кадр",
+        "to": "mika_plain",
+        "set": {
+          "help_lea": false
+        },
+        "if": {
+          "direct": true
+        }
+      },
+      {
+        "id": "lea_joke",
+        "label": "Помочь Лее донести планшет",
+        "to": "lea_joke",
+        "set": {
+          "help_lea": true
+        },
+        "if": {
+          "direct": false
+        }
+      },
+      {
+        "id": "mika_joke",
+        "label": "Снять с Микой последний кадр",
+        "to": "mika_joke",
+        "set": {
+          "help_lea": false
+        },
+        "if": {
+          "direct": false
+        }
+      }
+    ],
+    "pos": [
+      7040,
+      0
+    ]
+  },
+  "lea_plain": {
+    "title": "Линия 1 — договориться",
+    "text": "Мик, я обещал тебе закончить. Снимешь, как мы выйдем? Серьёзно, вот тебе финал.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "lea_path"
+      }
+    ],
+    "pos": [
+      7480,
+      -420
+    ],
+    "continue": true
+  },
+  "lea_joke": {
+    "title": "Линия 3 — новый финал",
+    "text": "Режиссёр уходит снимать продолжение. Оператор, снимай титры. Лея, давай сюда второй край.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "lea_path"
+      }
+    ],
+    "pos": [
+      7480,
+      -140
+    ],
+    "continue": true
+  },
+  "mika_plain": {
+    "title": "Линия 2 — не бросить друга",
+    "text": "Лея, у Вебера машина у ворот. Он помогал вчера с выставкой. Давай я попрошу его, а мы с Микой закончим.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "mika_path"
+      }
+    ],
+    "pos": [
+      7480,
+      140
+    ],
+    "continue": true
+  },
+  "mika_joke": {
+    "title": "Линия 4 — придумать выход",
+    "text": "Вебер! У нас тут ещё один предмет, который не влезает в будущее. До ворот поможете?",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "mika_path"
+      }
+    ],
+    "pos": [
+      7480,
+      420
+    ],
+    "continue": true
+  },
+  "lea_path": {
+    "title": "Предыстория А — дорога",
+    "text": "Ты же вообще в другую сторону живёшь.",
+    "speaker": "Лея",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "lea_echo"
+      }
+    ],
+    "pos": [
+      7920,
+      -140
+    ],
+    "continue": true
+  },
+  "mika_path": {
+    "title": "Предыстория Б — последний кадр",
+    "text": "Всё. Только не шевелись. Вот так. Смотри куда-нибудь, только не на меня.",
+    "speaker": "Мика",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "mika_echo"
+      }
+    ],
+    "pos": [
+      7920,
+      140
+    ],
+    "continue": true
+  },
+  "lea_echo": {
+    "title": "Не по пути",
+    "text": "Ну и что?",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "lea_gift"
+      }
+    ],
+    "pos": [
+      8360,
+      -140
+    ],
+    "continue": true
+  },
+  "mika_echo": {
+    "title": "Кадр без действия",
+    "text": "А что по сценарию дальше?",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "mika_answer"
+      }
+    ],
+    "pos": [
+      8360,
+      140
+    ],
+    "continue": true
+  },
+  "lea_gift": {
+    "title": "Клочок города",
+    "text": "Погоди. Вот. Это я лишний напечатала.",
+    "speaker": "Лея",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "school_return_a"
+      }
+    ],
+    "pos": [
+      8800,
+      -140
+    ],
+    "continue": true
+  },
+  "mika_answer": {
+    "title": "Ненаписанный конец",
+    "text": "Ничего. Потом додумаем.",
+    "speaker": "Мика",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "school_return_b"
+      }
+    ],
+    "pos": [
+      8800,
+      140
+    ],
+    "continue": true
+  },
+  "school_return_a": {
+    "title": "Обратно в школу",
+    "text": "Он ещё успевает увидеть, как отъезжает автобус. Возвращается за рюкзаком. Вебер обещал дождаться его заполненного листа; в коридоре слышны знакомые шаги.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "return_window"
+      }
+    ],
+    "pos": [
+      9240,
+      -140
+    ],
+    "continue": true
+  },
+  "school_return_b": {
+    "title": "Обратно в школу",
+    "text": "Мика убегает к отцовской машине. Джимми возвращается за рюкзаком. Вебер обещал дождаться его заполненного листа; в коридоре слышны знакомые шаги.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "return_window"
+      }
+    ],
+    "pos": [
+      9240,
+      140
+    ],
+    "continue": true
+  },
+  "return_window": {
+    "title": "Снова окно",
+    "text": "За последним рядом домов виден кусок реки. Больше ничего особенного.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "teacher_knock"
+      }
+    ],
+    "pos": [
+      9680,
+      0
+    ],
+    "continue": true
+  },
+  "teacher_knock": {
+    "title": "Громкий стук",
+    "text": "Джими! Джими, быстро выходи! Я знаю, что ты там!",
+    "speaker": "Господин Вебер",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "teen_eyes"
+      }
+    ],
+    "pos": [
+      10120,
+      0
+    ],
+    "continue": true
+  },
+  "teen_eyes": {
+    "title": "Глаза школьника",
+    "text": "Он оборачивается к двери.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "adult_eyes"
+      }
+    ],
+    "pos": [
+      10560,
+      0
+    ],
+    "continue": true
+  },
+  "adult_eyes": {
+    "title": "Глаза взрослого",
+    "text": "Тот же взгляд. Но теперь это глаза взрослого человека. Вместо стука — звонок телефона.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "office_wide"
+      }
+    ],
+    "pos": [
+      11000,
+      0
+    ],
+    "continue": true
+  },
+  "office_wide": {
+    "title": "Офис",
+    "text": "Третий звонок за утро, хотя утро ещё только начинается.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "office_jim"
+      }
+    ],
+    "pos": [
+      11440,
+      0
+    ],
+    "continue": true
+  },
+  "office_jim": {
+    "title": "Джимми за столом",
+    "text": "Служба заявок. Добрый день. Назовите номер обращения.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "caller"
+      }
+    ],
+    "pos": [
+      11880,
+      0
+    ],
+    "continue": true
+  },
+  "caller": {
+    "title": "Заявка 814",
+    "text": "Восемьсот четырнадцать. Молодой человек, мне уже третью неделю говорят, что починили. У нас на лестнице свет как не горел, так и не горит.",
+    "speaker": "Женщина по телефону",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "caller_second"
+      }
+    ],
+    "pos": [
+      12320,
+      0
+    ],
+    "continue": true
+  },
+  "caller_second": {
+    "title": "Закрыто",
+    "text": "У меня указано, что работа выполнена. Сейчас... одну секунду.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "eva"
+      }
+    ],
+    "pos": [
+      12760,
+      0
+    ],
+    "continue": true
+  },
+  "eva": {
+    "title": "Предложение Эвы",
+    "text": "Ты же вчера хотел сделать список повторных. Покажи Бергеру. Иначе мы всю жизнь будем слушать одно и то же.",
+    "speaker": "Эва",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "berger"
+      }
+    ],
+    "pos": [
+      13200,
+      0
+    ],
+    "continue": true
+  },
+  "berger": {
+    "title": "Правило",
+    "text": "Мы не подрядчики, Джимми. Мы закрываем обращения по их актам. Убери повторные из сегодняшнего отчёта, а то цифры не совпадут.",
+    "speaker": "Бергер",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "office_choice"
+      }
+    ],
+    "pos": [
+      13640,
+      0
+    ],
+    "continue": true
+  },
+  "office_choice": {
+    "title": "Третий выбор — разговор",
+    "text": "Ты ему скажешь про список?",
+    "speaker": "Эва",
+    "choices": [
+      {
+        "id": "office_direct",
+        "label": "Сказать, что смысла нет",
+        "to": "office_no",
+        "set": {
+          "spoke": false
+        },
+        "if": {
+          "direct": true
+        }
+      },
+      {
+        "id": "office_quiet",
+        "label": "Попросить минуту и попробовать объяснить",
+        "to": "office_try",
+        "set": {
+          "spoke": true
+        },
+        "if": {
+          "direct": true
+        }
+      },
+      {
+        "id": "office_joke",
+        "label": "Отшутиться",
+        "to": "office_deflect",
+        "set": {
+          "spoke": false
+        },
+        "if": {
+          "direct": false
+        }
+      },
+      {
+        "id": "office_both",
+        "label": "Попросить Эву предложить это вместе",
+        "to": "office_try",
+        "set": {
+          "spoke": true
+        },
+        "if": {
+          "direct": false
+        }
+      }
+    ],
+    "pos": [
+      14080,
+      0
+    ]
+  },
+  "office_no": {
+    "title": "Не вступать в спор",
+    "text": "Он и так знает. Не трать время.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "office_repeat"
+      }
+    ],
+    "pos": [
+      14520,
+      -280
+    ],
+    "continue": true
+  },
+  "office_deflect": {
+    "title": "Шутка вместо спора",
+    "text": "Мы же тут заявки закрываем, а не проблемы. Разные отделы.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "office_repeat"
+      }
+    ],
+    "pos": [
+      14520,
+      0
+    ],
+    "continue": true
+  },
+  "office_try": {
+    "title": "Попытка",
+    "text": "Бергер, одну минуту. Там люди по три раза...",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "office_interrupt"
+      }
+    ],
+    "pos": [
+      14520,
+      280
+    ],
+    "continue": true
+  },
+  "office_interrupt": {
+    "title": "Потом",
+    "text": "Письменно пришли. Сейчас некогда.",
+    "speaker": "Бергер",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "office_repeat"
+      }
+    ],
+    "pos": [
+      14960,
+      0
+    ],
+    "continue": true
+  },
+  "office_repeat": {
+    "title": "Возвращение к скрипту",
+    "text": "Алло? Вы ещё здесь?",
+    "speaker": "Женщина по телефону",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "office_end"
+      }
+    ],
+    "pos": [
+      15400,
+      0
+    ],
+    "continue": true
+  },
+  "office_end": {
+    "title": "Пустое обещание",
+    "text": "Да. Я передал информацию. Хорошего дня.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "street_first"
+      }
+    ],
+    "pos": [
+      15840,
+      0
+    ],
+    "continue": true
+  },
+  "street_first": {
+    "title": "Привычный маршрут",
+    "text": "До дома двенадцать минут пешком. На шестой — магазин с дешёвым кофе. На восьмой — перекрёсток, где приходится ждать, даже если машин нет.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "gang_first"
+      }
+    ],
+    "pos": [
+      16280,
+      0
+    ],
+    "continue": true
+  },
+  "gang_first": {
+    "title": "У витрины",
+    "text": "У магазина снова стоят те же ребята. Один что-то рассказывает, остальные перебивают друг друга. Самый тихий сидит на низкой стене и смеётся последним.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "shop_next"
+      }
+    ],
+    "pos": [
+      16720,
+      0
+    ],
+    "continue": true
+  },
+  "shop_next": {
+    "title": "Сломанная тишина",
+    "text": "На следующий день дверь магазина распахивается. Кто-то выкрикивает ругательство. Из дверей вылетают несколько знакомых силуэтов.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "girl"
+      }
+    ],
+    "pos": [
+      17160,
+      0
+    ],
+    "continue": true
+  },
+  "girl": {
+    "title": "Упавшая девочка",
+    "text": "Один из ребят сшибает девочку с ног. Её бумажный пакет рвётся; мандарины катятся по мокрой плитке.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_help"
+      }
+    ],
+    "pos": [
+      17600,
+      0
+    ],
+    "continue": true
+  },
+  "noah_help": {
+    "title": "Протянутая рука",
+    "text": "Эй. Ты цела? Давай руку.",
+    "speaker": "Парень",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_wait"
+      }
+    ],
+    "pos": [
+      18040,
+      0
+    ],
+    "continue": true
+  },
+  "noah_wait": {
+    "title": "Человек у витрины",
+    "text": "Девочка кивает. Парень смотрит на взрослого Джимми. Тот стоит у витрины с ещё тёплым кофе в руке. На одно мгновение их взгляды встречаются.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "shop_pass"
+      }
+    ],
+    "pos": [
+      18480,
+      0
+    ],
+    "continue": true
+  },
+  "shop_pass": {
+    "title": "Мимо",
+    "text": "Джимми чуть отступает, освобождая проход. Кто-то из прохожих поднимает пакет. Парень догоняет своих, Джимми идёт дальше.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "memory_gate"
+      }
+    ],
+    "pos": [
+      18920,
+      0
+    ],
+    "continue": true
+  },
+  "memory_gate": {
+    "title": "Отголосок пролога",
+    "text": "У перекрёстка загорается красный.",
+    "choices": [
+      {
+        "id": "recall_card",
+        "label": "Далее",
+        "to": "card_adult",
+        "if": {
+          "help_lea": true
+        }
+      },
+      {
+        "id": "recall_film",
+        "label": "Далее",
+        "to": "film_adult",
+        "if": {
+          "help_lea": false
+        }
+      }
+    ],
+    "pos": [
+      19360,
+      0
+    ]
+  },
+  "card_adult": {
+    "title": "Отголосок А",
+    "text": "В стекле остановки — отражение города. Когда-то Лея подарила ему такую же улицу на маленькой открытке. Он не помнит, куда её положил.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "day_montage"
+      }
+    ],
+    "pos": [
+      19800,
+      -140
+    ],
+    "continue": true
+  },
+  "film_adult": {
+    "title": "Отголосок Б",
+    "text": "В стекле остановки — лицо. Он вспоминает, что Мика когда-то снял его у окна. Где теперь тот файл, Джимми не знает.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "day_montage"
+      }
+    ],
+    "pos": [
+      19800,
+      140
+    ],
+    "continue": true
+  },
+  "day_montage": {
+    "title": "Повтор",
+    "text": "Добрый день. Назовите номер обращения. Я передал информацию. Хорошего дня.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "day_gang"
+      }
+    ],
+    "pos": [
+      20240,
+      0
+    ],
+    "continue": true
+  },
+  "day_gang": {
+    "title": "Повтор маршрута",
+    "text": "У магазина всё чаще не все. Парень со стенки здоровается с кем-то через дорогу, но Джимми не замечает, с кем.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "email_gate"
+      }
+    ],
+    "pos": [
+      20680,
+      0
+    ],
+    "continue": true
+  },
+  "email_gate": {
+    "title": "След в офисе",
+    "text": "На экране всплывает письмо от Эвы.",
+    "choices": [
+      {
+        "id": "maybe_together",
+        "label": "Прочитать",
+        "to": "email_together",
+        "if": {
+          "spoke": true
+        }
+      },
+      {
+        "id": "alone",
+        "label": "Прочитать",
+        "to": "email_alone",
+        "if": {
+          "spoke": false
+        }
+      }
+    ],
+    "pos": [
+      21120,
+      0
+    ]
+  },
+  "email_together": {
+    "title": "Письмо — вместе",
+    "speaker": "Эва (письмо)",
+    "text": "Я свела повторы. Давай завтра вместе покажем? Два голоса лучше одного.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "day_late"
+      }
+    ],
+    "pos": [
+      21560,
+      -140
+    ],
+    "continue": true
+  },
+  "email_alone": {
+    "title": "Письмо — без него",
+    "speaker": "Эва (письмо)",
+    "text": "Список повторов отправила Бергеру сама. Если спросят, я тебя не упоминала.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "day_late"
+      }
+    ],
+    "pos": [
+      21560,
+      140
+    ],
+    "continue": true
+  },
+  "day_late": {
+    "title": "Задержка",
+    "text": "Последний отчёт до утра. Успеешь?",
+    "speaker": "Бергер",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "late_reply"
+      }
+    ],
+    "pos": [
+      22000,
+      0
+    ],
+    "continue": true
+  },
+  "late_reply": {
+    "title": "Согласие",
+    "text": "Угу.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "night_walk"
+      }
+    ],
+    "pos": [
+      22440,
+      0
+    ],
+    "continue": true
+  },
+  "night_walk": {
+    "title": "Ночная улица",
+    "text": "Магазин закрыт. В тёмной витрине отражается один человек, который идёт домой.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "alley_call"
+      }
+    ],
+    "pos": [
+      22880,
+      0
+    ],
+    "continue": true
+  },
+  "alley_call": {
+    "title": "Оклик",
+    "text": "Эй, офис. Погоди.",
+    "speaker": "Парень в тёмной куртке",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "alley_jim"
+      }
+    ],
+    "pos": [
+      23320,
+      0
+    ],
+    "continue": true
+  },
+  "alley_jim": {
+    "title": "Попытка уйти",
+    "text": "Я домой иду. Ребят, давайте без этого.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "alley_crowd"
+      }
+    ],
+    "pos": [
+      23760,
+      0
+    ],
+    "continue": true
+  },
+  "alley_crowd": {
+    "title": "Трое",
+    "text": "Они не дают ему пройти. Один смеётся, другой требует телефон. Джимми ускоряет шаг, потом срывается на бег. Третий почти не говорит — тот самый парень из магазина. Когда Джимми останавливается, перед ним стена.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "alley_noah"
+      }
+    ],
+    "pos": [
+      24200,
+      0
+    ],
+    "continue": true
+  },
+  "alley_noah": {
+    "title": "Ной в стороне",
+    "text": "Хватит уже.",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "alley_noise"
+      }
+    ],
+    "pos": [
+      24640,
+      0
+    ],
+    "continue": true
+  },
+  "alley_noise": {
+    "title": "Свет",
+    "text": "Стоять! Полиция! Руки вверх!",
+    "speaker": "Голос с улицы",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "alley_shot"
+      }
+    ],
+    "pos": [
+      25080,
+      0
+    ],
+    "continue": true
+  },
+  "alley_shot": {
+    "title": "Обрыв",
+    "text": "Кто-то резко дёргается. Грохот. Джимми прижимается к стене. Он слышит ещё один хлопок, но уже не уверен, что это не звон в собственных ушах.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "alley_after"
+      }
+    ],
+    "pos": [
+      25520,
+      0
+    ],
+    "continue": true
+  },
+  "alley_after": {
+    "title": "После",
+    "text": "Когда звук возвращается, одного из нападавших не спасти. Другим, раненым, занимаются медики. Третьего Джимми среди них не видит.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "statement"
+      }
+    ],
+    "pos": [
+      25960,
+      0
+    ],
+    "continue": true
+  },
+  "statement": {
+    "title": "Свидетель",
+    "text": "Вы ранены? Сколько их было?",
+    "speaker": "Полицейский",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "statement_jim"
+      }
+    ],
+    "pos": [
+      26400,
+      0
+    ],
+    "continue": true
+  },
+  "statement_jim": {
+    "title": "Третий",
+    "text": "Трое. Последнего я больше не видел. Молодой, в светлой куртке.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "released"
+      }
+    ],
+    "pos": [
+      26840,
+      0
+    ],
+    "continue": true
+  },
+  "released": {
+    "title": "Разрешение уйти",
+    "text": "Вам пока можно домой. Если вспомните что-нибудь ещё — сообщите, хорошо?",
+    "speaker": "Полицейский",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "found"
+      }
+    ],
+    "pos": [
+      27280,
+      0
+    ],
+    "continue": true
+  },
+  "found": {
+    "title": "Голос рядом",
+    "text": "Официальные вопросы закончились, но у Джимми всё ещё дрожат пальцы. Уже возле дома он слышит сдавленный кашель. Поднимает взгляд. Парень из магазина.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "found_noah"
+      }
+    ],
+    "pos": [
+      27720,
+      0
+    ],
+    "continue": true
+  },
+  "found_noah": {
+    "title": "Не подходи",
+    "text": "Да иди ты. Я ничего тебе не сделал.",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "found_jim"
+      }
+    ],
+    "pos": [
+      28160,
+      0
+    ],
+    "continue": true
+  },
+  "found_jim": {
+    "title": "Ответ взрослого",
+    "text": "Ага. Очень убедительно.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_refuse"
+      }
+    ],
+    "pos": [
+      28600,
+      0
+    ],
+    "continue": true
+  },
+  "noah_refuse": {
+    "title": "Страх",
+    "text": "Мне просто... не здесь. Я дойти могу. Не трогай меня.",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "help_offer"
+      }
+    ],
+    "pos": [
+      29040,
+      0
+    ],
+    "continue": true
+  },
+  "help_offer": {
+    "title": "Своя дверь",
+    "text": "Вот мой дом. Я вызову помощь. Если можешь идти, пойдём. Если нет — ждём здесь.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "home_door"
+      }
+    ],
+    "pos": [
+      29480,
+      0
+    ],
+    "continue": true
+  },
+  "home_door": {
+    "title": "Порог",
+    "text": "Джимми придерживает дверь. Парень проходит первым. Уже в прихожей он на секунду прислоняется к стене.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "kitchen"
+      }
+    ],
+    "pos": [
+      29920,
+      0
+    ],
+    "continue": true
+  },
+  "kitchen": {
+    "title": "Чужой на кухне",
+    "text": "Сядь. Как тебя зовут?",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_name"
+      }
+    ],
+    "pos": [
+      30360,
+      0
+    ],
+    "continue": true
+  },
+  "noah_name": {
+    "title": "Имя",
+    "text": "Ной. Только не звони в...",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "call_help"
+      }
+    ],
+    "pos": [
+      30800,
+      0
+    ],
+    "continue": true
+  },
+  "call_help": {
+    "title": "Решение",
+    "text": "Ной, сейчас не до споров. Я звоню в скорую.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "dispatcher"
+      }
+    ],
+    "pos": [
+      31240,
+      0
+    ],
+    "continue": true
+  },
+  "dispatcher": {
+    "title": "Не родственник",
+    "text": "Помощь направлена. Как вас зовут? Вы останетесь рядом с ним?",
+    "speaker": "Диспетчер",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "dispatcher_jim"
+      }
+    ],
+    "pos": [
+      31680,
+      0
+    ],
+    "continue": true
+  },
+  "dispatcher_jim": {
+    "title": "Да",
+    "text": "Да. Джимми. Я здесь, я останусь.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "kitchen_quiet"
+      }
+    ],
+    "pos": [
+      32120,
+      0
+    ],
+    "continue": true
+  },
+  "kitchen_quiet": {
+    "title": "Тишина",
+    "text": "На холодильнике мигают часы. Джимми впервые за вечер замечает, что на нём всё ещё галстук.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_question"
+      }
+    ],
+    "pos": [
+      32560,
+      0
+    ],
+    "continue": true
+  },
+  "noah_question": {
+    "title": "Вопрос",
+    "text": "Ты меня узнал, да?",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "jim_store"
+      }
+    ],
+    "pos": [
+      33000,
+      0
+    ],
+    "continue": true
+  },
+  "jim_store": {
+    "title": "Магазин",
+    "text": "У магазина. Ты девочку тогда поднял.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_truth"
+      }
+    ],
+    "pos": [
+      33440,
+      0
+    ],
+    "continue": true
+  },
+  "noah_truth": {
+    "title": "Не оправдание",
+    "text": "Я мог её раньше оттащить. Я видел, что они лезут. Просто стоял. Потом поднял. И всё.",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_pick"
+      }
+    ],
+    "pos": [
+      33880,
+      0
+    ],
+    "continue": true
+  },
+  "noah_pick": {
+    "title": "Кого выбрать",
+    "text": "Это я тебя выбрал, кстати.",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "jim_pick"
+      }
+    ],
+    "pos": [
+      34320,
+      0
+    ],
+    "continue": true
+  },
+  "jim_pick": {
+    "title": "Уточнение",
+    "text": "В смысле?",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_reason"
+      }
+    ],
+    "pos": [
+      34760,
+      0
+    ],
+    "continue": true
+  },
+  "noah_reason": {
+    "title": "Тот, кто проходит мимо",
+    "text": "Они спрашивали, кто тут ходит один. Я сказал про тебя. Ты каждый день проходишь. Тогда у магазина тоже стоял, смотрел. Я подумал, ты и в этот раз ничего не сделаешь.",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "jim_silence"
+      }
+    ],
+    "pos": [
+      35200,
+      0
+    ],
+    "continue": true
+  },
+  "jim_silence": {
+    "title": "Четвёртый выбор — ответ",
+    "text": "Джимми смотрит на него. Потом на свои руки.",
+    "choices": [
+      {
+        "id": "hard_direct",
+        "label": "Я тебя не оправдываю.",
+        "to": "boundary",
+        "set": {
+          "boundary": true
+        },
+        "if": {
+          "direct": true
+        }
+      },
+      {
+        "id": "open_direct",
+        "label": "Я долго ничего не делал.",
+        "to": "admit",
+        "set": {
+          "boundary": false
+        },
+        "if": {
+          "direct": true
+        }
+      },
+      {
+        "id": "hard_joke",
+        "label": "Плохая у тебя получилась проверка.",
+        "to": "boundary_joke",
+        "set": {
+          "boundary": true
+        },
+        "if": {
+          "direct": false
+        }
+      },
+      {
+        "id": "open_joke",
+        "label": "Ну вот. Сам удивляюсь.",
+        "to": "admit_joke",
+        "set": {
+          "boundary": false
+        },
+        "if": {
+          "direct": false
+        }
+      }
+    ],
+    "pos": [
+      35640,
+      0
+    ]
+  },
+  "boundary": {
+    "title": "Граница",
+    "text": "Я тебя не оправдываю. То, что случилось, — это отдельный разговор. Сейчас дождёмся помощи.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_boundary"
+      }
+    ],
+    "pos": [
+      36080,
+      -420
+    ],
+    "continue": true
+  },
+  "boundary_joke": {
+    "title": "Граница через иронию",
+    "text": "Плохая у тебя получилась проверка. И не думай, что мы теперь в расчёте.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_boundary"
+      }
+    ],
+    "pos": [
+      36080,
+      -140
+    ],
+    "continue": true
+  },
+  "admit": {
+    "title": "Признание",
+    "text": "Я долго ничего не делал. Так что ты, наверное, не с потолка это взял. Но ты ошибся насчёт сегодня.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_admit"
+      }
+    ],
+    "pos": [
+      36080,
+      140
+    ],
+    "continue": true
+  },
+  "admit_joke": {
+    "title": "Признание через иронию",
+    "text": "Ну вот. Сам удивляюсь. Но не путай, Ной. Я помогаю тебе не потому, что ты прав.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "noah_admit"
+      }
+    ],
+    "pos": [
+      36080,
+      420
+    ],
+    "continue": true
+  },
+  "noah_boundary": {
+    "title": "Ной принимает границу",
+    "text": "Я понял.",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "why"
+      }
+    ],
+    "pos": [
+      36520,
+      -140
+    ],
+    "continue": true
+  },
+  "noah_admit": {
+    "title": "Ной не ожидал",
+    "text": "Я думал, ты меня сдашь и уйдёшь. Или вообще не подойдёшь.",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "why"
+      }
+    ],
+    "pos": [
+      36520,
+      140
+    ],
+    "continue": true
+  },
+  "why": {
+    "title": "Тот самый вопрос",
+    "text": "Слушай...",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "why_lea",
+        "label": "Ответить",
+        "to": "why_lea",
+        "if": {
+          "help_lea": true
+        }
+      },
+      {
+        "id": "why_mika",
+        "label": "Ответить",
+        "to": "why_mika",
+        "if": {
+          "help_lea": false
+        }
+      }
+    ],
+    "pos": [
+      36960,
+      0
+    ]
+  },
+  "why_lea": {
+    "title": "Вопрос А",
+    "speaker": "Ной",
+    "text": "Ты мог уйти. Я тебе вообще никто.",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "answer_lea"
+      }
+    ],
+    "pos": [
+      37400,
+      -140
+    ],
+    "continue": true
+  },
+  "why_mika": {
+    "title": "Вопрос Б",
+    "speaker": "Ной",
+    "text": "Ты вообще понимаешь, что теперь будет?",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "answer_mika"
+      }
+    ],
+    "pos": [
+      37400,
+      140
+    ],
+    "continue": true
+  },
+  "answer_lea": {
+    "title": "Рифма А",
+    "text": "Ну и что?",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "last_knock"
+      }
+    ],
+    "pos": [
+      37840,
+      -140
+    ],
+    "continue": true
+  },
+  "answer_mika": {
+    "title": "Рифма Б",
+    "text": "Нет. Потом додумаем.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "last_knock"
+      }
+    ],
+    "pos": [
+      37840,
+      140
+    ],
+    "continue": true
+  },
+  "last_knock": {
+    "title": "Стук",
+    "text": "Скорая помощь. Откройте, пожалуйста!",
+    "speaker": "Голос за дверью",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "last_noah"
+      }
+    ],
+    "pos": [
+      38280,
+      0
+    ],
+    "continue": true
+  },
+  "last_noah": {
+    "title": "Дверь",
+    "text": "Джимми...",
+    "speaker": "Ной",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "last_jim"
+      }
+    ],
+    "pos": [
+      38720,
+      0
+    ],
+    "continue": true
+  },
+  "last_jim": {
+    "title": "Я здесь",
+    "text": "Слышу.",
+    "speaker": "Джимми",
+    "choices": [
+      {
+        "id": "next",
+        "label": "Далее",
+        "to": "end"
+      }
+    ],
+    "pos": [
+      39160,
+      0
+    ],
+    "continue": true
+  },
+  "end": {
+    "title": "Титр",
+    "text": "НЕ ПО ПУТИ",
+    "pos": [
+      39600,
+      0
+    ]
+  }
+}

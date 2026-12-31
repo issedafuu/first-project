@@ -20,7 +20,9 @@
 
 ## База review P4 · T16
 15 ранее проверенных улучшений P1–P3 перенесены на авторский T16 (6d1ab16). Это только review: не заменяет авторский этап или результаты Windows-приёмки.
-PASS Linux headless · 7b67ecfe942f1f76
+
+Review P4 / паспорта: неотправленные замечания на вкладке «Проверка» остаются у своего варианта до закрытия окна; решение по-прежнему явное. Тест: ввод, переключение строк и заданий, принятие и повторное открытие, test_identity.gd. Ветка редактора; main не изменена.
+PASS Linux headless · 0c3445834e0016aa
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 blocking · 3D-площадка — editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd → test_blocking test_identity test_projects test_publish
 identity · Паспорта и генерация — editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd → test_identity test_projects test_publish

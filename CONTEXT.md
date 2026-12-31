@@ -1,7 +1,9 @@
 # T12 · быстрый ввод диалога
 «+ Реплики после сцены» создаёт до 64 карточек с предпросмотром и тремя вариантами переноса постановки. test_writer.gd проверяет разбор, сохранение веток, автоматические переходы и единую отмену.
 Далее повторное использование постановки между существующими сценами и непрерывность анимации, затем T13. Windows GUI и E13 открыты.
-PASS Linux headless · d51987ee73fbdcf0
+
+Review P2 · «Звук и время»: фокус на шкале (Tab), ←/→ по 0,05 с, Shift по 1 с, Home/End. Звуковую метку можно найти по номеру, времени и названию; в подсказке полное имя. Тест test_timeline.gd проверяет настоящее окно, перекрывающиеся метки и сохранность ключа камеры. Windows GUI не проверен.
+PASS Linux headless · 43fdd73785bf41b7
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 story · Ветвление и повторы — story.gd validate.gd editor/rule.gd tools/trace.gd → test test_rules test_save test_audit
 graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd → test_editor test_navigation test_rules test_writer

@@ -49,9 +49,49 @@ func run():
 	data.warm = resources[3]
 	data.end = resources.back()
 	data.peak_bytes = OS.get_static_memory_peak_usage()
+	if "--layers" in OS.get_cmdline_user_args():
+		data.layers = measure_layers(stage.picture)
+		if data.layers.is_empty():
+			printerr("Layer benchmark could not run")
+			quit(1)
+			return
 	print("BENCH ",JSON.stringify(data))
 	stage.queue_free()
 	await process_frame
 	await process_frame
 	await create_timer(.35).timeout
 	quit()
+
+# Same sheet used eight times, with independent animation phases. No GPU throughput claim.
+func measure_layers(view) -> Dictionary:
+	var folder := "user://probe-"+Crypto.new().generate_random_bytes(12).hex_encode()
+	if DirAccess.make_dir_absolute(folder) != OK:
+		return {}
+	var image := Image.create_empty(1024,512,false,Image.FORMAT_RGBA8)
+	for i in 8:
+		image.fill_rect(Rect2i(i%4*256,floori(i/4.0)*256,256,256),Color.from_hsv(i/8.0,.4,.7))
+	var path := folder+"/sheet.png"
+	if image.save_png(path) != OK:
+		DirAccess.remove_absolute(folder)
+		return {}
+	var actors := []
+	for i in 8:
+		actors.append({"asset":"sheet.png","x":(i+.5)/8.0,"height":.3,
+			"animation":{"columns":4,"rows":2,"count":8,"fps":8+i,"delay":i*.1,"mode":"pingpong"}})
+	view.folder = folder+"/"
+	view.present({"back":"station","actors":actors,"light":{"pulse":.5},"motion":{"zoom":1.1,"pan":.25}})
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(folder)
+	if view.items.size() != 9 or view.cache.size() != 2 or not view.light:
+		return {}
+	var timings := []
+	var initial: int = view.get_child_count()
+	for i in 610:
+		var tick := Time.get_ticks_usec()
+		view._process(1.0/60)
+		if i >= 10:
+			timings.append(Time.get_ticks_usec()-tick)
+	if view.get_child_count() != initial or view.cache.size() != 2:
+		return {}
+	return {"p50_ms":percentile(timings,.5),"p95_ms":percentile(timings,.95),"children":initial,
+		"textures":view.cache.size(),"ticks":timings.size(),"peak_bytes":OS.get_static_memory_peak_usage()}

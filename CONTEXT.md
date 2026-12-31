@@ -1,7 +1,7 @@
-# T4 · навигация
-«Найти сцену» (Ctrl+F), фильтры, рабочие названия без смены ID, дублирование и Ctrl+S. test_navigation.gd проверяет поиск, копирование и сохранение. Условия и счётчики — test_rules.gd.
-Далее T5 — профиль производительности и воспроизводимый выпуск для двух авторов. После T4 пересобрать Studio. Windows GUI и E13 открыты.
-PASS Linux headless · 17446424ae1cc402
+# T5 · авторский маршрут и профиль
+docs/AUTHORS.md и docs/T5.md. tools/measure.py проверил 5 пар Linux headless, по 12 проходов и 600 обновлений восьми слоёв. Скорость старта неоднозначна. Подготовленные переходы быстрее.
+Далее T6 — компактный контекст и контроль сборки, T7 — библиотека и диагностика, T8 — профиль переходов. Нативная Windows GUI и E13 открыты.
+PASS Linux headless · b39727dbaf6b2c92
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28

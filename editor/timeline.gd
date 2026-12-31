@@ -88,7 +88,8 @@ func _init(node: Dictionary, base := "user://"):
 	body.add_child(effects)
 	button(effects,"+ Звук",add_cue)
 	list.fit_to_longest_item = false
-	list.custom_minimum_size.x = 80
+	list.custom_minimum_size.x = 152
+	list.clip_text = true
 	list.item_selected.connect(select)
 	effects.add_child(list)
 	at.min_value = 0
@@ -104,7 +105,7 @@ func _init(node: Dictionary, base := "user://"):
 	button(effects,"Убрать",remove_cue)
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	body.add_child(status)
-	status.text = "Двигайте полосы камеры и слоёв. Правый край камеры меняет длительность."
+	status.text = "Двигайте полосы камеры и слоёв. Tab на шкалу: ← → по 0,05 с, с Shift по 1 с; Home / End до границ."
 	update_length()
 	refresh_list(0 if ruler.cues.size() else -1)
 	seek(0)
@@ -222,6 +223,7 @@ func assign_clip(id: String, key: String):
 		audio.erase(key)
 	elif key == "cue":
 		item(key).clip = id
+		update_cue_label(ruler.selected)
 	else:
 		var track := item(key)
 		track.clip = id
@@ -275,16 +277,24 @@ func remove_cue():
 		refresh_list(mini(ruler.selected,ruler.cues.size()-1))
 		seek(ruler.cursor)
 
+func update_cue_label(index: int):
+	list.set_item_text(index,ruler.cue_label(index,true))
+	list.get_popup().set_item_tooltip(index,ruler.cue_label(index))
+	if ruler.selected == index:
+		list.tooltip_text = ruler.cue_label(index)
+
 func refresh_list(index: int):
 	list.clear()
 	for i in ruler.cues.size():
-		list.add_item("№ %d" % (i+1))
+		list.add_item("")
+		update_cue_label(i)
 	select(index)
 
 func select(index: int):
 	ruler.selected = index
 	at.editable = index >= 0
 	list.select(index)
+	list.tooltip_text = ruler.cue_label(index) if index >= 0 else ""
 	refresh_picker("cue")
 	if index >= 0:
 		at.set_value_no_signal(ruler.cues[index].at)
@@ -293,6 +303,7 @@ func select(index: int):
 
 func move_marker(index: int, value: float):
 	ruler.cues[index].at = value
+	update_cue_label(index)
 	at.set_value_no_signal(value)
 	update_length()
 	seek(value)

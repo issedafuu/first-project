@@ -6,6 +6,15 @@ const Schema = preload("res://validate.gd")
 func _initialize():
 	call_deferred("run")
 
+func tap(window: Window, key: Key, shift := false):
+	var input := InputEventKey.new()
+	input.keycode = key
+	input.shift_pressed = shift
+	input.pressed = true
+	window.push_input(input)
+	input.pressed = false
+	window.push_input(input)
+
 func run():
 	var editor = preload("res://editor/editor.tscn").instantiate()
 	editor.path = "user://timeline-%s.json" % Time.get_ticks_usec()
@@ -25,6 +34,65 @@ func run():
 	timeline.assign_clip("buzz","cue")
 	timeline.gains.cue.value = 53
 	var ruler = timeline.ruler
+	# The selector and hit target describe the same sound before it is selected.
+	if timeline.list.get_item_text(0) != "№ 1 · 1.00 с · Вибрация телефона":
+		printerr("FAIL cue label: " + timeline.list.get_item_text(0))
+		quit(1)
+		return
+	assert(ruler._get_tooltip(Vector2(ruler.xpos(1.0),109)) == timeline.list.get_item_text(0))
+	var original = timeline.audio.duplicate(true)
+	timeline.seek(0.5)
+	timeline.add_cue()
+	assert(timeline.list.get_item_text(1) == "№ 2 · 0.50 с · Шорох ткани")
+	timeline.assign_clip("imported.wav","cue")
+	assert(timeline.list.get_item_text(1) == "№ 2 · 0.50 с · imported.wav")
+	var long_name := "field-recording-with-several-takes-and-a-very-long-title.wav"
+	timeline.assign_clip(long_name,"cue")
+	assert(timeline.list.get_item_text(1).ends_with("…"))
+	assert(timeline.list.get_popup().get_item_tooltip(1).ends_with(long_name))
+	assert(timeline.list.tooltip_text.ends_with(long_name))
+	timeline.assign_clip("imported.wav","cue")
+	timeline.at.value = 1.0
+	assert(timeline.list.get_item_text(1) == "№ 2 · 1.00 с · imported.wav")
+	# Overlapping markers: hover should identify exactly the one a click would pick.
+	var overlap := Vector2(ruler.xpos(1.0),109)
+	assert(ruler._get_tooltip(overlap) == timeline.list.get_item_text(1))
+	ruler.begin_drag(overlap)
+	assert(ruler.selected == 1)
+	timeline.remove_cue()
+	assert(timeline.audio == original and ruler.selected == 0)
+	assert(ruler._get_tooltip(overlap) == timeline.list.get_item_text(0))
+	assert(timeline.size.x <= 1070)
+	# Route keys through the actual editor timeline window, not directly to the control.
+	if ruler.focus_mode != Control.FOCUS_ALL:
+		printerr("FAIL timeline cannot receive keyboard focus")
+		quit(1)
+		return
+	timeline.play_btn.grab_focus()
+	for _i in range(48):
+		tap(timeline, KEY_TAB)
+		if timeline.gui_get_focus_owner() == ruler:
+			break
+	assert(timeline.gui_get_focus_owner() == ruler)
+	timeline.toggle()
+	assert(timeline.running)
+	var original_shot = timeline.shot.duplicate(true)
+	tap(timeline, KEY_RIGHT)
+	assert(not timeline.running and is_equal_approx(ruler.cursor, 1.05))
+	tap(timeline, KEY_LEFT, true)
+	assert(is_equal_approx(ruler.cursor, .05))
+	tap(timeline, KEY_HOME)
+	tap(timeline, KEY_LEFT)
+	assert(ruler.cursor == 0)
+	tap(timeline, KEY_END)
+	tap(timeline, KEY_RIGHT, true)
+	assert(ruler.cursor == ruler.duration)
+	assert(ruler.selected == 0 and ruler.cues[0].at == 1.0)
+	assert(timeline.shot == original_shot and timeline.audio == original)
+	timeline.play_btn.grab_focus()
+	tap(timeline, KEY_HOME)
+	assert(ruler.cursor == ruler.duration)
+	timeline.seek(1.0)
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
@@ -101,6 +169,22 @@ func run():
 	empty.commit()
 	assert(not editor.doc.nodes.start.has("audio"))
 	empty.hide()
+	# T11's editable lane: keyboard scrubbing after selecting a camera key must
+	# not retime that key (unlike dragging it with the mouse).
+	var keys := [{"at":0.0,"zoom":1.0,"x":0.0,"y":0.0},{"at":2.0,"zoom":1.2,"x":0.0,"y":0.0}]
+	var key_dialog = preload("res://editor/timeline.gd").new({"shot":{"back":"station","motion":{"camera":keys}}})
+	root.add_child(key_dialog)
+	key_dialog.popup_centered()
+	await process_frame
+	await process_frame
+	var key_ruler = key_dialog.ruler
+	key_ruler.begin_drag(Vector2(key_ruler.xpos(2),42))
+	assert(key_ruler.camera_key == 1 and key_ruler.cursor == 2.0)
+	key_ruler.grab_focus()
+	tap(key_dialog, KEY_LEFT)
+	assert(is_equal_approx(key_ruler.cursor,1.95))
+	assert(key_dialog.shot.motion.camera == keys)
+	key_dialog.hide()
 	assert(DirAccess.remove_absolute(editor.path)==OK)
 	editor.queue_free()
 	await process_frame

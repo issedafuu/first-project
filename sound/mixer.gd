@@ -11,6 +11,8 @@ var time := 0.0
 var suspended := false
 var muted := false
 
+var folder := Library.FOLDER
+
 func _init():
 	set_process(false)
 
@@ -36,7 +38,7 @@ func reset():
 	set_process(false)
 
 func create_voice(clip: String, looped: bool):
-	var sample := Library.stream_for(clip,looped)
+	var sample := Library.stream_for(clip,looped,folder)
 	if not sample:
 		if not missing.has(clip):
 			missing.append(clip)
@@ -103,7 +105,7 @@ func enter(config: Dictionary, restored := false):
 	if not restored:
 		pending = config.get("cues",[]).duplicate(true)
 		for cue in pending:
-			if Library.path_ok(cue.clip) and not FileAccess.file_exists(Library.FOLDER+cue.clip) and not missing.has(cue.clip):
+			if Library.path_ok(cue.clip) and not FileAccess.file_exists(folder+cue.clip) and not missing.has(cue.clip):
 				missing.append(cue.clip)
 		pending.sort_custom(func(a,b): return a.at < b.at)
 	set_process(true)

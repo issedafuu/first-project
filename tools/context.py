@@ -109,6 +109,7 @@ def verify():
         ("test.gd", [], "PASS both routes and restart"),
         ("test_save.gd", [], "PASS save replay and types"),
         ("test_editor.gd", [], "PASS editor roundtrip"),
+        ("test_projects.gd", [], "PASS isolated projects"),
         ("test_visual.gd", [], "PASS visual stage"),
         ("test_composer.gd", [], "PASS shot composer"),
         ("test_camera.gd", [], "PASS camera and replay"),

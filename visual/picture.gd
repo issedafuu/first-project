@@ -3,6 +3,7 @@ extends Control
 const Art = preload("res://visual/art.gd")
 const Roles = ["back","actors","front"]
 const Folder = "user://art/"
+var folder := Folder
 var items := []
 var issues := []
 var cache := {}
@@ -120,8 +121,8 @@ func add_art(id: String, placement: Dictionary):
 		if id in Art.Presets:
 			var path := "res://prepared/%s.res" % id
 			image = ResourceLoader.load(path,"Image") if ResourceLoader.exists(path) else Art.raster(id)
-		elif FileAccess.file_exists(Folder + id):
-			image = Image.load_from_file(Folder + id)
+		elif FileAccess.file_exists(folder + id):
+			image = Image.load_from_file(folder + id)
 		if image == null or image.is_empty():
 			issues.append(id)
 			return

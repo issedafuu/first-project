@@ -1,7 +1,7 @@
-# После E12 · Godot 4.8
-tools/context.py — обратные зависимости, короткий статус, изолированные параллельные прогоны Linux. План T1–T5 в MASTER_PLAN.md.
-Далее T1 — разделить user://art и audio для именованных проектов, сохранить совместимость draft.json. Windows GUI и сюжет E13 открыты.
-PASS Linux headless · 6a95f0e5c414db99
+# T1 · библиотеки проектов
+editor/projects.gd создаёт именованные каталоги и копирует используемые файлы. Предпросмотр, кадр и шкала используют папки экземпляра. Совместимость с user://draft.json сохранена.
+Далее подключить каталог к редактору, защитить переключение, добавить перенос. Windows GUI и сюжет E13 открыты.
+PASS Linux headless · acb7c7d3d0d89654
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28
@@ -11,6 +11,7 @@ editor/audit.gd _init@21 state_key@67 intern@70 closed_cycles@83 route@128 repla
 editor/composer.gd 19 функций (поиск по имени файла) → visual/art.gd, visual/picture.gd
 editor/document.gd 19 функций (поиск по имени файла) → editor/audit.gd, storage.gd, validate.gd
 editor/editor.gd 33 функций (поиск по имени файла) → demo.json, editor/audit.gd, editor/composer.gd, editor/document.gd, editor/report.gd, editor/timeline.gd, main.tscn, validate.gd
+editor/projects.gd _init@12 folder_for@15 title_ok@20 metadata@23 catalog@32 rename@44 references@52 create@73 discard_new@102 → editor/document.gd, sound/library.gd, storage.gd, visual/picture.gd
 editor/report.gd _init@15 show_record@68
 editor/ruler.gd _init@15 xpos@19 seconds@22 _gui_input@25 _draw@43
 editor/timeline.gd 25 функций (поиск по имени файла) → editor/ruler.gd, sound/library.gd, sound/mixer.gd, visual/picture.gd
@@ -28,4 +29,4 @@ visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25
 visual/effects.gd _draw@11 draw_air@20 draw_steam@31 draw_paint@44
 visual/picture.gd 12 функций (поиск по имени файла) → prepared/%s.res, visual/art.gd, visual/effects.gd
 demo.json — 6 узлов. Поиск по ID сцены или перехода.
-Тесты: test, test_audio, test_audit, test_camera, test_composer, test_editor, test_reader, test_save, test_timeline, test_visual
+Тесты: test, test_audio, test_audit, test_camera, test_composer, test_editor, test_projects, test_reader, test_save, test_timeline, test_visual

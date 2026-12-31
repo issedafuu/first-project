@@ -47,7 +47,7 @@ static func decode(path: String) -> AudioStream:
 		"mp3": return AudioStreamMP3.load_from_file(path)
 	return null
 
-static func stream_for(id: String, looped: bool) -> AudioStream:
+static func stream_for(id: String, looped: bool, folder := FOLDER) -> AudioStream:
 	if id in BEDS or id in EFFECTS:
 		if not presets.has(id):
 			var path := "res://prepared/%s.res" % id
@@ -55,7 +55,7 @@ static func stream_for(id: String, looped: bool) -> AudioStream:
 		return presets[id]
 	if not path_ok(id):
 		return null
-	var stream := decode(FOLDER + id)
+	var stream := decode(folder + id)
 	if not stream or stream.get_length() <= 0:
 		return null
 	if stream is AudioStreamWAV:
@@ -66,19 +66,19 @@ static func stream_for(id: String, looped: bool) -> AudioStream:
 		stream.loop = looped
 	return stream
 
-static func import_file(path: String) -> String:
+static func import_file(path: String, folder := FOLDER) -> String:
 	var name := path.get_file()
 	if not path_ok(name) or not FileAccess.file_exists(path):
 		return ""
 	var sample := decode(path)
-	if not sample or sample.get_length() <= 0 or DirAccess.make_dir_recursive_absolute(FOLDER) != OK:
+	if not sample or sample.get_length() <= 0 or DirAccess.make_dir_recursive_absolute(folder) != OK:
 		return ""
 	var id := name
 	var n := 1
-	while FileAccess.file_exists(FOLDER + id):
+	while FileAccess.file_exists(folder + id):
 		id = "%s-%d.%s" % [name.get_basename(),n,name.get_extension()]
 		n += 1
-	return id if DirAccess.copy_absolute(path,FOLDER+id) == OK else ""
+	return id if DirAccess.copy_absolute(path,folder+id) == OK else ""
 
 # Small original non-musical Foley fixtures. Smooth the loop seam across 80 ms.
 static func synthesize(id: String) -> AudioStreamWAV:

@@ -17,7 +17,8 @@ var overlay := Control.new()
 var dragging := false
 var drag_offset := Vector2.ZERO
 
-func _init(initial: Dictionary):
+func _init(initial: Dictionary, base := "user://"):
+	picture.folder = base.path_join("art/")
 	title = "Постановка кадра"
 	ok_button_text = "Применить"
 	cancel_button_text = "Отмена"
@@ -67,8 +68,8 @@ func asset_menu(role: String, title_text: String, current: String):
 	menu.add_item("Добавить…" if role == "actors" else "Нет")
 	menu.set_item_metadata(0,"")
 	var all := Picture.Art.Presets.keys()
-	if DirAccess.dir_exists_absolute(Picture.Folder):
-		all.append_array(DirAccess.get_files_at(Picture.Folder))
+	if DirAccess.dir_exists_absolute(picture.folder):
+		all.append_array(DirAccess.get_files_at(picture.folder))
 	if current != "" and not all.has(current):
 		all.append(current)
 	for id in all:
@@ -118,15 +119,15 @@ func import_file(path: String):
 	if image == null or image.is_empty():
 		status.text = "Не удалось открыть рисунок"
 		return
-	if DirAccess.make_dir_recursive_absolute(Picture.Folder) != OK:
+	if DirAccess.make_dir_recursive_absolute(picture.folder) != OK:
 		status.text = "Не удалось создать папку рисунков"
 		return
 	var id := name_only
 	var i := 1
-	while FileAccess.file_exists(Picture.Folder + id):
+	while FileAccess.file_exists(picture.folder + id):
 		id = "%s-%d.%s" % [name_only.get_basename(),i,name_only.get_extension()]
 		i += 1
-	if DirAccess.copy_absolute(path, Picture.Folder + id) != OK:
+	if DirAccess.copy_absolute(path, picture.folder + id) != OK:
 		status.text = "Не удалось скопировать рисунок"
 		return
 	assign_asset(file_role,id)

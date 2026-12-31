@@ -22,7 +22,9 @@ var gains := {}
 var numbers := {}
 var dirty := true
 
-func _init(node: Dictionary):
+func _init(node: Dictionary, base := "user://"):
+	picture.folder = base.path_join("art/")
+	mix.folder = base.path_join("audio/")
 	title = "Звук и время"
 	ok_button_text = "Применить"
 	cancel_button_text = "Отмена"
@@ -171,8 +173,8 @@ func refresh_picker(key: String):
 		choices = Lib.EFFECTS.duplicate()
 	elif key != "music":
 		choices.merge(Lib.BEDS)
-	if DirAccess.dir_exists_absolute(Lib.FOLDER):
-		for file in DirAccess.get_files_at(Lib.FOLDER):
+	if DirAccess.dir_exists_absolute(mix.folder):
+		for file in DirAccess.get_files_at(mix.folder):
 			if Lib.path_ok(file):
 				choices[file] = file
 	if current != "" and not choices.has(current):
@@ -208,7 +210,7 @@ func choose_file(key: String):
 	picker.add_filter("*.ogg, *.mp3, *.wav","Ogg Vorbis, MP3, WAV")
 	add_child(picker)
 	picker.file_selected.connect(func(path):
-		var id := Lib.import_file(path)
+		var id := Lib.import_file(path,mix.folder)
 		if id == "":
 			status.text = "Не удалось импортировать звук"
 			return

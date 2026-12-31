@@ -9,6 +9,7 @@ const Gold = Color("efbd83")
 const Blue = Color("81ccec")
 var doc = Document.new(Demo.data)
 var path := "user://draft.json"
+var asset_root := "user://"
 var graph := GraphEdit.new()
 var pane := VBoxContainer.new()
 var info := Label.new()
@@ -272,6 +273,8 @@ func start_preview(session):
 	action(preview_panel, "←   Вернуться в редактор", close_preview)
 	player = preload("res://main.tscn").instantiate()
 	player.data = doc.nodes
+	player.picture.folder = asset_root.path_join("art/")
+	player.mixer.folder = asset_root.path_join("audio/")
 	player.caption = "ПРЕДПРОСМОТР"
 	player.slot = ""
 	player.size_flags_vertical = SIZE_EXPAND_FILL
@@ -395,7 +398,7 @@ func finish(quit_app: bool):
 		return_to_game.emit()
 
 func compose():
-	var dialog = preload("res://editor/composer.gd").new(doc.nodes[doc.selected].get("shot",{}))
+	var dialog = preload("res://editor/composer.gd").new(doc.nodes[doc.selected].get("shot",{}),asset_root)
 	add_child(dialog)
 	dialog.applied.connect(func(shot):
 		doc.apply_shot(shot)
@@ -403,7 +406,7 @@ func compose():
 	dialog.popup_centered(Vector2i(1010,535))
 
 func open_timeline():
-	var dialog = preload("res://editor/timeline.gd").new(doc.nodes[doc.selected])
+	var dialog = preload("res://editor/timeline.gd").new(doc.nodes[doc.selected],asset_root)
 	add_child(dialog)
 	dialog.applied.connect(func(audio,shot):
 		doc.apply_timeline(audio,shot)

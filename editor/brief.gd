@@ -86,6 +86,7 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		var design: Dictionary = data.styles[style-1]
 		lines.append("Стиль проекта — "+design.text+" (штрих, цвет и фактура, не источник внешности).")
 		append_file(job,lines,{"file":design.file,"view":"Стиль"},0)
+	var portraits := {}
 	for i in cast.size():
 		error = "Выберите облик и укажите ракурс, позу и место в кадре"
 		if not cast[i] is Dictionary:
@@ -107,15 +108,24 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 				lines.append(pair[0]+" — "+pair[1])
 		error = "Выберите эталоны"
 		var selected = role.get("refs",look.refs)
-		if not selected is Array or selected.is_empty():
+		if not selected is Array or (selected.is_empty() and not look.has("face")):
 			return {}
 		for ref in selected:
-			if not ref is Dictionary or not look.refs.has(ref):
+			if not ref is Dictionary or (not look.refs.has(ref) and ref != look.get("face",{}).get("crop")):
 				error = "Рисунок не принадлежит выбранной версии"
 				return {}
 		var requested := requested_view(role.direction)
 		var emotion := requests_expression(role.direction)
 		var refs := rank_references(selected,requested,emotion)
+		if look.has("face"):
+			var head: Dictionary = look.face.crop
+			if portraits.get(head.file,look.character_id) != look.character_id:
+				error = "Один портрет закреплён за разными персонажами. Проверьте паспорта."
+				return {}
+			portraits[head.file] = look.character_id
+			refs = refs.filter(func(r): return r.file not in [look.face.ref.file,head.file])
+			refs.push_front(head)
+			job.cast[i].face = head.file
 		# A caller can omit refs; persist the actual selection in the manifest.
 		job.cast[i].refs = refs.duplicate(true)
 		job.cast[i].requested_view = requested
@@ -128,7 +138,9 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			var name := append_file(job,lines,ref,i+1,reference_role(ref.view,primary))
 			if primary:
 				job.cast[i].primary_reference = name
-		if job.cast[i].primary_reference:
+		if look.has("face"):
+			lines.append("Главный портрет №%d — %s. Сохрани черты и возраст с этого портрета. Другие ракурсы уточняют объём, позу и выражение." % [i+1,job.cast[i].primary_reference])
+		elif job.cast[i].primary_reference:
 			lines.append("Основной эталон лица — "+job.cast[i].primary_reference+". Остальные эталоны уточняют объём лица, мимику, фигуру и детали; не заменяют его.")
 		else:
 			lines.append("Внимание: нет выбранного эталона лица. Сходство требует дополнительной ручной проверки; не заимствуй лицо из чужой роли или стиля.")
@@ -234,6 +246,71 @@ func submit(job_id: String, path: String) -> String:
 static func asset(item: Dictionary) -> String:
 	return "frame-"+item.id+"."+item.file.get_extension()
 
+func job_by_id(id: String) -> Dictionary:
+	for job in data.jobs:
+		if job.id == id:
+			return job
+	return {}
+
+func face_input(result_id: String, slot: int) -> Dictionary:
+	error = "Выберите непроверенный результат и героя с закреплённым портретом"
+	for item in data.results:
+		if item.id != result_id or item.state != "pending":
+			continue
+		var job := job_by_id(item.job)
+		if slot < 1 or slot > job.cast.size():
+			return {}
+		var role: Dictionary = job.cast[slot-1]
+		if not role.has("face"):
+			return {}
+		var face: Dictionary = find(role.key).face
+		error = "Исходник, портрет или результат изменился. Верните точную копию."
+		for file in [item.file,face.ref.file,face.crop.file]:
+			if not intact(file):
+				return {}
+		var portrait := Image.load_from_file(folder.path_join(face.ref.file))
+		var frame := Image.load_from_file(folder.path_join(item.file))
+		if not Face.fits(portrait,face) or frame == null:
+			return {}
+		error = ""
+		return {"item":item,"portrait":portrait,"face":face,"frame":frame,"role":role}
+	return {}
+
+func confirm_face(id: String, slot: int, marks: Array, decision := "matched") -> bool:
+	var pair := face_input(id,slot)
+	if pair.is_empty():
+		return false
+	var proof := {"face":pair.role.face,"frame":pair.item.file,"status":decision}
+	if decision == "matched":
+		proof.merge(Face.record(pair.frame,marks))
+		if not Face.valid_marks(proof):
+			error = "Проверьте положение двух глаз и подбородка"
+			return false
+	var next := data.duplicate(true)
+	for item in next.results:
+		if item.id == id:
+			item.get_or_add("checks",{})[str(slot)] = proof
+			return save(next)
+	return false
+
+func imprint_face(id: String, slot: int, marks: Array, keep_mouth := false) -> String:
+	var pair := face_input(id,slot)
+	if pair.is_empty():
+		return ""
+	var target := Face.record(pair.frame,marks)
+	var copy := Face.imprint(pair.portrait,pair.face,pair.frame,target,keep_mouth)
+	if copy == null:
+		error = "Нет изменённых пикселей. Проверьте положение меток."
+		return ""
+	var ref := save_image(copy)
+	if ref.is_empty():
+		return ""
+	var item := {"id":uid(),"job":pair.item.job,"file":ref.file,"state":"pending","notes":"",
+		"parent":id,"slot":slot,"marks":target.marks,"size":target.size,"keep_mouth":keep_mouth}
+	var next := data.duplicate(true)
+	next.results.append(item)
+	return item.id if save(next) else ""
+
 func review(id: String, accepted: bool, notes: String) -> bool:
 	var next := data.duplicate(true)
 	error = "Выберите непроверенный вариант"
@@ -244,6 +321,17 @@ func review(id: String, accepted: bool, notes: String) -> bool:
 		item.state = "accepted" if accepted else "rejected"
 		if not accepted:
 			return save(next)
+		var job := job_by_id(item.job)
+		for i in job.cast.size():
+			var role: Dictionary = job.cast[i]
+			if not role.has("face"):
+				continue
+			if not item.get("checks",{}).has(str(i+1)):
+				error = "Сначала сверьте лицо №%d · %s · %s" % [i+1,role.name,role.look]
+				return false
+			if not intact(role.face) or not intact(find(role.key).face.ref.file):
+				error = "Эталон лица отсутствует или изменён"
+				return false
 		var art := root.path_join("art")
 		var dest := art.path_join(asset(item))
 		error = "Не удалось перенести рисунок в библиотеку"

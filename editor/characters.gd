@@ -10,6 +10,8 @@ var fields := {}
 var person := ""
 var look_id := ""
 var refs := []
+var face := {}
+var inspect_face: Button
 var images := ItemList.new()
 var view := OptionButton.new()
 var preview := TextureRect.new()
@@ -207,10 +209,37 @@ func passports(row):
 	for value in Brief.VIEWS:
 		view.add_item(value)
 	host.action(bar,"Добавить…",func(): pick(attach))
+	host.action(art,"Закрепить лицо…",pin_face)
 	host.action(art,"Убрать из новой версии",func():
 		if images.is_anything_selected():
+			if refs[images.get_selected_items()[0]] == face.get("ref"):
+				message("Сначала закрепите другой портрет в этой версии.")
+				return
 			refs.remove_at(images.get_selected_items()[0])
 			draw_refs())
+
+func pin_face():
+	if not images.is_anything_selected():
+		message("Выберите рисунок, на котором видны оба глаза и подбородок.")
+		return null
+	var ref: Dictionary = refs[images.get_selected_items()[0]]
+	if not book.intact(ref.file):
+		message("Эталон отсутствует или изменён")
+		return null
+	var dialog = preload("res://editor/face_dialog.gd").new(self,ref)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(940,530))
+	return dialog
+
+func check_face():
+	if not results.is_anything_selected() or inspect_face.disabled:
+		message("Выберите непроверенный кадр с закреплённым портретом")
+		return null
+	var item: Dictionary = results.get_item_metadata(results.get_selected_items()[0])
+	var dialog = preload("res://editor/face_dialog.gd").new(self,item,item.id)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(980,555))
+	return dialog
 
 func reset():
 	person = ""
@@ -219,6 +248,7 @@ func reset():
 	for node in fields.values():
 		node.clear()
 	refs = []
+	face = {}
 	draw_refs()
 	message("Новый персонаж. Укажите имя, облик и постоянные черты.")
 
@@ -229,6 +259,7 @@ func new_look():
 	look_id = ""
 	fields.look.clear()
 	refs = []
+	face = {}
 	draw_refs()
 	message("Новый облик того же человека. Добавьте рисунок и уточните возрастные изменения.")
 
@@ -237,6 +268,7 @@ func show_look(i: int):
 	person = item.character_id
 	look_id = item.look_id
 	refs = item.refs.duplicate(true)
+	face = item.get("face",{}).duplicate(true)
 	for key in fields:
 		fields[key].text = item[key]
 	draw_refs()
@@ -246,7 +278,7 @@ func draw_refs():
 	images.clear()
 	preview.texture = null
 	for ref in refs:
-		images.add_item(ref.view+"  ·  "+ref.file.left(8))
+		images.add_item(("★  " if ref == face.get("ref") else "")+ref.view+"  ·  "+ref.file.left(8))
 	if refs.size():
 		images.select(refs.size()-1)
 		load_image(preview,refs[-1].file)
@@ -265,7 +297,7 @@ func approve():
 	var values := {}
 	for key in fields:
 		values[key] = fields[key].text
-	var saved: Dictionary = book.approve(values,refs,person,look_id)
+	var saved: Dictionary = book.approve(values,refs,person,look_id,face)
 	if saved.is_empty():
 		message(book.error)
 		return
@@ -273,7 +305,7 @@ func approve():
 	message("Сохранено — "+label_for(saved))
 
 func label_for(item: Dictionary) -> String:
-	return "%s · %s · v%d" % [item.name,item.look,item.look_revision]
+	return ("★ " if item.has("face") else "")+"%s · %s · v%d" % [item.name,item.look,item.look_revision]
 
 func refresh():
 	fill_styles()
@@ -354,7 +386,7 @@ func preparation(row):
 	host.action(right,"Убрать вложение",func(): remove_entry(attachments,extras))
 	menu(right,style)
 	field(right,goal,"Что нарисовать · свет, действие, монтаж")
-	host.action(right,"Подготовить генерацию…",func(): pick(export_task,true))
+	host.action(right,"Подготовить генерацию…",prepare_export)
 	host.action(right,"Открыть последнюю папку",func():
 		if output:
 			OS.shell_open(ProjectSettings.globalize_path(output))
@@ -397,12 +429,13 @@ func receive_stage(ref: Dictionary, state: Dictionary):
 
 func fill_picker(i: int):
 	ref_picker.clear()
-	for ref in book.data.looks[i].refs:
-		var j := ref_picker.add_item(ref.view+"  ·  "+ref.file.left(8))
+	var look: Dictionary = book.data.looks[i]
+	for ref in look.refs:
+		var j := ref_picker.add_item(("★ Лицо всегда в задании · " if ref == look.get("face",{}).get("ref") else "")+ref.view+"  ·  "+ref.file.left(8))
 		ref_picker.select(j,false)
 
 func add_role():
-	if choices.selected < 0 or not ref_picker.is_anything_selected() or not direction.text.strip_edges():
+	if choices.selected < 0 or (not ref_picker.is_anything_selected() and not book.data.looks[choices.selected].has("face")) or not direction.text.strip_edges():
 		message("Выберите облик, эталоны и задайте ракурс и положение")
 		return
 	var look: Dictionary = book.data.looks[choices.selected]
@@ -431,6 +464,27 @@ func remove_entry(list: ItemList, entries: Array):
 			return
 		entries.remove_at(i)
 		list.remove_item(i)
+
+func prepare_export():
+	var missing := PackedStringArray()
+	for role in cast:
+		var look: Dictionary = book.find(role.key)
+		if look and not look.has("face"):
+			missing.append(label_for(look))
+	if missing.is_empty():
+		pick(export_task,true)
+		return
+	var prompt_box := ConfirmationDialog.new()
+	prompt_box.title = "Есть роли без закреплённого лица"
+	prompt_box.dialog_text = "Для этих ролей нет обязательного портрета.\n"+", ".join(missing).left(62)+"\n\nВ «Обликах» закрепите лицо и добавьте новую версию в кадр."
+	prompt_box.ok_button_text = "Продолжить без закрепления"
+	prompt_box.cancel_button_text = "Назад"
+	add_child(prompt_box)
+	prompt_box.confirmed.connect(func(): pick.call_deferred(export_task,true))
+	prompt_box.visibility_changed.connect(func():
+		if not prompt_box.visible:
+			prompt_box.queue_free())
+	prompt_box.popup_centered()
 
 func export_task(parent: String):
 	var job: Dictionary = book.build(host.project_id,host.doc.selected,goal.text,cast,extras,style.selected)
@@ -471,6 +525,8 @@ func review_page(row):
 	var views = line(right)
 	menu(views,original)
 	host.action(views,"Совместить",compare).tooltip_text = "Наложение только для близких ракурсов; итоговое решение принимает автор."
+	inspect_face = host.action(views,"Сверить лица…",check_face)
+	inspect_face.disabled = true
 	original.item_selected.connect(show_reference)
 	role_context.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	right.add_child(role_context)
@@ -544,6 +600,8 @@ func show_job(i: int):
 			var role: Dictionary = job.cast[slot-1]
 			var look: Dictionary = book.find(role.key)
 			title_text = "%d · %s · %s · %s" % [slot,label_for(look),ref.view,ref.name]
+			if role.get("face") == ref.file:
+				title_text = "★ Главный портрет · "+title_text
 			if first_person < 0:
 				first_person = original.item_count
 		original.add_item(title_text)
@@ -560,6 +618,7 @@ func show_reference(i: int):
 	update_review_controls()
 
 func fill_results():
+	inspect_face.disabled = true
 	results.clear()
 	candidate.texture = null
 	active_result = ""
@@ -571,7 +630,7 @@ func fill_results():
 		for item in book.data.results:
 			if item.job == job.id:
 				var state: String = {"pending":"На проверке","accepted":"Принят","rejected":"Отклонён"}[item.state]
-				var i := results.add_item(state+" · "+item.id.left(8))
+				var i := results.add_item(state+(" · копия" if item.has("parent") else "")+" · "+item.id.left(8))
 				results.set_item_metadata(i,item)
 	if results.item_count:
 		results.select(results.item_count-1)
@@ -585,6 +644,8 @@ func show_result(i: int):
 	if item.id != active_result:
 		reviewed_slots.clear()
 		active_result = item.id
+		for checked in item.get("checks",{}):
+			reviewed_slots[int(checked)] = true
 	notes.text = item.notes
 	notes.editable = item.state == "pending"
 	load_image(candidate,item.file)
@@ -609,7 +670,10 @@ func update_review_controls():
 		if look.avoid:
 			role_context.text += " · исключить: "+look.avoid
 	role_context.tooltip_text = role_context.text
-	role_mark.disabled = not (pending and slot > 0 and reference.texture != null and candidate.texture != null)
+	var pinned: bool = slot > 0 and job.cast[slot-1].has("face")
+	inspect_face.disabled = not pending or not job.get("cast",[]).any(func(role): return role.has("face"))
+	role_mark.visible = not pinned
+	role_mark.disabled = pinned or not (pending and slot > 0 and reference.texture != null and candidate.texture != null)
 	role_mark.set_pressed_no_signal(reviewed_slots.get(slot,false))
 	role_progress.text = "Сверено: %d / %d" % [done,total] if pending else "Выберите вариант на проверке"
 	role_progress.tooltip_text = "Отметьте лицо каждого героя отдельно. Одежду, позу, свет и композицию оцените самостоятельно."

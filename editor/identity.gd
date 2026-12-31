@@ -2,6 +2,7 @@ extends RefCounted
 
 # Author data is never embedded in a story node. Images are immutable, addressed
 # by content. Only the catalogue is replaced, using the project's backup writer.
+const Face = preload("res://editor/face.gd")
 const Storage = preload("res://storage.gd")
 const VIEWS = ["Лицо","Анфас","Три четверти","Профиль","В полный рост","Эмоции","Поза","Деталь","Эскиз","Стиль","Композиция","Стык","Исправляемый кадр"]
 const FIELDS = ["name","look","keep","change","avoid","notes"]
@@ -106,6 +107,11 @@ static func valid(book) -> bool:
 		for ref in look.refs:
 			if not ref is Dictionary or ref.get("view") not in VIEWS or not valid_file(ref.get("file")):
 				return false
+		if look.has("face"):
+			if not Face.valid_anchor(look.face,look.refs) or not valid_file(look.face.crop.file):
+				return false
+		elif previous.has("face"):
+			return false
 		seen[look.look_id] = look
 		links[look.look_id+"@"+str(int(look.look_revision))] = look
 	var stages = book.get("stages",{})
@@ -128,6 +134,7 @@ static func valid(book) -> bool:
 				return false
 		if not job.get("cast") is Array or job.cast.is_empty() or not job.get("files") is Array:
 			return false
+		var owners := {}
 		for role in job.cast:
 			if not role is Dictionary or not role.get("key") is String or not links.has(role.key):
 				return false
@@ -138,8 +145,16 @@ static func valid(book) -> bool:
 				return false
 			if not role.get("refs") is Array or role.refs.is_empty():
 				return false
+			if look.has("face"):
+				if role.get("face") != look.face.crop.file or role.refs.front() != look.face.crop:
+					return false
+				if owners.get(role.face,look.character_id) != look.character_id:
+					return false
+				owners[role.face] = look.character_id
+			elif role.has("face"):
+				return false
 			for ref in role.refs:
-				if not ref is Dictionary or ref not in look.refs:
+				if not ref is Dictionary or (ref not in look.refs and ref != look.get("face",{}).get("crop")):
 					return false
 		if job.files.is_empty() or not float_revision(job.get("style",0),style_count):
 			return false
@@ -154,7 +169,11 @@ static func valid(book) -> bool:
 				return false
 			if item.slot and {"file":item.file,"view":item.view} not in job.cast[int(item.slot)-1].refs:
 				return false
-		jobs[job.id] = true
+		for i in job.cast.size():
+			var role: Dictionary = job.cast[i]
+			if role.has("face") and not job.files.any(func(f): return f.slot == i+1 and f.file == role.face and f.view == "Лицо"):
+				return false
+		jobs[job.id] = job
 	var results := {}
 	for item in book.results:
 		if not item is Dictionary or not hex(item.get("id"),32) or not valid_file(item.get("file")):
@@ -163,9 +182,15 @@ static func valid(book) -> bool:
 			return false
 		if results.has(item.id):
 			return false
-		results[item.id] = true
-		if item.get("state") not in ["pending","accepted","rejected"]:
+		if item.get("state") not in ["pending","accepted","rejected"] or not Face.checks_valid(item,jobs[item.job]):
 			return false
+		if item.has("parent"):
+			if not item.get("keep_mouth",false) is bool or not item.parent is String or not results.has(item.parent) or results[item.parent].job != item.job:
+				return false
+			var slot = item.get("slot")
+			if not float_revision(slot,jobs[item.job].cast.size()) or not slot or not jobs[item.job].cast[int(slot)-1].has("face") or not Face.valid_marks(item):
+				return false
+		results[item.id] = item
 	return true
 
 static func float_revision(value, maximum: int) -> bool:
@@ -184,7 +209,7 @@ func add_style(text: String, path: String) -> bool:
 
 # Passports, style revisions and generation jobs are historical records.
 # Editing an approved look means appending another revision, not rewriting the
-# one a previous frame used. Results may change only once, at author review.
+# one a previous frame used. Only per-role checks may change before the final decision.
 static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 	for section in ["looks","styles","jobs"]:
 		if next[section].size() < previous[section].size():
@@ -199,9 +224,16 @@ static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 		var item: Dictionary = next.results[i]
 		if old == item:
 			continue
-		if old.state != "pending" or item.state not in ["accepted","rejected"]:
+		if old.state != "pending":
 			return false
 		var decided := old.duplicate(true)
+		if item.state == "pending":
+			if not item.has("checks"):
+				return false
+			decided.checks = item.checks
+			if item != decided:
+				return false
+			continue
 		decided.state = item.state
 		decided.notes = item.notes
 		if item != decided:
@@ -216,6 +248,8 @@ static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 func new_files_intact(next: Dictionary) -> bool:
 	var files := {}
 	for i in range(_committed.looks.size(),next.looks.size()):
+		if next.looks[i].has("face"):
+			files[next.looks[i].face.crop.file] = true
 		for ref in next.looks[i].refs:
 			files[ref.file] = true
 	for i in range(_committed.styles.size(),next.styles.size()):
@@ -316,7 +350,16 @@ func find(code: String) -> Dictionary:
 			return item.duplicate(true)
 	return {}
 
-func approve(fields: Dictionary, refs: Array, person := "", look_id := "") -> Dictionary:
+func save_image(image: Image) -> Dictionary:
+	var path := "user://portrait-"+uid()+".png"
+	if image == null or image.save_png(path) != OK:
+		error = "Не удалось записать изображение"
+		return {}
+	var ref := attach(path,"Лицо")
+	DirAccess.remove_absolute(path)
+	return ref
+
+func approve(fields: Dictionary, refs: Array, person := "", look_id := "", face := {}) -> Dictionary:
 	error = "Укажите имя, облик, неизменные черты и добавьте хотя бы один рисунок"
 	if locked or recovered or refs.is_empty():
 		return {}
@@ -339,7 +382,24 @@ func approve(fields: Dictionary, refs: Array, person := "", look_id := "") -> Di
 	look.look_revision = 1
 	for previous in data.looks:
 		if previous.look_id == look.look_id:
+			if previous.has("face") and face.is_empty():
+				error = "Для новой версии этого облика закрепите лицо"
+				return {}
 			look.look_revision += 1
+	if not face.is_empty():
+		error = "Отметьте оба глаза и подбородок на выбранном эталоне"
+		if not Face.valid_marks(face) or face.get("ref") not in refs:
+			return {}
+		var portrait := Image.load_from_file(folder.path_join(face.ref.file))
+		var cropped := Face.crop(portrait,face)
+		if cropped == null:
+			return {}
+		var head := save_image(cropped)
+		if head.is_empty():
+			return {}
+		look.face = Face.record(portrait,face.marks)
+		look.face.ref = face.ref.duplicate()
+		look.face.crop = head
 	look.refs = refs.duplicate(true)
 	var next := data.duplicate(true)
 	next.looks.append(look)
@@ -356,6 +416,8 @@ func transfer(target: String) -> String:
 	var dest := target.path_join("identity")
 	var files := {}
 	for look in data.looks:
+		if look.has("face"):
+			files[look.face.crop.file] = true
 		for ref in look.refs:
 			files[ref.file] = true
 	for style in data.styles:

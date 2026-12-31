@@ -10,6 +10,9 @@ var root: String
 var folder: String
 var index: String
 var data := {"version":1,"looks":[],"jobs":[],"results":[],"styles":[]}
+# Keep a separate committed snapshot. Public catalogue dictionaries are used by
+# editor panels, so their references cannot be trusted as the write baseline.
+var _committed := data.duplicate(true)
 var error := ""
 var revision := ""
 var locked := false
@@ -58,6 +61,23 @@ func _init(base: String):
 		recovered = true
 		error = "Открыта резервная версия. Сохраните проект как новый."
 	data = book
+	_committed = book.duplicate(true)
+
+# Recheck the layout at mutation time: a project directory may have changed
+# since its Studio window was opened.
+func safe_layout() -> bool:
+	var parent := DirAccess.open(root)
+	if not parent or parent.is_link("identity") or parent.file_exists("identity"):
+		return false
+	if not DirAccess.dir_exists_absolute(folder):
+		return true
+	var dir := DirAccess.open(folder)
+	if not dir:
+		return false
+	for name in ["book.json","book.json.bak","book.json.tmp"]:
+		if dir.is_link(name) or dir.dir_exists(name):
+			return false
+	return true
 
 func stamp() -> String:
 	return FileAccess.get_sha256(index) if FileAccess.file_exists(index) else ""
@@ -162,19 +182,102 @@ func add_style(text: String, path: String) -> bool:
 	next.styles.append({"file":ref.file,"text":text.strip_edges(),"revision":next.styles.size()+1})
 	return save(next)
 
+# Passports, style revisions and generation jobs are historical records.
+# Editing an approved look means appending another revision, not rewriting the
+# one a previous frame used. Results may change only once, at author review.
+static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
+	for section in ["looks","styles","jobs"]:
+		if next[section].size() < previous[section].size():
+			return false
+		for i in previous[section].size():
+			if next[section][i] != previous[section][i]:
+				return false
+	if next.results.size() < previous.results.size():
+		return false
+	for i in previous.results.size():
+		var old: Dictionary = previous.results[i]
+		var item: Dictionary = next.results[i]
+		if old == item:
+			continue
+		if old.state != "pending" or item.state not in ["accepted","rejected"]:
+			return false
+		var decided := old.duplicate(true)
+		decided.state = item.state
+		decided.notes = item.notes
+		if item != decided:
+			return false
+	for i in range(previous.results.size(),next.results.size()):
+		if next.results[i].state != "pending" or next.results[i].notes != "":
+			return false
+	return true
+
+# Verify only new content. A lost historical file remains visible for repair
+# and does not prevent an author from appending a replacement look revision.
+func new_files_intact(next: Dictionary) -> bool:
+	var files := {}
+	for i in range(_committed.looks.size(),next.looks.size()):
+		for ref in next.looks[i].refs:
+			files[ref.file] = true
+	for i in range(_committed.styles.size(),next.styles.size()):
+		files[next.styles[i].file] = true
+	for i in range(_committed.jobs.size(),next.jobs.size()):
+		var job: Dictionary = next.jobs[i]
+		var coverage := {}
+		for item in job.files:
+			files[item.file] = true
+			coverage[str(int(item.slot))+"/"+item.view+"/"+item.file] = true
+		for slot in job.cast.size():
+			for ref in job.cast[slot].refs:
+				if not coverage.has(str(slot+1)+"/"+ref.view+"/"+ref.file):
+					error = "В задании пропущен эталон персонажа"
+					return false
+		if job.get("style",0) > 0:
+			var style: Dictionary = next.styles[int(job.style)-1]
+			if not coverage.has("0/Стиль/"+style.file):
+				error = "В задании пропущен утверждённый стиль"
+				return false
+	for i in range(_committed.results.size(),next.results.size()):
+		files[next.results[i].file] = true
+	for file in files:
+		if not intact(file):
+			error = "Отсутствует или изменён новый файл паспорта "+file.left(12)
+			return false
+	return true
+
 func save(next: Dictionary) -> bool:
-	if locked or recovered or stamp() != revision:
+	if locked or recovered or not safe_layout() or stamp() != revision:
 		error = "Паспорта изменены или восстановлены. Откройте заново либо сохраните проект как новый."
 		return false
-	if not valid(next) or DirAccess.make_dir_recursive_absolute(folder) != OK or not Storage.write(index,next):
+	if not valid(next):
+		error = "Проверьте структуру паспортов"
+		return false
+	if not preserves_history(_committed,next):
+		error = "Утверждённая история неизменна. Создайте новую версию облика или новое задание."
+		return false
+	if not new_files_intact(next):
+		return false
+	# A final approval must correspond to the actual frame that the review
+	# step installed in the runtime art library, not just a state string.
+	for i in _committed.results.size():
+		var item: Dictionary = next.results[i]
+		if _committed.results[i].state == "pending" and item.state == "accepted":
+			var art := DirAccess.open(root.path_join("art"))
+			var name: String = "frame-"+item.id+"."+item.file.get_extension()
+			if DirAccess.open(root).is_link("art") or not art or art.is_link(name) or not art.file_exists(name) or not intact(item.file) or FileAccess.get_sha256(root.path_join("art").path_join(name)) != item.file.get_basename():
+				error = "Не найден утверждённый кадр в библиотеке"
+				return false
+	if DirAccess.make_dir_recursive_absolute(folder) != OK or not safe_layout() or not Storage.write(index,next):
 		error = "Не удалось записать паспорта"
 		return false
-	data = next
+	data = next.duplicate(true)
+	_committed = data.duplicate(true)
 	revision = stamp()
 	error = ""
 	return true
 
 func intact(file: String) -> bool:
+	if not safe_layout():
+		return false
 	var dir := DirAccess.open(folder)
 	return valid_file(file) and dir != null and not dir.is_link(file) and dir.file_exists(file) and FileAccess.get_sha256(folder.path_join(file)) == file.get_basename()
 
@@ -183,15 +286,19 @@ func attach(path: String, view: String) -> Dictionary:
 	var ext := path.get_extension().to_lower()
 	if locked or recovered or ext not in FORMATS or view not in VIEWS or not FileAccess.file_exists(path):
 		return {}
+	if not safe_layout() or stamp() != revision:
+		error = "Паспорта изменены. Откройте проект заново."
+		return {}
 	var image := Image.load_from_file(path)
 	if not image or image.is_empty():
 		return {}
 	var file := FileAccess.get_sha256(path)+"."+ext
 	error = "Не удалось сохранить эталон. Проверьте копию и исходный файл."
-	if not valid_file(file) or DirAccess.make_dir_recursive_absolute(folder) != OK:
+	if not valid_file(file) or DirAccess.make_dir_recursive_absolute(folder) != OK or not safe_layout():
 		return {}
 	var target := folder.path_join(file)
-	if DirAccess.open(folder).is_link(file):
+	var dir := DirAccess.open(folder)
+	if not dir or dir.is_link(file):
 		return {}
 	if not FileAccess.file_exists(target) and DirAccess.copy_absolute(path,target) != OK:
 		return {}
@@ -204,9 +311,9 @@ static func key(look: Dictionary) -> String:
 	return look.look_id+"@"+str(int(look.look_revision))
 
 func find(code: String) -> Dictionary:
-	for item in data.looks:
+	for item in _committed.looks:
 		if key(item) == code:
-			return item
+			return item.duplicate(true)
 	return {}
 
 func approve(fields: Dictionary, refs: Array, person := "", look_id := "") -> Dictionary:
@@ -215,10 +322,15 @@ func approve(fields: Dictionary, refs: Array, person := "", look_id := "") -> Di
 		return {}
 	var look := {}
 	for field in FIELDS:
-		look[field] = fields.get(field,"").strip_edges()
+		var value = fields.get(field,"")
+		if not value is String:
+			return {}
+		look[field] = value.strip_edges()
 	if not look.name or not look.look or not look.keep:
 		return {}
 	for ref in refs:
+		if not ref is Dictionary or ref.get("view") not in VIEWS or not valid_file(ref.get("file")):
+			return {}
 		if not intact(ref.file):
 			error = "Отсутствует или изменён эталон " + ref.view
 			return {}
@@ -231,12 +343,14 @@ func approve(fields: Dictionary, refs: Array, person := "", look_id := "") -> Di
 	look.refs = refs.duplicate(true)
 	var next := data.duplicate(true)
 	next.looks.append(look)
-	return look if save(next) else {}
+	return look.duplicate(true) if save(next) else {}
 
 # Only known images and the currently validated index cross the author boundary.
 func transfer(target: String) -> String:
 	if locked:
 		return error
+	if not safe_layout() or stamp() != revision or data != _committed:
+		return "Паспорта изменены. Откройте проект заново."
 	if data.looks.is_empty() and data.styles.is_empty() and data.get("stages",{}).is_empty():
 		return ""
 	var dest := target.path_join("identity")

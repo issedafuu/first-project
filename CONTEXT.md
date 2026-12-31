@@ -1,7 +1,9 @@
 # T15+ · закреплённый портрет и сверка по ролям
 «Персонажи → Облики → Закрепить лицо…». Ревизии, PNG по трём меткам, приоритет лица с подбором ракурса и эмоций, сверка ролей, перенос черт в копию, проверка происхождения при выпуске. T16 — пропорции лица и склейка по глазам. См. docs/T15.md, docs/IDENTITY_ACCEPTANCE.md, docs/T16.md. Проверка — python tools/context.py --focus face и --verify.
 Далее художественная серия на согласованных портретах с разными ракурсами и светом, проверка окон Windows и обмен между авторами. T12 выполнен. T13–T14 отложены. E13 — текстовая версия в assets/story_projects/ne-po-puti.
-PASS Linux headless · 1fda2ad8ff44aee3
+
+Review P5 · Разделены авторская передача и выпуск читателя в окне и руководстве. Нейтральная проба проверяет обе оценки кадров, целостность импорта и отсутствие книги в выпуске. Сохранены контроли CLI-профилей и проверка правил выбора.
+PASS Linux headless · 2b6f8f08d9c54884
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 face · Портреты и сверка лиц — editor/face.gd editor/face_canvas.gd editor/face_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd → test_face test_identity test_identity_generation test_identity_review test_identity_history test_blocking test_projects test_publish
 transfer · Перенос постановки — editor/transfer.gd editor/editor.gd editor/document.gd editor/writer.gd editor/blocking_dialog.gd visual/picture.gd → test_transfer test_writer test_frames test_camera test_keyframes test_blocking test_publish
@@ -16,6 +18,6 @@ shot · Постановка — visual/art.gd visual/picture.gd visual/dialogue
 motion · Анимация и свет — visual/camera.gd editor/camera_keys.gd visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd → test_frames test_light test_camera test_keyframes
 timeline · Шкала и звук — editor/timeline.gd editor/ruler.gd editor/curve_plot.gd editor/automation.gd sound/mixer.gd sound/library.gd → test_audio test_timeline test_frames test_curve
 release · Выпуск — editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd → test_standalone test_publish
-perf · Профиль — tools/measure.py tools/bench.gd tools/texture_bench.gd tools/context.py → test_camera test_frames test_textures
+perf · Профиль — tools/measure.py tools/bench.gd tools/test_bench.py tools/texture_bench.gd tools/test_texture_bench.py tools/context.py → test_camera test_frames test_textures
 План MASTER_PLAN.md · авторы docs/AUTHORS.md · замеры docs/T5.md
 30 тестов Godot + аудит и 2 пути. Поиск также по ID в demo.json.

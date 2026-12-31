@@ -31,7 +31,7 @@ func _init(host):
 	editor.action(row,"Открыть выбранный",request_open)
 	rename_button = editor.action(row,"Переименовать",rename_project)
 	editor.action(row,"Импорт…",choose.bind(false))
-	editor.action(row,"Передать…",choose.bind(true)).tooltip_text = "Скопировать открытый проект в выбранную папку"
+	editor.action(row,"Передать…",choose.bind(true)).tooltip_text = "Редактируемая копия для доверенного соавтора, включая сохранённые заметки и отклонённые варианты"
 	field.max_length = 64
 	field.placeholder_text = "Название нового проекта или новое имя выбранного"
 	form.add_child(field)
@@ -63,7 +63,7 @@ func select(index: int):
 	var id: String = list.get_item_metadata(index)
 	rename_button.disabled = id == ""
 	field.text = "" if id == "" else editor.projects.metadata(id).get("title","")
-	hint.text = "Копия включает текущие правки и использованные рисунки и звуки."
+	hint.text = "«Передать…» сохраняет и авторские материалы. Для читателя выберите «Собрать для Windows…»."
 
 func selected() -> String:
 	return list.get_item_metadata(list.get_selected_items()[0])
@@ -134,7 +134,11 @@ func pick(sending: bool):
 	var picker := FileDialog.new()
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	if sending:
-		picker.title = "Копия для соавтора с паспортами, заметками и пробами"
+		picker.title = "Копия для доверенного соавтора"
+		var notice := Label.new()
+		notice.text = "В копии останутся сохранённые заметки и отклонённые варианты. Для читателя используйте «Собрать для Windows…»."
+		notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		picker.get_vbox().add_child(notice)
 		picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 		picker.dir_selected.connect(send_copy)
 	else:

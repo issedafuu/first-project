@@ -4,6 +4,7 @@ extends RefCounted
 # by content. Only the catalogue is replaced, using the project's backup writer.
 const SurfaceMap = preload("res://editor/skin.gd")
 const Face = preload("res://editor/face.gd")
+const Multiview = preload("res://editor/multiview.gd")
 const Storage = preload("res://storage.gd")
 const VIEWS = ["Лицо","Анфас","Три четверти","Профиль","В полный рост","Эмоции","Поза","Деталь","Эскиз","Стиль","Композиция","Стык","Исправляемый кадр"]
 const FIELDS = ["name","look","keep","change","avoid","notes"]
@@ -115,6 +116,8 @@ static func valid(book) -> bool:
 				return false
 		elif previous.has("face"):
 			return false
+		if not Multiview.valid(look.get("multiview",{}),look.refs):
+			return false
 		seen[look.look_id] = look
 		links[look.look_id+"@"+str(int(look.look_revision))] = look
 	var stages = book.get("stages",{})
@@ -161,6 +164,17 @@ static func valid(book) -> bool:
 					return false
 				if not role.get("projection") is Dictionary or role.projection.get("view") != "Деталь" or not valid_file(role.projection.get("file")) or role.projection not in role.refs:
 					return false
+			if role.has("multiview_reference") or role.has("multiview_requested_yaw"):
+				var yaw = role.get("multiview_requested_yaw")
+				var views: Dictionary = look.get("multiview",{})
+				if not Face.finite(yaw) or absf(yaw) > 90 or views.is_empty():
+					return false
+				var closest: Dictionary = Multiview.nearest(views,yaw)
+				if closest.is_empty():
+					if role.has("multiview_reference"):
+						return false
+				elif role.get("multiview_reference") != closest or closest.ref not in role.refs:
+					return false
 			for ref in role.refs:
 				if not ref is Dictionary or (ref not in look.refs and ref != look.get("face",{}).get("crop") and ref != role.get("projection")):
 					return false
@@ -180,6 +194,8 @@ static func valid(book) -> bool:
 		for i in job.cast.size():
 			var role: Dictionary = job.cast[i]
 			if role.has("projection") and not job.files.any(func(f): return f.slot == i+1 and f.file == role.projection.file and f.get("reference_role") == "surface_projection"):
+				return false
+			if role.has("multiview_reference") and not job.files.any(func(f): return f.slot == i+1 and f.file == role.multiview_reference.ref.file and f.view == role.multiview_reference.ref.view):
 				return false
 			if role.has("face") and not job.files.any(func(f): return f.slot == i+1 and f.file == role.face and f.view == "Лицо"):
 				return false
@@ -302,6 +318,9 @@ func new_files_intact(next: Dictionary) -> bool:
 		if look.has("face") and not face_pixels_intact(look.face):
 			error = "Закреплённый портрет не соответствует исходному эталону и меткам"
 			return false
+		if not multiview_images_intact(look.get("multiview",{})):
+			error = "Размер рисунка многовидового эталона не совпадает с разметкой"
+			return false
 	# A correction must be reproducible from its exact parent, role and
 	# landmarks.  An arbitrary hash-valid picture is not a derived frame.
 	# Do this only for appended results; old projects and ordinary review
@@ -309,6 +328,15 @@ func new_files_intact(next: Dictionary) -> bool:
 	if not new_derivatives_intact(next):
 		error = "Исправленный кадр не соответствует исходнику и меткам"
 		return false
+	return true
+
+# All multiview refs are already included in the hash validation above.
+# Verify the actual decoded size for each new annotation, never rescale marks.
+func multiview_images_intact(views: Dictionary) -> bool:
+	for view in views.get("views",[]):
+		var image := Image.load_from_file(folder.path_join(view.ref.file))
+		if not image or image.is_empty() or image.get_width() != view.size[0] or image.get_height() != view.size[1]:
+			return false
 	return true
 
 func new_derivatives_intact(next: Dictionary) -> bool:
@@ -452,7 +480,9 @@ func save_image(image: Image) -> Dictionary:
 	DirAccess.remove_absolute(path)
 	return ref
 
-func approve(fields: Dictionary, refs: Array, person := "", look_id := "", face := {}) -> Dictionary:
+# null means preserve the latest approved annotations on a same-look edit.
+# An explicitly empty dictionary means the author intentionally cleared them.
+func approve(fields: Dictionary, refs: Array, person := "", look_id := "", face := {}, multiview = null) -> Dictionary:
 	error = "Укажите имя, облик, неизменные черты и добавьте хотя бы один рисунок"
 	if locked or recovered or refs.is_empty():
 		return {}
@@ -473,12 +503,20 @@ func approve(fields: Dictionary, refs: Array, person := "", look_id := "", face 
 	look.character_id = person if person else uid()
 	look.look_id = look_id if look_id else uid()
 	look.look_revision = 1
+	var inherited := {}
 	for previous in data.looks:
 		if previous.look_id == look.look_id:
 			if previous.has("face") and face.is_empty():
 				error = "Для новой версии этого облика закрепите лицо"
 				return {}
 			look.look_revision += 1
+			inherited = previous.get("multiview",{})
+	var annotated = inherited if multiview == null else multiview
+	if not Multiview.valid(annotated,refs):
+		error = "Проверьте многовидовой эталон и ссылки на выбранные рисунки"
+		return {}
+	if not annotated.is_empty():
+		look.multiview = annotated.duplicate(true)
 	if not face.is_empty():
 		error = "Отметьте оба глаза и подбородок на выбранном эталоне"
 		if not Face.valid_marks(face) or face.get("ref") not in refs:

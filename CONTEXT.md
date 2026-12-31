@@ -1,12 +1,11 @@
-# E12 · Godot 4.8 · Windows x64
-Профиль docs/E12.md и сборщик tools/windows.py. Получены EXE AMD64 и PCK с 58 файлами. Пройден релизный сценарий Linux headless с тем же PCK. Проверки Windows и графического окна ещё впереди.
-Далее проверить Windows и актуализировать результат E12. Для E13 сначала обсудить сюжет с автором. Не публиковать личные материалы в открытом репозитории.
-PASS Linux headless · fb7c42a0006b1587
-Карта (функция@строка)
+# После E12 · Godot 4.8
+tools/context.py — обратные зависимости, короткий статус, изолированные параллельные прогоны Linux. План T1–T5 в MASTER_PLAN.md.
+Далее T1 — разделить user://art и audio для именованных проектов, сохранить совместимость draft.json. Windows GUI и сюжет E13 открыты.
+PASS Linux headless · 6a95f0e5c414db99
+Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28
 story.gd _init@8 options@11 choose@23 status@35 summary@40 choose_id@46 snapshot@53 restore@57 → validate.gd
-test.gd _initialize@3 run@6 → demo.json, main.tscn, story.gd, validate.gd
 validate.gd check@3 value_type@60 → sound/library.gd, visual/picture.gd
 editor/audit.gd _init@21 state_key@67 intern@70 closed_cycles@83 route@128 replay@136 summary@145 → story.gd, validate.gd
 editor/composer.gd 19 функций (поиск по имени файла) → visual/art.gd, visual/picture.gd

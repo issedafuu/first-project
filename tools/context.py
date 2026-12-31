@@ -1,5 +1,7 @@
 """Small local handoff for a Godot project. Python 3.9+, no external packages."""
 from pathlib import Path
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import argparse, hashlib, json, os, re, subprocess, sys
 
 root = Path(__file__).resolve().parents[1]
@@ -7,7 +9,12 @@ os.chdir(root)
 parser = argparse.ArgumentParser()
 parser.add_argument("query", nargs="?", default="")
 parser.add_argument("--verify", action="store_true")
+parser.add_argument("--brief", action="store_true", help="checkpoint, signature and checks only")
+parser.add_argument("--affected", metavar="FILE", help="transitive users and headless tests for res:// file")
+parser.add_argument("--jobs", type=int, default=3 if sys.platform.startswith("linux") else 1)
 args = parser.parse_args()
+if args.jobs < 1:
+    parser.error("--jobs must be positive")
 q = args.query.casefold()
 cache = Path("CONTEXT.md")
 
@@ -26,7 +33,7 @@ def inputs():
                             {".godot", ".git", "build", "__pycache__", "assets"})
         for name in sorted(names):
             p = Path(path) / name
-            if not p.is_symlink() and p.suffix in {".gd", ".tscn", ".godot", ".json", ".tres", ".py", ".cfg"}:
+            if not p.is_symlink() and p.suffix in {".gd", ".tscn", ".godot", ".json", ".tres", ".py", ".cfg", ".uid", ".gdshader", ".svg", ".import", ".txt"}:
                 yield p
 
 
@@ -38,6 +45,27 @@ def signature():
     return h.hexdigest()[:16]
 
 
+def dependencies(src):
+    return sorted(set(re.findall(r'res://([^"\n]+)"', src)))
+
+
+def affected(name):
+    paths = {p.as_posix(): dependencies(p.read_text(encoding="utf8"))
+             for p in inputs() if p.suffix in {".gd", ".tscn", ".tres", ".godot"}}
+    start = Path(name.removeprefix("res://")).as_posix()
+    if not Path(start).is_file():
+        parser.error(f"unknown file {start}")
+    found = {start}
+    while True:
+        more = {p for p, deps in paths.items() if found.intersection(deps)} - found
+        if not more:
+            break
+        found.update(more)
+    tests = sorted(p for p in found if p.startswith("test") and p.endswith(".gd"))
+    yield "Зависимые файлы (явные res://): " + (", ".join(sorted(found - set(tests) - {start})) or "—")
+    yield "Связанные тесты: " + (", ".join(tests) or "—")
+
+
 def index():
     for p in sorted(inputs(), key=lambda path: path.name.startswith("test_")):
         if p.suffix != ".gd":
@@ -45,8 +73,8 @@ def index():
         src = p.read_text(encoding="utf8")
         funcs = [f"{m[1]}@{i}" for i, line in enumerate(src.splitlines(), 1)
                  if (m := re.match(r"(?:static )?func (\w+)", line))]
-        deps = sorted(set(re.findall(r'res://([^"]+)"', src)))
-        if not q and p.name.startswith("test_"):
+        deps = dependencies(src)
+        if not q and p.name.startswith("test"):
             continue
         if not q and len(funcs) > 10:
             funcs = [f"{len(funcs)} функций (поиск по имени файла)"]
@@ -77,7 +105,7 @@ def index():
 
 
 def verify():
-    for script, route, expected in [
+    checks = [
         ("test.gd", [], "PASS both routes and restart"),
         ("test_save.gd", [], "PASS save replay and types"),
         ("test_editor.gd", [], "PASS editor roundtrip"),
@@ -91,17 +119,35 @@ def verify():
         ("tools/audit.gd", [], '"issues":0'),
         ("tools/trace.gd", ["go_pocket","go_train","go_left"], "left"),
         ("tools/trace.gd", ["go_bench","go_train","go_right"], "right")
-    ]:
-        result = subprocess.run(["godot", "--headless", "-s", script, "--", *route],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                encoding="utf8", timeout=20)
+    ]
+    listed = {script for script, _, _ in checks}
+    omitted = {p.name for p in root.glob("test*.gd")} - listed
+    if omitted:
+        sys.exit("Register tests in tools/context.py: " + ", ".join(sorted(omitted)))
+
+    def exercise(check):
+        script, route, expected = check
+        with tempfile.TemporaryDirectory() as profile:
+            env = os.environ.copy()
+            if sys.platform.startswith("linux"):
+                env.update(XDG_DATA_HOME=profile, XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile)
+            try:
+                result = subprocess.run(["godot", "--headless", "-s", script, "--", *route],
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        encoding="utf8", timeout=45, env=env)
+            except subprocess.TimeoutExpired as e:
+                sys.exit(f"{script} timeout " + (e.stdout or b"")[-1200:].decode(errors="replace"))
         log = result.stdout.strip()
         if result.returncode or "ERROR:" in log or "leaked at exit" in log or expected not in log:
-            sys.exit(log[-1200:] or "Godot failed")
+            sys.exit(script + " failed\n" + log[-1600:])
         if route:
             state = json.loads(log.splitlines()[-1])
             if state["node"] != expected or state["status"] != "end":
                 sys.exit("Unexpected route end")
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        list(pool.map(exercise, checks))
+    print(f"Verified {len(checks)} checks")
 
 
 sig = signature()
@@ -115,14 +161,15 @@ old = cache.read_text(encoding="utf8") if cache.exists() else ""
 if not args.verify:
     mark = next((line.split(" · ")[0] for line in old.splitlines()
                  if line.startswith("PASS ") and line.endswith(" · " + sig)), "RETEST")
-lines = list(index())
+lines = list(affected(args.affected) if args.affected and not args.verify else index())
 limit = 12 if q else 27
 report = [Path("WORK_CHECKPOINT.md").read_text(encoding="utf8").strip(),
-          f"{mark} · {sig}", "Карта (функция@строка)", *(lines[:limit] or ["Нет совпадений"])]
+          f"{mark} · {sig}", "Карта (функция@строка)" if q else
+          "Поиск: python tools/context.py <имя> | --affected <файл> | --brief", *(lines[:limit] or ["Нет совпадений"])]
 if len(lines) > limit:
     report.append(f"Ещё {len(lines)-limit}. Уточни запрос.")
 body = "\n".join(report) + "\n"
 if args.verify:
     cache.write_text(body, encoding="utf8")
 print("HEAD", git("rev-parse","--short","HEAD") or "—", git("status","--short")[:300])
-print(body, end="")
+print("\n".join(report[:2]) if args.brief else body, end="\n" if args.brief else "")

@@ -1,7 +1,7 @@
-# T2 · выпуск Windows из каталога
-tools/windows.py --with-player собирает Studio. «Собрать для Windows…» создаёт отдельную папку, reader/standalone.gd читает novel/. test_publish.gd проверяет выпуск с медиа. Studio AMD64 проверена по составу. Оба PCK (66 и 41 запись) прошли RELEASE_OK и PLAYER_OK на Linux.
-Далее T3 — покадровые слои и шкала. Windows GUI и сюжет E13 открыты.
-PASS Linux headless · d1097043822682bc
+# T3 · покадровое воспроизведение
+visual/frames.gd и visual/picture.gd читают сетку actor.animation. Цикл, возврат, один проход, пропуск, шкала и проверка размера при переносе покрыты test_frames.gd.
+Далее визуальная настройка сетки и тайминга в постановке. Затем монтаж, свет и переходы. После новых изменений пересобрать Studio. Windows GUI и E13 открыты.
+PASS Linux headless · d555a902dcc6307e
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28
@@ -30,4 +30,4 @@ tools/bench.gd _initialize@4 percentile@7 run@12 → main.tscn
 tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
 visual/art.gd svg@77 raster@121
 visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25
-Ещё 4. Уточни запрос.
+Ещё 5. Уточни запрос.

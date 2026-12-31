@@ -78,7 +78,7 @@ func create(title: String, nodes: Dictionary, source := "user://", release_id :=
 	if error:
 		return ""
 	var refs := references(nodes)
-	error = media_problem(source,refs)
+	error = media_problem(source,refs,nodes)
 	if error:
 		return ""
 	var id := Crypto.new().generate_random_bytes(16).hex_encode()
@@ -128,7 +128,7 @@ func send(parent: String, title: String, nodes: Dictionary, source: String) -> S
 	error = target.error
 	return target.folder_for(id) if id else ""
 
-static func media_problem(source: String, refs: Dictionary) -> String:
+static func media_problem(source: String, refs: Dictionary, nodes := {}) -> String:
 	var seen := {}
 	var root_dir := DirAccess.open(source)
 	for ref in refs:
@@ -146,6 +146,10 @@ static func media_problem(source: String, refs: Dictionary) -> String:
 			var image := Image.load_from_file(path)
 			if not image or image.is_empty():
 				return "Не читается рисунок " + ref
+			for scene in refs[ref]:
+				for actor in nodes.get(scene,{}).get("shot",{}).get("actors",[]):
+					if actor.asset == file and actor.has("animation") and not Picture.Frames.fits(actor.animation,image.get_size()):
+						return "Проверьте сетку кадров " + file + " · " + scene
 		else:
 			var stream := Audio.decode(path)
 			if not stream or stream.get_length() <= 0:

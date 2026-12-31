@@ -112,6 +112,7 @@ def verify():
         ("test_projects.gd", [], "PASS isolated projects"),
         ("test_standalone.gd", [], "PASS standalone player"),
         ("test_publish.gd", [], "PASS publish standalone"),
+        ("test_frames.gd", [], "PASS frame animation"),
         ("test_visual.gd", [], "PASS visual stage"),
         ("test_composer.gd", [], "PASS shot composer"),
         ("test_camera.gd", [], "PASS camera and replay"),

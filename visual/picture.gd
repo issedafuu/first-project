@@ -1,6 +1,7 @@
 extends Control
 
 const Art = preload("res://visual/art.gd")
+const Frames = preload("res://visual/frames.gd")
 const Roles = ["back","actors","front"]
 const Folder = "user://art/"
 var folder := Folder
@@ -17,6 +18,7 @@ var offset := 0.0
 var location := []
 var fx: Node2D
 var stopped := false
+var animation_end := 0.0
 const Defaults = {"zoom":1.0, "pan":0.0, "seconds":5.0, "life":false, "reveal":false}
 const Ranges = {"delay":[0.0,45.0],"zoom":[1.0,1.65], "pan":[-1.0,1.0], "seconds":[1.0,15.0]}
 
@@ -47,6 +49,8 @@ static func check(shot: Variant) -> String:
 			for actor in shot.actors:
 				if not actor is Dictionary or not legal(actor.get("asset"), role):
 					return "invalid actor"
+				if actor.has("animation") and (actor.asset in Art.Presets or not Frames.valid(actor.animation)):
+					return "invalid frame animation"
 				if not actor.get("flip",false) is bool:
 					return "invalid mirror flag"
 				for key in ["x","y","height"]:
@@ -94,6 +98,7 @@ func present(shot: Dictionary, animate := true, advancing := false):
 		remove_child(item.sprite)
 		item.sprite.queue_free()
 	items.clear()
+	animation_end = 0
 	issues.clear()
 	for role in Roles:
 		if role == "actors":
@@ -105,7 +110,7 @@ func present(shot: Dictionary, animate := true, advancing := false):
 		if not id in layers():
 			cache.erase(id)
 	visible = not items.is_empty()
-	if visible and not motion.is_empty():
+	if visible and animate and (not motion.is_empty() or animation_end > 0):
 		fx = preload("res://visual/effects.gd").new()
 		add_child(fx)
 		if shot.has("front") and items.back().id == shot.front:
@@ -127,8 +132,16 @@ func add_art(id: String, placement: Dictionary):
 			issues.append(id)
 			return
 		cache[id] = ImageTexture.create_from_image(image)
+	var animation: Dictionary = placement.get("animation",{})
+	if not animation.is_empty() and not Frames.fits(animation,Vector2i(cache[id].get_size())):
+		issues.append(id + " · сетка кадров")
+		return
 	var sprite := Sprite2D.new()
 	sprite.texture = cache[id]
+	if animation:
+		sprite.hframes = int(animation.columns)
+		sprite.vframes = int(animation.rows)
+		animation_end = maxf(animation_end,Frames.end(animation)) if animation.get("mode") == "once" else INF
 	sprite.flip_h = placement.get("flip",false)
 	add_child(sprite)
 	items.append({"sprite":sprite, "placement":placement, "id":id})
@@ -156,7 +169,9 @@ func arrange():
 		else:
 			var h: float = size.y * p.get("height",.65)
 			sprite.position = size * Vector2(p.get("x",.5),p.get("y",.92)) - Vector2(0,h*.5)
-			sprite.scale = Vector2.ONE * h / dimensions.y
+			sprite.scale = Vector2.ONE * h * sprite.vframes / dimensions.y
+			if p.has("animation"):
+				sprite.frame = Frames.frame(p.animation,elapsed,stopped)
 
 		sprite.position = center + (sprite.position-center)*zoom + Vector2(center.x*offset,0)
 		sprite.scale *= zoom
@@ -172,7 +187,8 @@ func _process(delta):
 		return
 	life_time += delta
 	elapsed += delta
-	if not motion.get("life",false) and elapsed >= maxf(1.1, motion.get("seconds",5)+motion.get("delay",0)):
+	var camera_end := 0.0 if motion.is_empty() else maxf(1.1, motion.get("seconds",5)+motion.get("delay",0))
+	if not motion.get("life",false) and elapsed >= maxf(camera_end,animation_end):
 		set_process(false)
 	arrange()
 

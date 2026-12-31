@@ -135,6 +135,9 @@ func change_number(value: float, key: String):
 
 func update_length():
 	var end := 2.0
+	for actor in shot.get("actors",[]):
+		if actor.has("animation"):
+			end = maxf(end,ceil(Picture.Frames.end(actor.animation)))
 	for cue in ruler.cues:
 		end = maxf(end,ceil(cue.at+1))
 	if not ruler.motion.is_empty():

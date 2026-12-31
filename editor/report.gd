@@ -81,6 +81,7 @@ func show_record(i: int):
 			steps.append("%s → %s" % [step.choice,step.to])
 		text = "Путь   " + "   /   ".join(steps) + "\nПеременные   " + JSON.stringify(session.flags)
 		if entry.kind == "blocked" or entry.kind == "disabled":
+			var failed_keys := {}
 			if entry.kind == "disabled":
 				text += "\nПоказан достижимый путь с наименьшим числом невыполненных условий."
 			for edge in audit.nodes[entry.node].choices:
@@ -90,15 +91,56 @@ func show_record(i: int):
 						for key in edge.get(field,{}):
 							if audit.Story.condition_matches(field,key,edge[field][key],session.flags):
 								continue
+							failed_keys[key] = true
 							var actual := JSON.stringify(session.flags[key]) if session.flags.has(key) else "не задано"
 							rules.append("%s %s %s (сейчас %s)" % [key,audit.Schema.CONDITIONS[field],JSON.stringify(edge[field][key]),actual])
 					text += "\n«%s»: не выполнено: %s" % [edge.label,", ".join(rules)]
 					for pair in incompatible_pairs(edge):
 						text += "\nНесовместимые условия: " + pair
+			text += "\nЗначения на показанном пути:\n" + "\n".join(value_origins(state,failed_keys))
 		if entry.kind == "loop":
 			text += "\nВнутри цикла состояний %d. Добавьте доступный выход." % entry.size
+			var steps_inside := PackedStringArray()
+			for edge in audit.loop_example(state):
+				steps_inside.append("«%s» [%s] → %s" % [edge.label,edge.id,edge.to])
+			text += "\nКратчайший повтор (возврат к тем же значениям): " + "   /   ".join(steps_inside)
+
 	detail.text = text
 
+
+# Walk the displayed BFS witness, not other histories that may converge here.
+# Read the actual before/after states so a clamped counter or identical set
+# is not mistaken for the last effective change. Do not store a trace per state.
+func value_origins(state: int, keys: Dictionary) -> PackedStringArray:
+	var unresolved := keys.duplicate()
+	var found := {}
+	for key in keys:
+		if not audit.states[state].flags.has(key):
+			found[key] = "%s: не задавалась на этом пути" % key
+			unresolved.erase(key)
+	while state >= 0 and not unresolved.is_empty():
+		var after: Dictionary = audit.states[state]
+		state = after.parent
+		if state < 0:
+			break
+		var before: Dictionary = audit.states[state]
+		var source := ""
+		for key in unresolved.keys():
+			if before.flags.get(key) == after.flags.get(key):
+				continue
+			if source.is_empty():
+				for edge in audit.nodes[before.id].choices:
+					if edge.id == after.choice:
+						source = "%s / «%s» [%s]" % [before.id,edge.label,edge.id]
+						break
+			var old := JSON.stringify(before.flags[key]) if before.flags.has(key) else "не задано"
+			found[key] = "%s: %s → %s · %s" % [key,old,JSON.stringify(after.flags[key]),source]
+			unresolved.erase(key)
+	var lines := PackedStringArray()
+	for key in keys:
+		if found.has(key):
+			lines.append(found[key])
+	return lines
 
 # Static contradictions on this answer, not guesses about other scenes.
 # All conditions require a present flag. Numeric flags may be fractional:

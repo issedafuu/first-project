@@ -33,6 +33,8 @@ func _ready():
 			return
 		slot = path.path_join("check.save")
 	profile = Profile.new(slot)
+	# Restore before refresh() starts any track or zero-time cue.
+	mixer.silence(profile.settings.get("muted",false))
 	autosave = autosave or get_tree().current_scene == self
 	add_child(mixer)
 	picture.reuse_limit = 16*1024*1024
@@ -120,7 +122,11 @@ func refresh(advancing := false, restored := false):
 		sound.text = "Включить звук" if mixer.muted else "Без звука"
 		sound.pressed.connect(func():
 			mixer.silence(not mixer.muted)
-			sound.text = "Включить звук" if mixer.muted else "Без звука")
+			sound.text = "Включить звук" if mixer.muted else "Без звука"
+			var updated: Dictionary = profile.settings.duplicate()
+			updated.muted = mixer.muted
+			if not profile.configure(updated):
+				notice.text = "Настройка звука изменена только до выхода")
 		row.add_child(sound)
 		add_tools(row)
 		fit_dialogue()
@@ -242,6 +248,12 @@ func _process(delta):
 		line.visible_characters = -1
 	if not auto_allowed():
 		set_process(false)
+	elif scroll and line.size.x > 1.0 and scroll.get_v_scroll_bar().is_visible_in_tree() \
+			and line.get_global_rect().end.y > scroll.get_global_rect().end.y + 1.0:
+		# A new Label is one pixel wide before the dialogue container lays it out.
+		# Leave the normal two-second pause once the end of the passage comes into view.
+		# The footer may be lower than the text; reading it isn't a prerequisite.
+		reading_time = minf(reading_time, count/15.0)
 	elif reading_time >= 2.0 + count/15.0:
 		advance(0,true)
 

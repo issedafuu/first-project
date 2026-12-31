@@ -50,6 +50,33 @@ func run():
 	await process_frame
 	assert(dialog.size.x <= 1070 and dialog.size.y < 580)
 	assert(dialog.files.item_count == 5 and dialog.current.ref == "art/a.png")
+	# Both cards share this asset. The library jump must follow the actual search.
+	doc.selected = "start"
+	dialog.query.text = "png ПОЕЗД"
+	dialog.query.text_changed.emit(dialog.query.text)
+	if dialog.scenes.get_item_metadata(dialog.scenes.selected) != "b":
+		printerr("Library search matched train but selected the pier")
+		quit(1)
+		return
+	assert(dialog.scenes.item_count == 2 and dialog.files.item_count == 1)
+	dialog.jump.pressed.emit()
+	assert(doc.selected == "b" and not dialog.visible)
+	dialog = editor.show_library()
+	await process_frame
+	await process_frame
+	dialog.query.text = "поезд"
+	dialog.query.text_changed.emit(dialog.query.text)
+	dialog.files.select(1)
+	dialog.files.item_selected.emit(1)
+	assert(dialog.current.ref == "audio/a.wav" and dialog.scenes.get_item_metadata(dialog.scenes.selected) == "b")
+	# Clearing the scene terms must not undo an explicit choice of usage.
+	dialog.query.text = "wav"
+	dialog.query.text_changed.emit(dialog.query.text)
+	assert(dialog.scenes.get_item_metadata(dialog.scenes.selected) == "b")
+	dialog.scenes.select(0)
+	dialog.query.text = "a.wav"
+	dialog.query.text_changed.emit(dialog.query.text)
+	assert(dialog.scenes.get_item_metadata(dialog.scenes.selected) == "start")
 	# Drive the same signal as typing in the real library window.
 	for search_case in [
 		["  ПРИСТ   PnG ",["art/a.png"]], ["wav поезд",["audio/a.wav"]],

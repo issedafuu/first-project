@@ -6,6 +6,58 @@ const Store = preload("res://storage.gd")
 func _initialize():
 	call_deferred("run")
 
+# Mute is a per-novel reading preference, not a global Godot audio-bus change.
+func check_mute(folder: String, descriptor: Dictionary) -> bool:
+	var project := descriptor.duplicate()
+	# Start from an older preferences record that predates the mute field.
+	project.id = (folder+"mute").md5_text()
+	var prefs_path: String = "user://novel-"+project.id+".save.prefs"
+	if not Store.write(folder+"/project.json",project) or not Store.write(prefs_path,preload("res://reader/profile.gd").DEFAULTS):
+		return false
+	var player = Player.instantiate()
+	player.folder = folder
+	root.add_child(player)
+	if player.mixer.muted: return false
+	var toggle: Button = player.box.get_child(-1).get_child(-1)
+	toggle.pressed.emit()
+	if not player.mixer.muted or toggle.text != "Включить звук": return false
+	player.open_menu(2)
+	player.menu.prefs.size = 28
+	player.menu.apply_settings()
+	player.menu.hide()
+	player.queue_free()
+	await process_frame
+	player = Player.instantiate()
+	player.folder = folder
+	var on_first_page := []
+	player.page_changed.connect(func(): on_first_page.append(player.mixer.muted))
+	root.add_child(player)
+	if on_first_page != [true] or not player.mixer.muted or player.profile.settings.size != 28:
+		printerr("Muted novel reopened with sound enabled")
+		player.queue_free()
+		return false
+	toggle = player.box.get_child(-1).get_child(-1)
+	if toggle.text != "Включить звук": return false
+	toggle.pressed.emit()
+	player.queue_free()
+	await process_frame
+	player = Player.instantiate()
+	player.folder = folder
+	root.add_child(player)
+	if player.mixer.muted: return false
+	player.box.get_child(-1).get_child(-1).pressed.emit()
+	player.queue_free()
+	await process_frame
+	project.id = (folder+"other").md5_text()
+	if not Store.write(folder+"/project.json",project): return false
+	player = Player.instantiate()
+	player.folder = folder
+	root.add_child(player)
+	var isolated := not bool(player.mixer.muted)
+	player.queue_free()
+	await process_frame
+	return isolated
+
 func run():
 	var temp := "user://player-%d" % Time.get_ticks_usec()
 	assert(DirAccess.make_dir_absolute(temp) == OK)
@@ -94,6 +146,9 @@ func run():
 	stage.queue_free()
 	await process_frame
 	await create_timer(.35).timeout
+	if not await check_mute(temp,meta):
+		quit(1)
+		return
 	for file in DirAccess.get_files_at(temp):
 		assert(DirAccess.remove_absolute(temp.path_join(file)) == OK)
 	assert(DirAccess.remove_absolute(temp) == OK)

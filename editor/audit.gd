@@ -151,6 +151,43 @@ func closed_cycles():
 		if closed:
 			findings.append({"kind":"loop","node":states[root].id,"state":root,"size":group.size()})
 
+# Called only when viewing a proven closed component. BFS returns a shortest
+# nonempty walk back to this exact (scene, flags), not just the same card.
+# Keep option ordinals only during this query; normal audits store no extra
+# graph. "out" is in the same available-choice order as Story.options().
+func loop_example(origin: int) -> Array:
+	if truncated or origin < 0 or origin >= states.size():
+		return []
+	var queue := [origin]
+	var cursor := 0
+	var previous := {origin:-1}
+	var incoming := {}
+	while cursor < queue.size():
+		var source: int = queue[cursor]
+		cursor += 1
+		for slot in states[source].out.size():
+			var target: int = states[source].out[slot]
+			if target == origin:
+				var reversed := []
+				var current := source
+				var option: int = slot
+				var story = Story.new(nodes)
+				while true:
+					story.current = states[current].id
+					story.flags = states[current].flags
+					reversed.append(story.options()[option])
+					if current == origin:
+						break
+					option = incoming[current]
+					current = previous[current]
+				reversed.reverse()
+				return reversed
+			if not previous.has(target):
+				previous[target] = source
+				incoming[target] = slot
+				queue.append(target)
+	return []
+
 func route(i: int) -> Array:
 	var result := []
 	while i >= 0 and states[i].parent >= 0:

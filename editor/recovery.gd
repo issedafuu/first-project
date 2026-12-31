@@ -7,6 +7,16 @@ var baseline := ""
 var written := -1
 var pending := false
 var conflict := false
+# On a protected fork only, detect a sidecar changed by another editor since opening.
+var journal_stamp := ""
+
+func journal_fingerprint() -> String:
+	var stamps := PackedStringArray()
+	for suffix in [".pending",".pending.bak"]:
+		var file := path + str(suffix)
+		stamps.append(FileAccess.get_sha256(file) if FileAccess.file_exists(file) else "absent")
+	return ":".join(stamps)
+
 
 func fingerprint() -> String:
 	return FileAccess.get_sha256(path) if FileAccess.file_exists(path) else "absent"
@@ -23,7 +33,10 @@ func attach(file: String, doc) -> String:
 		if record.nodes == doc.nodes:
 			discard()
 			return ""
-		conflict = record.base != baseline
+		conflict = record.base != baseline or record.get("conflicted",false)
+		if conflict:
+			baseline = record.base
+			journal_stamp = journal_fingerprint()
 		doc.replace(record.nodes)
 		doc.selected = record.selected
 		written = doc.revision
@@ -35,7 +48,7 @@ func attach(file: String, doc) -> String:
 static func usable(record: Variant) -> bool:
 	if not record is Dictionary or record.get("version") != 1 or not record.get("nodes") is Dictionary:
 		return false
-	if not record.get("base") is String or not record.get("selected") is String or not record.nodes.has(record.selected):
+	if not record.get("conflicted",false) is bool or not record.get("base") is String or not record.get("selected") is String or not record.nodes.has(record.selected):
 		return false
 	# A writer can be interrupted between clearing and typing a choice label.
 	# Validate a separate copy with those transient blanks filled, then restore verbatim.
@@ -53,22 +66,28 @@ func changed_on_disk() -> bool:
 func checkpoint(doc) -> bool:
 	if doc.revision == written:
 		return true
+	if conflict and journal_stamp != journal_fingerprint():
+		return false
 	if doc.nodes == doc.saved:
 		discard()
-	elif not conflict:
+	else:
 		var record := {"version":1,"base":baseline,"nodes":doc.nodes,"selected":doc.selected}
+		if conflict:
+			record.conflicted = true
 		if not Storage.write(path+".pending",record):
 			return false
 		pending = true
-	else:
-		return false
+		if conflict:
+			journal_stamp = journal_fingerprint()
 	written = doc.revision
 	return true
 
 func discard():
-	if path and pending:
+	if path and pending and (not conflict or journal_stamp == journal_fingerprint()):
 		for suffix in [".pending",".pending.bak",".pending.tmp"]:
 			DirAccess.remove_absolute(path+suffix)
+		if conflict:
+			journal_stamp = journal_fingerprint()
 	pending = false
 
 func synced(doc):

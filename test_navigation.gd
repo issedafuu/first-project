@@ -13,12 +13,33 @@ func run():
 	editor.pane.get_node("SceneTitle").text_changed.emit("Пробная карточка")
 	assert(doc.caption("start").contains("Пробная"))
 	assert(editor.cards.start.title.contains("Пробная"))
+	var long_line := "Общее начало реплики. ".repeat(6)
+	doc.nodes["start"].text = long_line + "У северной платформы часы спешат."
+	doc.nodes["start"].choices[0].label = "Подождать следующий состав"
 	var dialog = editor.navigate()
 	await process_frame
 	await process_frame
 	assert(dialog.size.x <= 1070 and dialog.size.y < 580)
+	dialog.filter("")
+	var ordinary_label: String = dialog.results.get_item_text(0)
 	dialog.filter("КАРТОЧКА  пробная")
 	assert(dialog.results.item_count == 1)
+	assert(dialog.results.get_item_text(0) == ordinary_label)
+	dialog.search.text = "СЕВЕРНОЙ"
+	dialog.search.text_changed.emit(dialog.search.text)
+	if dialog.results.item_count != 1 or not dialog.results.get_item_text(0).contains("северной платформы"):
+		printerr("Scenario search hid a matching passage beyond the default preview")
+		quit(1)
+		return
+	dialog.filter("пробная следующий")
+	if dialog.results.item_count != 1 or not dialog.results.get_item_text(0).contains("Подождать следующий состав"):
+		printerr("Scenario search hid the matching answer on a multi-field query")
+		quit(1)
+		return
+	assert(dialog.results.get_item_metadata(0).id == "start")
+	assert(dialog.results.get_item_tooltip(0) == dialog.results.get_item_text(0))
+	dialog.filter("нет-такой-карточки")
+	assert(dialog.results.item_count == 0 and dialog.get_ok_button().disabled)
 	dialog.filter("kept")
 	assert(dialog.results.item_count >= 2)
 	dialog.category.select(2)
@@ -35,7 +56,7 @@ func run():
 	assert(id != "start" and doc.nodes[id].choices.size() == 2)
 	assert(not doc.nodes[id].has("vars"))
 	doc.edit("label","X",0)
-	assert(doc.nodes.start.choices[0].label != "X")
+	assert(doc.nodes.start.choices[0].label == "Подождать следующий состав")
 	dialog = editor.navigate()
 	dialog.category.select(3)
 	dialog.filter("")

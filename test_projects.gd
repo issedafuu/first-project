@@ -41,6 +41,39 @@ func run():
 	editor.path = temp+"/dummy.json"
 	editor.projects = projects
 	root.add_child(editor)
+	# Reproduce the two-rename interruption in Storage.write. Only the backup was committed.
+	var manifest: String = projects.folder_for(ids[0]).path_join("project.json")
+	var parent_folder := manifest.get_base_dir()
+	var story_hash := FileAccess.get_sha256(parent_folder.path_join("story.json"))
+	var prior: Dictionary = projects.metadata(ids[0])
+	prior["author_identity"] = true
+	assert(Projects.Storage.write(manifest,prior))
+	var committed_hash := FileAccess.get_sha256(manifest)
+	assert(DirAccess.remove_absolute(manifest+".bak") == OK)
+	assert(DirAccess.rename_absolute(manifest,manifest+".bak") == OK)
+	assert(Projects.Storage.write(manifest+".tmp",{"version":1,"title":"Незавершённое имя"}))
+	var picker = editor.show_projects()
+	var found := false
+	for i in picker.list.item_count:
+		if picker.list.get_item_metadata(i) == ids[0]:
+			picker.list.select(i)
+			picker.request_open()
+			found = true
+			break
+	if not found or editor.project_id != ids[0]:
+		printerr("Interrupted rename hid a recoverable named project from Studio")
+		quit(1)
+		return
+	assert(editor.project_title == prior.title and editor.doc.nodes.start.text == "A")
+	assert(not FileAccess.file_exists(manifest) and FileAccess.get_sha256(manifest+".bak") == committed_hash)
+	assert(Projects.requires_identity(parent_folder))
+	# An explicit new rename recreates the active manifest without losing its fields.
+	assert(projects.rename(ids[0],"Возвращённый") and Projects.Storage.read(manifest).author_identity)
+	assert(FileAccess.get_sha256(parent_folder.path_join("story.json")) == story_hash)
+	assert(Projects.Storage.write(manifest,{"version":2,"title":"Новый формат"}))
+	assert(projects.metadata(ids[0]).is_empty()) # Never mask a newer active manifest with an older backup.
+	assert(Projects.Storage.write(manifest,{"version":1,"title":"Тест 1"}))
+	await process_frame
 	for i in ids.size():
 		var base := projects.folder_for(ids[i])
 		assert(not FileAccess.file_exists(base+"/art/unused.png"))

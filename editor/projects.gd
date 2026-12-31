@@ -21,11 +21,22 @@ func folder_for(id: String) -> String:
 func title_ok(value: Variant) -> bool:
 	return value is String and value.length() <= 64 and not value.strip_edges().is_empty() and not "\n" in value and not "\r" in value
 
+# During Storage.write's final rename gap, the previous manifest is committed
+# and the .tmp is not. Browsing the catalogue must never modify either copy.
+static func local_manifest(folder: String) -> Variant:
+	var path := folder.path_join("project.json")
+	if FileAccess.file_exists(path):
+		return Storage.read(path)
+	var dir := DirAccess.open(folder)
+	if not dir or dir.dir_exists("project.json") or dir.is_link("project.json") or dir.is_link("project.json.bak"):
+		return null
+	return Storage.read(path+".bak")
+
 func metadata(id: String) -> Dictionary:
 	var folder := folder_for(id)
 	if folder.is_empty():
 		return {}
-	var meta = Storage.read(folder.path_join("project.json"))
+	var meta = local_manifest(folder)
 	if not meta is Dictionary or meta.get("version") != VERSION or not title_ok(meta.get("title")):
 		return {}
 	return meta
@@ -81,7 +92,7 @@ static func references(nodes: Dictionary) -> Dictionary:
 # editable media while their project still has a passport catalogue.
 # A legacy project/reader package without author data remains playable/importable.
 static func requires_identity(source: String) -> bool:
-	var meta = Storage.read(source.path_join("project.json"))
+	var meta = local_manifest(source)
 	return meta is Dictionary and meta.get("author_identity",false) == true
 
 static func identity_provenance(source: String, refs: Dictionary) -> Dictionary:

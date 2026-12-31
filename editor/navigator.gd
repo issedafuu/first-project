@@ -38,16 +38,22 @@ func _init(nodes: Dictionary):
 		var terms := PackedStringArray([id,node.get("title",""),node.get("speaker",""),node.text])
 		var edges: Array = node.get("choices",[])
 		var variables := {}
+		var passages := [{"kind":"Реплика","value":str(node.text).replace("\n"," ")}]
 		for edge in edges:
 			terms.append_array(PackedStringArray([edge.id,edge.label,edge.to]))
+			passages.append({"kind":"Ответ","value":edge.label})
+			passages.append({"kind":"Переход","value":edge.id + " → " + edge.to})
 			for field in Schema.RULES:
 				for key in edge.get(field,{}):
 					variables[key] = true
 		terms.append_array(PackedStringArray(variables.keys()))
+		for key in variables:
+			passages.append({"kind":"Переменная","value":key})
 		var caption: String = node.get("title","").strip_edges()
 		var line: String = node.get("speaker","") + "  " + node.text.replace("\n"," ")
-		var label: String = (caption+"   ·   " if caption else "") + id + "     " + line.strip_edges().left(74)
-		records.append({"id":id,"label":label,"terms":" ".join(terms).to_lower(),"total":edges.size(),
+		var heading: String = (caption+"   ·   " if caption else "") + id
+		var label: String = heading + "     " + line.strip_edges().left(74)
+		records.append({"id":id,"heading":heading,"passages":passages,"label":label,"terms":" ".join(terms).to_lower(),"total":edges.size(),
 			"inputs":incoming.get(id,0),"vars":variables.size()})
 	search.text_changed.connect(filter)
 	search.text_submitted.connect(func(_text): activate())
@@ -74,7 +80,9 @@ func filter(text: String):
 				found = false
 				break
 		if found:
-			var index := results.add_item(item.label)
+			var label := result_label(item,words)
+			var index := results.add_item(label)
+			results.set_item_tooltip(index,label)
 			results.set_item_metadata(index,item)
 	get_ok_button().disabled = results.item_count == 0
 	if results.item_count:
@@ -83,6 +91,27 @@ func filter(text: String):
 		update_note(0)
 	else:
 		note.text = "Совпадений нет. Измените запрос или фильтр."
+
+# Preserve the familiar card when its preview already explains the match.
+# Otherwise show the first missing term in its original, readable context.
+func result_label(item: Dictionary, words: PackedStringArray) -> String:
+	var preview: String = item.label.to_lower()
+	for word in words:
+		if preview.contains(word):
+			continue
+		for passage in item.passages:
+			var value: String = passage.value
+			var pos := value.to_lower().find(word)
+			if pos < 0:
+				continue
+			var start := maxi(0,pos - 20)
+			var excerpt := value.substr(start,maxi(74,pos - start + word.length()))
+			if start + excerpt.length() < value.length():
+				excerpt += "…"
+			if start > 0:
+				excerpt = "…" + excerpt
+			return item.heading + "     " + passage.kind + ": " + excerpt
+	return item.label
 
 func update_note(index: int):
 	var item: Dictionary = results.get_item_metadata(index)

@@ -16,6 +16,9 @@ var jump: Button
 var replacements := OptionButton.new()
 var replace_btn: Button
 var current := {}
+var words := PackedStringArray()
+const NO_MATCH := -2
+const FILE_MATCH := -1
 
 func _init(host):
 	editor = host
@@ -88,38 +91,48 @@ func refresh():
 	filter(previous)
 
 # Words may span the filename and one scene caption, but not unrelated scenes.
-func matches_query(item: Dictionary, words: PackedStringArray) -> bool:
+# A nonnegative result is the matching usage to show in the scene picker.
+func matched_scene(item: Dictionary, preferred := -1) -> int:
 	var name: String = item.file.to_lower()
 	var remaining := PackedStringArray()
 	for word in words:
 		if not name.contains(word):
 			remaining.append(word)
 	if remaining.is_empty():
-		return true
-	for id in item.scenes:
-		var caption: String = editor.doc.caption(id).to_lower()
+		return FILE_MATCH
+	var first := NO_MATCH
+	for i in item.scenes.size():
+		var caption: String = editor.doc.caption(item.scenes[i]).to_lower()
 		var matches := true
 		for word in remaining:
 			if not caption.contains(word):
 				matches = false
 				break
 		if matches:
-			return true
-	return false
+			if preferred < 0 or i == preferred:
+				return i
+			if first == NO_MATCH:
+				first = i
+	return first
+
+func select_matching_scene():
+	var match_index := matched_scene(current,scenes.selected)
+	if match_index >= 0:
+		scenes.select(match_index)
 
 func filter(previous := ""):
 	if previous.is_empty():
 		previous = current.get("ref","")
 	files.clear()
 	var index_to_select := 0
-	var words := query.text.to_lower().replace("\t"," ").split(" ",false)
+	words = query.text.to_lower().replace("\t"," ").split(" ",false)
 	var missing := 0
 	for item in assets:
 		if item.missing:
 			missing += 1
 		if not [true,item.kind == "art",item.kind == "audio",item.missing,item.scenes.is_empty()][group.selected]:
 			continue
-		if not matches_query(item,words):
+		if matched_scene(item) == NO_MATCH:
 			continue
 		var prefix := "Нет файла" if item.missing else "Рисунок" if item.kind == "art" else "Звук"
 		var index := files.add_item("%s   ·   %s" % [prefix,item.file])
@@ -134,6 +147,8 @@ func filter(previous := ""):
 		files.ensure_current_is_visible()
 		if not is_same(current,files.get_item_metadata(index_to_select)):
 			select(index_to_select)
+		else:
+			select_matching_scene()
 	else:
 		clear_preview()
 
@@ -155,6 +170,7 @@ func select(index: int):
 	for id in current.scenes:
 		scenes.add_item(editor.doc.caption(id))
 		scenes.set_item_metadata(scenes.item_count-1,id)
+	select_matching_scene()
 	jump.disabled = current.scenes.is_empty()
 	if jump.disabled:
 		scenes.add_item("Нет ссылок в сценарии")

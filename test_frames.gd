@@ -7,6 +7,43 @@ const Projects = preload("res://editor/projects.gd")
 func _initialize():
 	call_deferred("run")
 
+# Drive actual reader choices with a shared animation atlas. The same visible
+# object should not restart or borrow a neighbour's phase when the draw order changes.
+func check_shared_atlas(folder: String) -> bool:
+	var clip := {"columns":3,"rows":2,"count":5,"fps":4,"mode":"loop"}
+	var left := {"asset":"frames.png","x":.2,"animation":clip}
+	var right := {"asset":"frames.png","x":.8,"animation":clip}
+	var turned := right.duplicate()
+	turned.flip = true
+	turned.height = .7
+	var moved := turned.duplicate()
+	moved.x = .7
+	var stage = preload("res://reader/stage.gd").new()
+	stage.picture.folder = folder
+	var shots := [[left],[right,left],[left,right],[turned],[moved],[moved]]
+	var ids := ["start","join","reorder","leave","move","cut"]
+	for i in ids.size():
+		var node := {"text":"Test","shot":{"actors":shots[i],"continuous":i > 0 and i < 5}}
+		if i+1 < ids.size():
+			node.choices = [{"label":"Next","to":ids[i+1],"id":"next"}]
+		stage.data[ids[i]] = node
+	root.add_child(stage)
+	var view = stage.picture
+	view.size = Vector2(800,325)
+	view._process(.75)
+	var frames := []
+	for i in range(1,ids.size()):
+		stage.advance(0)
+		frames.append(view.items.map(func(it): return it.sprite.frame))
+		if i == 1:
+			view._process(.25)
+	stage.queue_free()
+	var expected := [[0,3],[4,1],[1],[1],[0]]
+	if frames != expected:
+		printerr("Shared atlas phases ",frames," expected ",expected)
+		return false
+	return true
+
 func run():
 	var config := {"columns":3,"rows":2,"count":5,"fps":4,"delay":.5,"mode":"pingpong"}
 	var actor := {"asset":"frames.png","animation":config,"height":.5}
@@ -22,7 +59,12 @@ func run():
 	var temp := "user://frames-%d" % Time.get_ticks_usec()
 	assert(DirAccess.make_dir_recursive_absolute(temp+"/art") == OK)
 	var image := Image.create_empty(36,16,false,Image.FORMAT_RGBA8)
+	for i in 5:
+		image.fill_rect(Rect2i((i%3)*12,floori(i/3.)*8,12,8),Color.from_hsv(i/5.,1,1))
 	assert(image.save_png(temp+"/art/frames.png") == OK)
+	if not check_shared_atlas(temp+"/art/"):
+		quit(1)
+		return
 	var view := Picture.new()
 	view.folder = temp+"/art/"
 	view.size = Vector2(600,200)

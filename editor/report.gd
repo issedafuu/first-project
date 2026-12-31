@@ -1,0 +1,89 @@
+extends AcceptDialog
+
+signal locate(id: String)
+signal simulate(state: int)
+const TYPES = {"unreachable":"Нет пути к сцене", "blocked":"Все ответы закрыты",
+	"disabled":"Ответ никогда не доступен", "loop":"Цикл без выхода", "end":"Финал"}
+var audit
+var records := []
+var list := ItemList.new()
+var detail := RichTextLabel.new()
+var play_btn := Button.new()
+var jump := Button.new()
+var selected := -1
+
+func _init(scan):
+	audit = scan
+	title = "Проверка сюжета"
+	ok_button_text = "Закрыть"
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation",10)
+	add_child(body)
+	var summary := Label.new()
+	body.add_child(summary)
+	summary.text = "Сцены  %d / %d      Состояния  %d      Состояния финалов¹  %d      Замечания  %d" % [
+		audit.reached.size(),audit.nodes.size(),audit.states.size(),audit.endings.size(),audit.findings.size()]
+	summary.modulate = Color("efbd83")
+	if audit.invalid != "" or audit.truncated:
+		var warning := Label.new()
+		warning.modulate = Color("ffac93")
+		warning.text = "Достигнут предел проверки. Результат неполный." if audit.truncated else audit.invalid
+		body.add_child(warning)
+	records = audit.findings.duplicate()
+	for i in audit.endings:
+		records.append({"kind":"end","node":audit.states[i].id,"state":i})
+	list.custom_minimum_size = Vector2(820,185)
+	for record in records:
+		var suffix := "  ·  "+str(record.choice) if record.has("choice") else ""
+		list.add_item("%s   /   %s%s" % [record.node,TYPES[record.kind],suffix])
+	list.item_selected.connect(show_record)
+	body.add_child(list)
+	detail.custom_minimum_size = Vector2(820,147)
+	body.add_child(detail)
+	var actions := HBoxContainer.new()
+	body.add_child(actions)
+	jump.text = "К карточке"
+	play_btn.text = "Открыть в игре"
+	jump.disabled = true
+	play_btn.disabled = true
+	actions.add_child(jump)
+	actions.add_child(play_btn)
+	jump.pressed.connect(func():
+		locate.emit(records[selected].node)
+		hide())
+	play_btn.pressed.connect(func():
+		simulate.emit(records[selected].state)
+		hide())
+	var note := Label.new()
+	note.text = "¹ Совпадающие сцены с одинаковыми переменными объединены. Показан один кратчайший путь."
+	note.add_theme_font_size_override("font_size",14)
+	body.add_child(note)
+	if records.size():
+		list.select(0)
+		show_record(0)
+	visibility_changed.connect(func():
+		if not visible:
+			queue_free())
+
+func show_record(i: int):
+	selected = i
+	var entry: Dictionary = records[i]
+	var state: int = entry.state
+	jump.disabled = false
+	play_btn.disabled = state < 0
+	var text := ""
+	if state < 0:
+		text = "Ни один допустимый выбор не ведёт к этой сцене. Проверьте входящие связи."
+	else:
+		var steps := PackedStringArray(["start"])
+		var session = audit.replay(state)
+		for step in session.history:
+			steps.append("%s → %s" % [step.choice,step.to])
+		text = "Путь   " + "   /   ".join(steps) + "\nПеременные   " + JSON.stringify(session.flags)
+		if entry.kind == "blocked" or entry.kind == "disabled":
+			for edge in audit.nodes[entry.node].choices:
+				if not entry.has("choice") or entry.choice == edge.id:
+					text += "\n«%s» требует %s" % [edge.label,JSON.stringify(edge.get("if",{}))]
+		if entry.kind == "loop":
+			text += "\nВнутри цикла состояний %d. Добавьте доступный выход." % entry.size
+	detail.text = text

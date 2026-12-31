@@ -12,6 +12,7 @@ var path := "user://draft.json"
 var graph := GraphEdit.new()
 var pane := VBoxContainer.new()
 var info := Label.new()
+var footer := HBoxContainer.new()
 var bar := HBoxContainer.new()
 var workspace := HBoxContainer.new()
 var cards := {}
@@ -66,7 +67,10 @@ func _ready():
 	pane.add_theme_constant_override("separation", 10)
 	scroll.add_child(pane)
 	info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	add_child(info)
+	add_child(footer)
+	info.size_flags_horizontal = SIZE_EXPAND_FILL
+	footer.add_child(info)
+	action(footer,"Проверить сюжет",check_story)
 	draw_all()
 	graph.scroll_offset = Vector2.ZERO
 	if FileAccess.file_exists(path):
@@ -254,11 +258,14 @@ func play(target: String):
 		return
 	var session = doc.preview(target)
 	if not session:
-		report("Не найден путь к сцене за 512 шагов. Проверьте связи и условия.")
+		report("Путь не найден. Откройте проверку сюжета.")
 		return
+	start_preview(session)
+
+func start_preview(session):
 	workspace.hide()
 	bar.hide()
-	info.hide()
+	footer.hide()
 	preview_panel = VBoxContainer.new()
 	preview_panel.size_flags_vertical = SIZE_EXPAND_FILL
 	add_child(preview_panel)
@@ -284,7 +291,7 @@ func close_preview():
 	player = null
 	workspace.show()
 	bar.show()
-	info.show()
+	footer.show()
 
 func rule_row(index: int, field: String, key: String, value: Variant):
 	var row := HBoxContainer.new()
@@ -402,3 +409,14 @@ func open_timeline():
 		doc.apply_timeline(audio,shot)
 		report("Шкала применена. Сохраните черновик, чтобы оставить изменения."))
 	dialog.popup_centered(Vector2i(1024,555))
+
+func check_story():
+	var scan = preload("res://editor/audit.gd").new(doc.nodes)
+	var dialog = preload("res://editor/report.gd").new(scan)
+	add_child(dialog)
+	dialog.locate.connect(func(id):
+		doc.selected = id
+		inspect_scene()
+		graph.scroll_offset = (cards[id].position_offset + cards[id].size*.5)*graph.zoom - graph.size*.5)
+	dialog.simulate.connect(func(i): start_preview(scan.replay(i)))
+	dialog.popup_centered(Vector2i(890,555))

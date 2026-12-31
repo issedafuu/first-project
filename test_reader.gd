@@ -80,6 +80,11 @@ func run():
 	stage.advance(0)
 	assert(Profile.transcript(stage.story).back().who == "Мама")
 	assert(not Profile.new("").write_slot(1,"Нельзя",stage.story))
+	stage.data = {"start":{"text":"Снова","continue":true,"choices":[{"id":"loop","label":"Ещё","to":"start"}]}}
+	stage.restart()
+	stage._process(99)
+	stage._process(99)
+	assert(stage.story.history.size() == 1 and not stage.auto_allowed())
 	stage.data = {"start":{"text":"Строка. ".repeat(600)}}
 	stage.restart()
 	for i in 8:

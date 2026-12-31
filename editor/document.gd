@@ -2,7 +2,6 @@ extends RefCounted
 
 const Storage = preload("res://storage.gd")
 const Schema = preload("res://validate.gd")
-const Story = preload("res://story.gd")
 const LIMIT = 50
 var nodes: Dictionary
 var selected := "start"
@@ -134,26 +133,8 @@ func open_from(path: String) -> String:
 
 # Find a real playable route. Two paths may share a node but differ in flags.
 func preview(target: String):
-	var queue := [Story.new(nodes)]
-	var visited := {}
-	var cursor := 0
-	while cursor < queue.size() and cursor < 512:
-		var session = queue[cursor]
-		cursor += 1
-		if session.current == target:
-			return session
-		var key := JSON.stringify([session.current, session.flags])
-		if visited.has(key):
-			continue
-		visited[key] = true
-		for edge in session.options():
-			var branch = Story.new(nodes)
-			branch.current = session.current
-			branch.flags = session.flags.duplicate()
-			branch.history = session.history.duplicate()
-			branch.choose_id(edge.id)
-			queue.append(branch)
-	return null
+	var scan = preload("res://editor/audit.gd").new(nodes,4096,target)
+	return scan.replay(scan.reached.get(target,-1))
 
 func set_rule(index: int, field: String, key: String, value: Variant) -> String:
 	var kind := Schema.value_type(value)

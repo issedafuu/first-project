@@ -14,6 +14,7 @@ const Profile = preload("res://reader/profile.gd")
 const ReaderMenu = preload("res://reader/menu.gd")
 var profile
 var autosave := false
+var automatic_path := {}
 var menu
 var reading_time := 0.0
 var line: Label
@@ -32,6 +33,7 @@ func _ready():
 		add_child(box)
 	else:
 		scroll = ScrollContainer.new()
+		scroll.follow_focus = true
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		box.size_flags_horizontal = SIZE_EXPAND_FILL
 		scroll.add_child(box)
@@ -57,6 +59,8 @@ func restart():
 signal page_changed
 
 func refresh(advancing := false, restored := false):
+	if not advancing:
+		automatic_path.clear()
 	mixer.enter(story.nodes[story.current].get("audio",{}),restored)
 	for item in box.get_children():
 		box.remove_child(item)
@@ -132,8 +136,13 @@ func button(title: String, action: Callable):
 	control.pressed.connect(action)
 	box.add_child(control)
 
-func advance(index: int):
+func advance(index: int, automatic := false):
+	var previous: String = story.current
 	if story.choose(index):
+		if automatic:
+			automatic_path[previous] = true
+		else:
+			automatic_path.clear()
 		refresh(true)
 		if autosave and not slot.is_empty() and not profile.write_slot(0,"После выбора",story):
 			notice.text = "Автозапись не удалась"
@@ -178,7 +187,7 @@ func apply_reading():
 
 func auto_allowed() -> bool:
 	var node = story.nodes[story.current]
-	return profile.settings.auto and node.get("continue",false) and node.get("choices",[]).size() == 1 and story.options().size() == 1
+	return profile.settings.auto and not automatic_path.has(story.current) and node.get("continue",false) and node.get("choices",[]).size() == 1 and story.options().size() == 1
 
 func _process(delta):
 	if not is_visible_in_tree() or menu or not line:
@@ -193,8 +202,8 @@ func _process(delta):
 		line.visible_characters = -1
 	if not auto_allowed():
 		set_process(false)
-	elif reading_time >= 2.0 + count/minf(15.0,speed if speed > 0 else 15.0):
-		advance(0)
+	elif reading_time >= 2.0 + count/15.0:
+		advance(0,true)
 
 func open_menu(page := 0):
 	if menu or slot.is_empty():

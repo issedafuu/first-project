@@ -87,6 +87,8 @@ def verify():
         ("test_audio.gd", [], "PASS audio transitions"),
         ("test_timeline.gd", [], "PASS timeline parity"),
         ("test_reader.gd", [], "PASS reader slots history preferences"),
+        ("test_audit.gd", [], "PASS graph audit"),
+        ("tools/audit.gd", [], '"issues":0'),
         ("tools/trace.gd", ["go_pocket","go_train","go_left"], "left"),
         ("tools/trace.gd", ["go_bench","go_train","go_right"], "right")
     ]:
@@ -114,7 +116,7 @@ if not args.verify:
     mark = next((line.split(" · ")[0] for line in old.splitlines()
                  if line.startswith("PASS ") and line.endswith(" · " + sig)), "RETEST")
 lines = list(index())
-limit = 12 if q else 18
+limit = 12 if q else 24
 report = [Path("WORK_CHECKPOINT.md").read_text(encoding="utf8").strip(),
           f"{mark} · {sig}", "Карта (функция@строка)", *(lines[:limit] or ["Нет совпадений"])]
 if len(lines) > limit:

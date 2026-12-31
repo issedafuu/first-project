@@ -1,7 +1,9 @@
 # T1 · каталог в редакторе
 «Проекты» создаёт, копирует, переименовывает и открывает истории. Переключение изолирует отмену и защищает незаписанные правки. test_projects.gd проверяет также одноимённые файлы и восстановление.
 Далее перенос между авторами, затем T2 (самостоятельный проигрыватель). Windows GUI и сюжет E13 открыты.
-PASS Linux headless · 1a38bb9261f3b203
+
+Ветка review/dot-first-cinema, база b13bce7: пыль перрона привязана к заднику и скрывается за персонажем и навесом. Верхняя засветка, пар в купе и кистевой переход не менялись. test_camera.gd проверяет порядок, движение камеры, перезапуск, переход в купе и пропуск. Графический вывод Windows не проверен.
+PASS Linux headless · 0b64a7fbd711ae9f
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28
@@ -27,7 +29,7 @@ tools/bench.gd _initialize@4 percentile@7 run@12 → main.tscn
 tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
 visual/art.gd svg@77 raster@121
 visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25
-visual/effects.gd _draw@11 draw_air@20 draw_steam@31 draw_paint@44
+visual/effects.gd attach_station_air@15 redraw_frame@23 _draw@30 draw_air@39 draw_motes@47 draw_steam@54 draw_paint@67
 visual/picture.gd 12 функций (поиск по имени файла) → prepared/%s.res, visual/art.gd, visual/effects.gd
 demo.json — 6 узлов. Поиск по ID сцены или перехода.
 Ещё 1. Уточни запрос.

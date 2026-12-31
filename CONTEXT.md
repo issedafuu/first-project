@@ -20,7 +20,10 @@
 
 ## База review P4 · T16
 15 ранее проверенных улучшений P1–P3 перенесены на авторский T16 (6d1ab16). Это только review: не заменяет авторский этап или результаты Windows-приёмки.
-PASS Linux headless · 7b67ecfe942f1f76
+
+## Review P4 · история чтения
+История открывает последнюю реплику. Page Up/Down, Home/End прокручивают только журнал; возврат на вкладку сохраняет позицию. Проверка: test_reader.gd через настоящий диалог на Linux headless, не Windows GUI.
+PASS Linux headless · 4faadfa2c8354f55
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 blocking · 3D-площадка — editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd → test_blocking test_identity test_projects test_publish
 identity · Паспорта и генерация — editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd → test_identity test_projects test_publish

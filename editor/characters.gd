@@ -15,6 +15,7 @@ var refs := []
 var face := {}
 var multiview := {}
 var inspect_face: Button
+var inspect_landmarks: Button
 var images := ItemList.new()
 var view := OptionButton.new()
 var preview := TextureRect.new()
@@ -263,6 +264,31 @@ func check_face():
 	var dialog = preload("res://editor/face_dialog.gd").new(self,item,item.id)
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(980,555))
+	return dialog
+
+# The diagnostic is bound to the exact selected annotated reference and
+# immutable role from the selected generation result, never a fallback view.
+func selected_review_ref() -> Dictionary:
+	if selected_slot() <= 0:
+		return {}
+	var chosen: Dictionary = review_files[original.selected]
+	return {"file":chosen.file,"view":chosen.view}
+
+func check_landmarks():
+	var item := current_result()
+	var slot := selected_slot()
+	var chosen := selected_review_ref()
+	if item.is_empty() or chosen.is_empty() or slot <= 0 or not book.landmark_review_available(item.id,slot,chosen):
+		message("Выберите вариант и точный размеченный ракурс этого героя.")
+		return null
+	# The selection/texture cache is not proof of file integrity. Check again
+	# before opening; the dialog also rechecks before calculating.
+	if book.landmark_review_input(item.id,slot,chosen).is_empty():
+		message(book.error)
+		return null
+	var dialog = preload("res://editor/landmark_review_dialog.gd").new(self,item.id,slot,chosen)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(1050,555))
 	return dialog
 
 func reset():
@@ -644,6 +670,9 @@ func review_page(row):
 	role_progress.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	check.add_child(role_progress)
 	host.action(check,"След. герой",next_role)
+	inspect_landmarks = host.action(check,"Сверить метки…",check_landmarks)
+	inspect_landmarks.disabled = true
+	inspect_landmarks.tooltip_text = "Диагностика близких ракурсов по явно выбранным независимым ориентирам. Не подтверждает лицо автоматически."
 	var pair = line(right)
 	pair.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	picture(pair,reference)
@@ -733,6 +762,7 @@ func stash_notes():
 func fill_results():
 	stash_notes()
 	inspect_face.disabled = true
+	inspect_landmarks.disabled = true
 	results.clear()
 	candidate.texture = null
 	active_result = ""
@@ -826,6 +856,7 @@ func update_review_controls():
 			role_context.tooltip_text += "\nСверьте видимые отметины кожи; перекрытые участки не оценивайте."
 	var pinned: bool = slot > 0 and job.cast[slot-1].has("face")
 	inspect_face.disabled = not pending or candidate.texture == null or not job.get("cast",[]).any(func(role): return role.has("face"))
+	inspect_landmarks.disabled = item.is_empty() or slot <= 0 or slot > total or not book.landmark_review_available(item.id,slot,selected_review_ref())
 	role_mark.visible = not pinned
 	role_mark.disabled = pinned or not (pending and slot > 0 and reference.texture != null and candidate.texture != null)
 	role_mark.set_pressed_no_signal(reviewed_slots.get(slot,false))

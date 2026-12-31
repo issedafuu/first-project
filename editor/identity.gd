@@ -493,6 +493,63 @@ func find(code: String) -> Dictionary:
 			return item.duplicate(true)
 	return {}
 
+# Review the exact approved annotation from the committed revision used by
+# this result's job. A supplemental reference need not have been exported in
+# that job, but a different role, angle or revision may never substitute it.
+# This lookup is intentionally cheap and does not inspect or decode files.
+func _landmark_review_record(result_id: String, slot: int, selected_ref: Dictionary) -> Dictionary:
+	if not hex(result_id,32) or slot < 1 or selected_ref.size() != 2 or not valid_file(selected_ref.get("file")) or selected_ref.get("view") not in VIEWS:
+		return {}
+	for item in _committed.results:
+		if item.id != result_id:
+			continue
+		for job in _committed.jobs:
+			if job.id != item.job:
+				continue
+			if slot > job.cast.size():
+				return {}
+			var role: Dictionary = job.cast[slot-1]
+			var look := find(role.key)
+			if look.is_empty() or selected_ref not in look.refs or look.get("multiview",{}).is_empty():
+				return {}
+			for record in look.multiview.views:
+				if record.ref == selected_ref and Multiview.valid_view(record):
+					# Never expose mutable dictionaries from the committed history.
+					return {"item":item.duplicate(true),"role":role.duplicate(true),"record":record.duplicate(true)}
+			return {}
+		return {}
+	return {}
+
+func landmark_review_available(result_id: String, slot: int, selected_ref: Dictionary) -> bool:
+	return not _landmark_review_record(result_id,slot,selected_ref).is_empty()
+
+# Geometry diagnostics are not face confirmation and cannot amend the book,
+# review decision, source annotations, or candidate. Decoding is delayed until
+# the diagnostic is requested; the button can use the structural check above.
+func landmark_review_input(result_id: String, slot: int, selected_ref: Dictionary) -> Dictionary:
+	error = "Выберите результат и размеченный ракурс точной версии облика этого героя"
+	var input := _landmark_review_record(result_id,slot,selected_ref)
+	if input.is_empty():
+		return {}
+	error = "Размеченный эталон отсутствует, изменён или имеет неверный размер"
+	var record: Dictionary = input.record
+	if not multiview_view_intact(record):
+		return {}
+	var reference := Image.load_from_file(folder.path_join(record.ref.file))
+	if not reference or reference.is_empty() or reference.get_width() != record.size[0] or reference.get_height() != record.size[1] or not intact(record.ref.file):
+		return {}
+	error = "Кандидат отсутствует, изменён или не читается. Верните точный рисунок."
+	var file: String = input.item.file
+	if not intact(file):
+		return {}
+	var frame := Image.load_from_file(folder.path_join(file))
+	if not frame or frame.is_empty() or not intact(file):
+		return {}
+	input.reference = reference
+	input.frame = frame
+	error = ""
+	return input
+
 func save_image(image: Image) -> Dictionary:
 	var path := "user://portrait-"+uid()+".png"
 	if image == null or image.save_png(path) != OK:

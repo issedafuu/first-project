@@ -52,5 +52,38 @@ func run():
 	assert(doc.nodes.start.choices[0].counter.n.by == 2)
 	doc.undo()
 	assert(doc.nodes == data)
+	var editor = preload("res://editor/editor.tscn").instantiate()
+	editor.path = "user://test-rules-%d.json" % Time.get_ticks_usec()
+	root.add_child(editor)
+	editor.doc.replace(data)
+	editor.draw_all()
+	var dialog = editor.rule_dialog(0,"counter","n",plus)
+	await process_frame
+	await process_frame
+	assert(dialog.size.x < 650 and dialog.size.y < 540)
+	assert(dialog.input.text == "1" and dialog.upper.value == 3)
+	dialog.input.text = "1.5"
+	dialog.confirmed.emit()
+	assert(dialog.visible and not dialog.error.text.is_empty())
+	dialog.input.text = "2"
+	dialog.confirmed.emit()
+	assert(editor.doc.nodes.start.choices[0].counter.n.by == 2)
+	editor.doc.selected = "gate"
+	editor.inspect_scene()
+	dialog = editor.rule_dialog(0)
+	dialog.operation.select(Schema.RULES.find("at_least"))
+	dialog.change_operation(dialog.operation.selected)
+	assert(dialog.existing.item_count == 2 and dialog.existing.get_item_text(1) == "n")
+	dialog.use_variable(1)
+	assert(dialog.variable.text == "n" and dialog.kind.disabled)
+	dialog.input.text = "3"
+	dialog.confirmed.emit()
+	assert(editor.doc.nodes.gate.choices[0].at_least.n == 3)
+	assert(editor.doc.preview("high").flags.n == 3)
+	editor.undo()
+	assert(editor.doc.nodes.gate.choices[0].at_least.n == 2)
+	editor.queue_free()
+	await process_frame
+	await process_frame
 	print("PASS delayed rules")
 	quit()

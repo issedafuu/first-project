@@ -192,3 +192,12 @@ func set_continue(enabled: bool):
 		nodes[selected]["continue"] = true
 	else:
 		nodes[selected].erase("continue")
+
+func variable_types() -> Dictionary:
+	var types: Dictionary = nodes.start.get("vars",{}).duplicate()
+	for node in nodes.values():
+		for edge in node.get("choices",[]):
+			for field in Schema.RULES:
+				for key in edge.get(field,{}):
+					types[key] = Schema.rule_type(field,edge[field][key])
+	return types

@@ -1,7 +1,7 @@
-# T4 · отложенные последствия
-story.gd и editor/audit.gd разделяют проверку условий и применение действий. Поддержаны unless, at_least, below, ограниченный counter. test_rules.gd — два пути, повторы, сохранения и проверка типов.
-Далее подключить новые правила к диалогу редактора. Studio T3 (74 и 45 записей PCK) прошла обе проверки Linux до T4. Windows GUI и E13 открыты.
-PASS Linux headless · 1f3a0db6499d249d
+# T4 · визуальные правила
+editor/rule.gd даёт выбор переменных по типу, пороги и счётчики с границами без JSON. test_rules.gd проверяет редактирование, отмену, достижимость и загрузку.
+Далее навигация по графу и повторное использование сцен, затем T5. Studio нужно пересобрать после T4. Windows GUI и E13 открыты.
+PASS Linux headless · 7df806b9ac045753
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28
@@ -11,12 +11,13 @@ editor/animation.gd _init@16 _ready@95 refresh@98 show_frame@122 pause@129 toggl
 editor/audit.gd _init@21 state_key@67 intern@70 closed_cycles@83 route@128 replay@136 summary@145 → story.gd, validate.gd
 editor/catalog.gd 16 функций (поиск по имени файла) → editor/publisher.gd
 editor/composer.gd 21 функций (поиск по имени файла) → editor/animation.gd, editor/look.gd, visual/art.gd, visual/picture.gd
-editor/document.gd 19 функций (поиск по имени файла) → editor/audit.gd, storage.gd, validate.gd
-editor/editor.gd 36 функций (поиск по имени файла) → demo.json, editor/audit.gd, editor/catalog.gd, editor/composer.gd, editor/document.gd, editor/projects.gd, editor/report.gd, editor/timeline.gd, main.tscn, validate.gd
+editor/document.gd 20 функций (поиск по имени файла) → editor/audit.gd, storage.gd, validate.gd
+editor/editor.gd 36 функций (поиск по имени файла) → demo.json, editor/audit.gd, editor/catalog.gd, editor/composer.gd, editor/document.gd, editor/projects.gd, editor/report.gd, editor/rule.gd, editor/timeline.gd, main.tscn, validate.gd
 editor/look.gd _init@17 label@89 refresh@94 change_light@101 adjust@109 position_light@118 transition@133 play@148 → visual/picture.gd
 editor/projects.gd 12 функций (поиск по имени файла) → editor/document.gd, sound/library.gd, storage.gd, visual/picture.gd
 editor/publisher.gd available@10 publish@16 remove_staging@83 → editor/audit.gd, editor/projects.gd
 editor/report.gd _init@15 show_record@68
+editor/rule.gd _init@28 change_operation@82 use_variable@107 commit@115 → validate.gd
 editor/ruler.gd _init@21 set_layers@26 xpos@33 seconds@36 has_camera@39 _get_tooltip@42 begin_drag@51 _gui_input@80 _draw@103 → visual/frames.gd
 editor/timeline.gd 26 функций (поиск по имени файла) → editor/ruler.gd, sound/library.gd, sound/mixer.gd, visual/picture.gd
 reader/diagnostic.gd run@4 exercise@23
@@ -29,5 +30,4 @@ sound/mixer.gd 13 функций (поиск по имени файла) → sou
 tools/audit.gd _initialize@3 → demo.json, editor/audit.gd, storage.gd
 tools/bake.gd _initialize@6 → GODOT-NOTICES.txt, prepared, prepared/%s.res, sound/library.gd, visual/art.gd
 tools/bench.gd _initialize@4 percentile@7 run@12 → main.tscn
-tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
-Ещё 8. Уточни запрос.
+Ещё 9. Уточни запрос.

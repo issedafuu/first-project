@@ -242,7 +242,7 @@ func inspect_scene():
 		pane.add_child(field)
 		field.text_changed.connect(update.bind("label", i))
 		target_row(i, edge.to)
-		for key in ["if","set"]:
+		for key in Schema.RULES:
 			for variable in edge.get(key, {}):
 				rule_row(i, key, variable, edge[key][variable])
 		action(pane, "+ Условие или действие", rule_dialog.bind(i))
@@ -368,8 +368,11 @@ func close_preview():
 func rule_row(index: int, field: String, key: String, value: Variant):
 	var row := HBoxContainer.new()
 	pane.add_child(row)
-	var prefix := "Если" if field == "if" else "Задать"
-	var title := "%s  %s = %s" % [prefix,key,value]
+	var title := "Если %s %s %s" % [key,Schema.CONDITIONS.get(field,"="),value]
+	if field == "set":
+		title = "Задать %s = %s" % [key,value]
+	elif field == "counter":
+		title = "%s %+d [%d … %d]" % [key,value.by,value.min,value.max]
 	var edit = action(row, short(title), rule_dialog.bind(index, field, key, value))
 	edit.tooltip_text = title
 	edit.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -380,59 +383,13 @@ func rule_row(index: int, field: String, key: String, value: Variant):
 		report())
 
 func rule_dialog(index: int, field := "", key := "", value: Variant = true):
-	var popup := ConfirmationDialog.new()
-	popup.title = "Правило перехода"
-	popup.ok_button_text = "Применить"
-	popup.cancel_button_text = "Отмена"
-	popup.dialog_hide_on_ok = false
+	var popup = preload("res://editor/rule.gd").new(doc,index,field,key,value)
 	add_child(popup)
-	var form := VBoxContainer.new()
-	form.add_theme_constant_override("separation", 8)
-	popup.add_child(form)
-	var mode := OptionButton.new()
-	mode.add_item("Показать ответ, только если…")
-	mode.add_item("Запомнить после выбора")
-	mode.select(0 if field == "if" else 1)
-	mode.disabled = field != ""
-	form.add_child(mode)
-	var variable := LineEdit.new()
-	variable.placeholder_text = "Имя переменной"
-	variable.text = key
-	variable.editable = key == ""
-	form.add_child(variable)
-	var kind := OptionButton.new()
-	for title in ["Да", "Нет", "Число", "Текст"]:
-		kind.add_item(title)
-	kind.select(0 if value is bool and value else 1 if value is bool else 3 if value is String else 2)
-	form.add_child(kind)
-	var input := LineEdit.new()
-	input.visible = kind.selected > 1
-	input.text = str(value) if input.visible else ""
-	input.placeholder_text = "Значение"
-	kind.item_selected.connect(func(i): input.visible = i > 1)
-	form.add_child(input)
-	var error := label_at(form, "")
-	error.modulate = Gold
-	error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	popup.confirmed.connect(func():
-		var result: Variant = kind.selected == 0
-		if kind.selected == 2:
-			var number := input.text.strip_edges().replace(",", ".")
-			if not number.is_valid_float():
-				error.text = "Введите число"
-				return
-			result = number.to_float()
-		elif kind.selected == 3:
-			result = input.text
-		error.text = doc.set_rule(index, ["if","set"][mode.selected], variable.text.strip_edges(), result)
-		if error.text == "":
-			popup.hide()
-			inspect_scene()
-			report())
-	popup.visibility_changed.connect(func():
-		if not popup.visible:
-			popup.queue_free())
-	popup.popup_centered(Vector2i(415,325))
+	popup.applied.connect(func():
+		inspect_scene()
+		report())
+	popup.popup_centered(Vector2i(440,385))
+	return popup
 
 signal return_to_game
 var previous_auto_quit := true

@@ -13,6 +13,7 @@ var person := ""
 var look_id := ""
 var refs := []
 var face := {}
+var multiview := {}
 var inspect_face: Button
 var images := ItemList.new()
 var view := OptionButton.new()
@@ -23,6 +24,8 @@ var cast := []
 var roles := ItemList.new()
 var outfit := LineEdit.new()
 var direction := LineEdit.new()
+var exact_view := CheckBox.new()
+var view_yaw := SpinBox.new()
 var goal := LineEdit.new()
 var extra_view := OptionButton.new()
 var extras := []
@@ -216,13 +219,28 @@ func passports(row):
 		view.add_item(value)
 	host.action(bar,"Добавить…",func(): pick(attach))
 	host.action(art,"Закрепить лицо…",pin_face)
+	host.action(art,"Ракурсы и метки…",edit_multiview)
 	host.action(art,"Убрать из новой версии",func():
 		if images.is_anything_selected():
 			if refs[images.get_selected_items()[0]] == face.get("ref"):
 				message("Сначала закрепите другой портрет в этой версии.")
 				return
+			var selected: Dictionary = refs[images.get_selected_items()[0]]
+			if multiview.get("views",[]).any(func(item): return item.ref == selected):
+				message("Сначала удалите ракурс из «Ракурсы и метки…». Старые версии сохранятся.")
+				return
 			refs.remove_at(images.get_selected_items()[0])
 			draw_refs())
+
+func edit_multiview():
+	if refs.is_empty():
+		message("Добавьте эталонные рисунки разных ракурсов.")
+		return null
+	var selected: int = images.get_selected_items()[0] if images.is_anything_selected() else 0
+	var dialog = preload("res://editor/multiview_dialog.gd").new(self,selected)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(980,555))
+	return dialog
 
 func pin_face():
 	if not images.is_anything_selected():
@@ -255,6 +273,7 @@ func reset():
 		node.clear()
 	refs = []
 	face = {}
+	multiview = {}
 	draw_refs()
 	message("Новый персонаж. Укажите имя, облик и постоянные черты.")
 
@@ -266,6 +285,7 @@ func new_look():
 	fields.look.clear()
 	refs = []
 	face = {}
+	multiview = {}
 	draw_refs()
 	message("Новый облик того же человека. Добавьте рисунок и уточните возрастные изменения.")
 
@@ -275,6 +295,7 @@ func show_look(i: int):
 	look_id = item.look_id
 	refs = item.refs.duplicate(true)
 	face = item.get("face",{}).duplicate(true)
+	multiview = item.get("multiview",{}).duplicate(true)
 	for key in fields:
 		fields[key].text = item[key]
 	draw_refs()
@@ -284,7 +305,12 @@ func draw_refs():
 	images.clear()
 	preview.texture = null
 	for ref in refs:
-		images.add_item(("★  " if ref == face.get("ref") else "")+ref.view+"  ·  "+ref.file.left(8))
+		var angle := ""
+		for item in multiview.get("views",[]):
+			if item.ref == ref:
+				angle = "%+.1f° · " % item.yaw
+				break
+		images.add_item(("★  " if ref == face.get("ref") else "")+angle+ref.view+"  ·  "+ref.file.left(8))
 	if refs.size():
 		images.select(refs.size()-1)
 		load_image(preview,refs[-1].file)
@@ -303,7 +329,7 @@ func approve():
 	var values := {}
 	for key in fields:
 		values[key] = fields[key].text
-	var saved: Dictionary = book.approve(values,refs,person,look_id,face)
+	var saved: Dictionary = book.approve(values,refs,person,look_id,face,multiview)
 	if saved.is_empty():
 		message(book.error)
 		return
@@ -389,6 +415,18 @@ func preparation(row):
 	ref_picker.select_mode = ItemList.SELECT_MULTI
 	field(left,outfit,"Одежда, причёска и аксессуары")
 	field(left,direction,"Место в кадре, ракурс, поза и эмоция")
+	var angle_row = line(left)
+	exact_view.text = "Указать угол носа"
+	exact_view.tooltip_text = "По экрану: минус влево, плюс вправо. Для выбора многовидового эталона; проекция имеет приоритет."
+	angle_row.add_child(exact_view)
+	view_yaw.min_value = -90
+	view_yaw.max_value = 90
+	view_yaw.step = 0.5
+	view_yaw.suffix = "°"
+	view_yaw.editable = false
+	view_yaw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	angle_row.add_child(view_yaw)
+	exact_view.toggled.connect(func(enabled): view_yaw.editable = enabled)
 	host.action(left,"Добавить в кадр",add_role)
 	host.action(left,"3D-площадка…",open_blocking)
 	var right = column(row)
@@ -469,11 +507,18 @@ func receive_stage(ref: Dictionary, state: Dictionary):
 		cast.append({"key":a.key,"refs":look.refs.duplicate(true),"outfit":"",
 			"direction":"По приложенной 3D-постановке","from_stage":true})
 		var text := label_for(look)+" · 3D"
-		if look.get("face",{}).has("skin"):
+		var has_surface: bool = look.get("face",{}).has("skin")
+		var has_views: bool = not look.get("multiview",{}).is_empty()
+		if has_surface or has_views:
 			var angle := SurfaceMap.stage_pose(state,a)
 			if angle:
-				cast.back().turn = SurfaceMap.compose(look.face,angle)
-				text += " · проекция"
+				if has_surface:
+					cast.back().turn = SurfaceMap.compose(look.face,angle)
+					text += " · проекция"
+				elif has_views:
+					# A real annotated view does not require a frontal skin mesh.
+					cast.back().view_yaw = angle.yaw
+					text += " · ракурс %+.1f°" % angle.yaw
 		roles.set_item_tooltip(roles.add_item(text),text)
 	extras.append(ref)
 	attachments.add_item("Композиция · 3D-площадка")
@@ -494,8 +539,15 @@ func add_role():
 	var selected := []
 	for i in ref_picker.get_selected_items():
 		selected.append(look.refs[i])
-	cast.append({"key":Brief.key(look),"refs":selected,"outfit":outfit.text,"direction":direction.text})
+	var role := {"key":Brief.key(look),"refs":selected,"outfit":outfit.text,"direction":direction.text}
+	if exact_view.button_pressed:
+		role.view_yaw = view_yaw.value
+	cast.append(role)
 	var title_text := label_for(look)+" · "+direction.text+" · "+outfit.text
+	if role.has("view_yaw"):
+		title_text += " · %+.1f°" % role.view_yaw
+	exact_view.button_pressed = false
+	view_yaw.value = 0
 	roles.set_item_tooltip(roles.add_item(title_text),title_text)
 	outfit.clear()
 	direction.clear()

@@ -9,6 +9,7 @@ const GRAPHITE_NAME := "Не по пути · Графит на тёплой б�
 const GRAPHITE_PROMPT := """Чёрно-белая манга на тёплой бумаге цвета слоновой кости. Оставь светлые участки открытыми. Силуэт и одежду собирай в большие почти чёрные пятна. Тени строй сухим графитом, направленной и перекрёстной штриховкой с просветами бумаги. В волосах оставляй тонкие светлые росчерки. Лицо рисуй экономно, тонким прерывистым контуром. Самые точные тёмные акценты оставь векам и взгляду. Сохрани индивидуальные пропорции и видимые метки по паспорту. Не превращай зерно бумаги в отметины кожи. Без глянца, цветных бликов, растровой сетки, рамок и надписей."""
 
 const FACE_VIEWS = ["Лицо","Анфас","Три четверти","Профиль"]
+const MultiViewGuide = preload("res://editor/multiview.gd")
 
 static func requested_view(direction: String) -> String:
 	var hint := direction.to_lower()
@@ -135,7 +136,10 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			if not ref is Dictionary or (not look.refs.has(ref) and ref != look.get("face",{}).get("crop")):
 				error = "Рисунок не принадлежит выбранной версии"
 				return {}
-		if role.has("projection") or (role.has("turn") and (not look.has("face") or not SurfaceMap.valid_pose(role.turn))):
+		if role.has("projection") or role.has("multiview_reference") or role.has("multiview_requested_yaw") or role.has("annotated_view") or (role.has("turn") and (not look.has("face") or not SurfaceMap.valid_pose(role.turn))):
+			error = "Проверьте ракурс портрета"
+			return {}
+		if role.has("view_yaw") and (not Face.finite(role.view_yaw) or absf(role.view_yaw) > 90.0 or (role.has("turn") and not is_equal_approx(role.view_yaw,role.turn.yaw))):
 			error = "Проверьте ракурс портрета"
 			return {}
 		var requested := requested_view(role.direction)
@@ -168,6 +172,26 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 				job.cast[i].projection = projection
 				job.cast[i].turn = turn
 				refs.append(projection)
+		# Only a measured/specified signed angle can select a lateral view. The
+		# word "profile" on its own does not identify a left or right side.
+		var observed: Dictionary = {}
+		var yaw = role.get("view_yaw",0.0 if requested == "Анфас" else null)
+		if role.has("turn"):
+			yaw = role.turn.yaw
+		var multiview: Dictionary = look.get("multiview",{})
+		if not multiview.is_empty() and yaw != null:
+			job.cast[i].multiview_requested_yaw = yaw
+			observed = MultiViewGuide.nearest(multiview,yaw)
+			if not observed.is_empty():
+				job.cast[i].multiview_reference = observed.duplicate(true)
+				# Keep exact annotated reference bytes and label, even when the
+				# original was cropped for the canonical portrait. Move one
+				# existing selection instead of duplicating it.
+				if refs.is_empty() or refs[0] != observed.ref:
+					refs = refs.filter(func(r): return r != observed.ref)
+					refs.insert(mini(1,refs.size()),observed.ref.duplicate(true))
+			else:
+				lines.append("Для №%d нет утверждённого размеченного изображения поблизости к повороту %.1f°; не зеркаль другой ракурс и не принимай проекцию за реальный эталон." % [i+1,yaw])
 		# A caller can omit refs; persist the actual selection in the manifest.
 		job.cast[i].refs = refs.duplicate(true)
 		job.cast[i].requested_view = requested
@@ -181,7 +205,24 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		for ref in refs:
 			var primary: bool = job.cast[i].primary_reference.is_empty() and ref.view in FACE_VIEWS
 			var guide: bool = ref == job.cast[i].get("projection")
-			var name := append_file(job,lines,ref,i+1,"surface_projection" if guide else reference_role(ref.view,primary))
+			var actual: bool = not observed.is_empty() and ref == observed.ref
+			var kind := reference_role(ref.view,primary)
+			if guide:
+				kind = "surface_projection"
+			elif actual and not primary:
+				kind = "multiview_actual"
+			var name := append_file(job,lines,ref,i+1,kind)
+			if actual:
+				lines.append("Для №%d файл %s — реальный утверждённый размеченный ракурс %.1f° (заданный поворот %.1f°, знак задаёт сторону носа на экране). Размер эталона %d×%d. Координаты ниже относятся только к этому файлу, не к пикселям нового кадра." % [i+1,name,observed.yaw,yaw,observed.size[0],observed.size[1]])
+				var labels: Array = observed.marks.keys()
+				labels.sort()
+				for mark in labels:
+					var point = observed.marks[mark]
+					if point == null:
+						lines.append("Метка «%s»: скрыта/не видна в этом утверждённом ракурсе." % mark)
+					else:
+						lines.append("Метка «%s»: видима (%.1f, %.1f) в этом эталоне." % [mark,point[0],point[1]])
+				lines.append("Неразмеченные признаки неизвестны, а не отсутствуют. Учитывай видимость в новом кадре; не выдумывай и не отражай скрытые детали. Приоритет реального ракурса над приближённой проекцией для расположения видимых отметин; главный портрет остаётся источником внешности.")
 			if look.has("face") and ref.file == look.face.ref.file and ref.file != look.face.crop.file:
 				lines.append("Файл %s — исходный лист №%d для фигуры, причёски или деталей. Используй лишь утверждённые элементы этого героя; не копируй посторонних людей, фон, одежду вопреки заданию или лицо вместо вырезанного портрета." % [name,i+1])
 			if guide:

@@ -1,0 +1,110 @@
+extends RefCounted
+
+# Approved drawings only, no reconstruction or interpolation. Yaw is signed
+# nose direction on screen. Labels describe stable author-identified features;
+# explicit null means hidden, absent means not annotated.
+const VERSION = 1
+const MAX_VIEWS = 8
+const MAX_MARKS = 64
+const MAX_LABEL = 80
+const MAX_DELTA = 30.0
+const Face = preload("res://editor/face.gd")
+
+static func valid_yaw(value) -> bool:
+	return Face.finite(value) and absf(value) <= 90.0
+
+# Labels are shown verbatim in author packets. Never silently normalize
+# identifiers or let one label create additional lines/control characters.
+static func valid_label(label) -> bool:
+	if not label is String or label.is_empty() or label != label.strip_edges() or label.length() > MAX_LABEL:
+		return false
+	for i in label.length():
+		var code: int = label.unicode_at(i)
+		if code < 32 or (code >= 127 and code <= 159) or code in [0x2028,0x2029]:
+			return false
+	return true
+
+static func valid_view(record) -> bool:
+	if not record is Dictionary or record.size() != 4 or not valid_yaw(record.get("yaw")):
+		return false
+	var ref = record.get("ref")
+	if not ref is Dictionary or ref.size() != 2 or not ref.get("file") is String or ref.file.is_empty() or not ref.get("view") is String or ref.view.is_empty():
+		return false
+	var dims = record.get("size")
+	if not Face.coordinates(dims):
+		return false
+	for dim in dims:
+		if dim < 1 or dim > 65536 or dim != floor(dim):
+			return false
+	var marks = record.get("marks")
+	if not marks is Dictionary or marks.size() > MAX_MARKS:
+		return false
+	for label in marks:
+		if not valid_label(label):
+			return false
+		var point = marks[label]
+		if point == null:
+			continue
+		if not Face.coordinates(point) or point[0] < 0 or point[1] < 0 or point[0] >= dims[0] or point[1] >= dims[1]:
+			return false
+	return true
+
+static func valid(data, refs) -> bool:
+	if not data is Dictionary:
+		return false
+	if data.is_empty():
+		return true
+	# JSON decodes numbers as floats; reject booleans and nonfinite values.
+	if data.size() != 2 or not Face.finite(data.get("version")) or data.version != VERSION or not data.get("views") is Array or not refs is Array:
+		return false
+	if data.views.is_empty() or data.views.size() > MAX_VIEWS:
+		return false
+	var angles := []
+	var files := {}
+	for record in data.views:
+		if not valid_view(record) or record.ref not in refs or record.yaw in angles or files.has(record.ref.file):
+			return false
+		angles.append(float(record.yaw))
+		files[record.ref.file] = true
+	return true
+
+# Compare with entries from valid approved data. Validate the structure again
+# because callers may have a draft. Approval itself is the owner's responsibility.
+static func nearest(data, yaw) -> Dictionary:
+	if not valid_yaw(yaw) or not data is Dictionary or not data.get("views") is Array:
+		return {}
+	if data.views.is_empty() or data.views.size() > MAX_VIEWS:
+		return {}
+	var refs := []
+	for record in data.views:
+		if not valid_view(record):
+			return {}
+		refs.append(record.ref)
+	if not valid(data,refs):
+		return {}
+	var best := {}
+	var best_delta := INF
+	for record in data.views:
+		# Never substitute the other cheek. Frontal can be used within tolerance.
+		if record.yaw*yaw < 0:
+			continue
+		var delta := absf(record.yaw-yaw)
+		if delta > MAX_DELTA:
+			continue
+		# At equal distance prefer the exact side over frontal, otherwise
+		# choose lower signed angle deterministically, independent of order.
+		if delta < best_delta or (delta == best_delta and (best.is_empty() or (record.yaw != 0 and best.yaw == 0) or (best.yaw != 0 and record.yaw != 0 and record.yaw < best.yaw))):
+			best = record
+			best_delta = delta
+	return best.duplicate(true)
+
+# Image-relative marks for overlays of the same view at different resolutions.
+# These coordinates are NOT aligned across views, expressions or crops.
+static func normalized_marks(record) -> Dictionary:
+	if not valid_view(record):
+		return {}
+	var result := {}
+	for label in record.marks:
+		var point = record.marks[label]
+		result[label] = null if point == null else [float(point[0])/record.size[0],float(point[1])/record.size[1]]
+	return result

@@ -9,11 +9,11 @@ os.chdir(root)
 # Every engine file and headless suite belongs to at least one focused entry.
 # Labels keep the offline handoff useful even when there is no shell.
 TOPICS = {
-    "skin": ("Кожа и ракурсы", "editor/skin.gd editor/skin_dialog.gd editor/face_dialog.gd editor/face_canvas.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_skin test_face test_identity_generation test_identity_source_context test_identity_derivative_integrity test_identity_manual_review test_identity_projection_prompt test_identity_face_integrity test_identity_history test_identity_review test_identity_review_drafts test_blocking test_publish"),
-    "face": ("Портреты и сверка лиц", "editor/face.gd editor/face_canvas.gd editor/face_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_face test_identity test_identity_generation test_identity_source_context test_identity_derivative_integrity test_identity_manual_review test_identity_projection_prompt test_identity_face_integrity test_identity_review test_identity_review_drafts test_identity_history test_blocking test_projects test_publish"),
+    "skin": ("Кожа и ракурсы", "editor/skin.gd editor/skin_dialog.gd editor/face_dialog.gd editor/face_canvas.gd editor/multiview.gd editor/multiview_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_skin test_face test_identity_generation test_multiview test_multiview_dialog test_identity_multiview test_identity_multiview_generation test_identity_multiview_exchange test_identity_source_context test_identity_derivative_integrity test_identity_manual_review test_identity_projection_prompt test_identity_face_integrity test_identity_history test_identity_review test_identity_review_drafts test_blocking test_publish"),
+    "face": ("Портреты и сверка лиц", "editor/face.gd editor/face_canvas.gd editor/face_dialog.gd editor/multiview.gd editor/multiview_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_face test_identity test_identity_generation test_multiview test_multiview_dialog test_identity_multiview test_identity_multiview_generation test_identity_multiview_exchange test_identity_source_context test_identity_derivative_integrity test_identity_manual_review test_identity_projection_prompt test_identity_face_integrity test_identity_review test_identity_review_drafts test_identity_history test_blocking test_projects test_publish"),
     "transfer": ("Перенос постановки", "editor/transfer.gd editor/editor.gd editor/document.gd editor/writer.gd editor/blocking_dialog.gd visual/picture.gd", "test_transfer test_writer test_frames test_camera test_keyframes test_blocking test_publish"),
     "blocking": ("3D-площадка", "editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd", "test_blocking test_identity test_projects test_publish"),
-    "identity": ("Паспорта и генерация", "editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd", "test_identity test_identity_generation test_identity_source_context test_identity_derivative_integrity test_identity_manual_review test_identity_projection_prompt test_identity_face_integrity test_identity_review test_identity_review_drafts test_identity_history test_projects test_publish"),
+    "identity": ("Паспорта и генерация", "editor/multiview.gd editor/multiview_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd", "test_identity test_identity_generation test_multiview test_multiview_dialog test_identity_multiview test_identity_multiview_generation test_identity_multiview_exchange test_identity_source_context test_identity_derivative_integrity test_identity_manual_review test_identity_projection_prompt test_identity_face_integrity test_identity_review test_identity_review_drafts test_identity_history test_projects test_publish"),
     "story": ("Ветвление и повторы", "story.gd validate.gd editor/rule.gd tools/trace.gd", "test test_rules test_save test_audit"),
     "graph": ("Карточки и поиск", "editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd", "test_editor test_navigation test_rules test_writer"),
     "audit": ("Маршруты", "editor/audit.gd editor/report.gd tools/audit.gd", "test_audit test_rules"),
@@ -22,7 +22,7 @@ TOPICS = {
     "shot": ("Постановка", "visual/art.gd visual/picture.gd visual/dialogue.gd editor/composer.gd", "test_visual test_composer test_camera"),
     "motion": ("Анимация и свет", "visual/camera.gd editor/camera_keys.gd visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd", "test_frames test_light test_camera test_keyframes"),
     "timeline": ("Шкала и звук", "editor/timeline.gd editor/ruler.gd editor/curve_plot.gd editor/automation.gd sound/mixer.gd sound/library.gd", "test_audio test_timeline test_frames test_curve"),
-    "release": ("Выпуск", "editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd", "test_standalone test_publish"),
+    "release": ("Выпуск", "editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd", "test_standalone test_publish test_identity_multiview_exchange"),
     "perf": ("Профиль", "tools/measure.py tools/bench.gd tools/test_bench.py tools/texture_bench.gd tools/test_texture_bench.py tools/context.py", "test_camera test_frames test_textures"),
 }
 
@@ -156,6 +156,11 @@ def verify():
         ("test_blocking.gd", [], "PASS blocking workflow"),
         ("test_skin.gd", [], "PASS skin projection"),
         ("test_face.gd", [], "PASS portrait continuity"),
+        ("test_multiview.gd", [], "PASS multiview references"),
+        ("test_multiview_dialog.gd", [], "PASS multiview author UI draft revision and angle controls"),
+        ("test_identity_multiview.gd", [], "PASS identity multiview"),
+        ("test_identity_multiview_generation.gd", [], "PASS identity multiview generation"),
+        ("test_identity_multiview_exchange.gd", [], "PASS multiview author exchange"),
         ("test_identity_projection_prompt.gd", [], "PASS identity projection prompt"),
         ("test_identity_face_integrity.gd", [], "PASS identity face integrity"),
         ("test_identity_source_context.gd", [], "PASS identity source context"),

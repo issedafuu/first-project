@@ -1,0 +1,118 @@
+extends AcceptDialog
+
+const Ink = preload("res://editor/ink.gd")
+const Proof = preload("res://editor/ink_proof.gd")
+
+var panel
+var entry: Dictionary
+var job: Dictionary
+var controls := []
+var metrics := []
+var advice := Label.new()
+var worker := Thread.new()
+var error := Label.new()
+
+func _init(owner_panel, candidate: Dictionary):
+	panel = owner_panel
+	entry = candidate
+	job = panel.current_job()
+	title = "%s · v%d · %s" % [Ink.TITLE,job.ink.version,Ink.PLANS[int(job.ink.plan)]]
+	dialog_hide_on_ok = false
+	var pending: bool = entry.state == "pending"
+	ok_button_text = "Сохранить сверку" if pending else "Закрыть"
+	if pending:
+		add_cancel_button("Отмена")
+	confirmed.connect(commit)
+	visibility_changed.connect(func():
+		if not visible:
+			queue_free())
+	var body := VBoxContainer.new()
+	add_child(body)
+	var columns = panel.line(body)
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var files: Array = panel.book.data.ink_editions[int(job.ink.version)-1].duplicate()
+	files.insert(1,entry.file)
+	var pictures := []
+	for i in 3:
+		var col = panel.column(columns)
+		panel.caption(col,["Пространство","Кандидат","Перо"][i])
+		var sample := TextureRect.new()
+		panel.picture(col,sample)
+		sample.custom_minimum_size.y = 235
+		var status := Label.new()
+		status.text = "Замер…"
+		status.add_theme_font_size_override("font_size",13)
+		col.add_child(status)
+		metrics.append(status)
+		panel.load_image(sample,files[i])
+		if sample.texture:
+			pictures.append(sample.texture.get_image())
+	advice.custom_minimum_size.x = 780
+	advice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(advice)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation",10)
+	body.add_child(grid)
+	var saved: Array = entry.get("ink_check",{}).get("marks",[])
+	for i in Ink.CHECKS.size():
+		var label := Label.new()
+		label.text = Ink.CHECKS[i]
+		label.add_theme_font_size_override("font_size",14)
+		grid.add_child(label)
+		var menu := OptionButton.new()
+		menu.add_item("Сверить…")
+		menu.add_item("Совпадает")
+		menu.add_item("Исправить")
+		if i >= 2:
+			menu.add_item("Не видно")
+		if saved:
+			menu.select(Ink.VALUES.find(saved[i]))
+		menu.disabled = not pending
+		grid.add_child(menu)
+		controls.append(menu)
+	error.custom_minimum_size.x = 780
+	error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	error.modulate = Color("efbd83")
+	body.add_child(error)
+	if pictures.size() != 3:
+		error.text = "Один из рисунков недоступен. Восстановите точную копию."
+		get_ok_button().disabled = pending
+		for label in metrics:
+			label.text = "—"
+		return
+	advice.text = "Подсказки по тону и резкости. Нажмите на рисунок для увеличения."
+	if worker.start(compute.bind(pictures)) != OK:
+		display(compute(pictures))
+
+static func compute(images: Array) -> Array:
+	return images.map(Proof.measure)
+
+func display(values: Array):
+	for i in values.size():
+		metrics[i].text = Proof.describe(values[i])
+	var hints := Proof.hints(values[1],values[0],values[2])
+	advice.text = " ".join(hints) if hints else "Явных отклонений тона и резкости не найдено. Сверьте рисунок вручную."
+
+func _process(_delta):
+	if worker.is_started() and not worker.is_alive():
+		display(worker.wait_to_finish())
+		set_process(false)
+
+func _exit_tree():
+	if worker.is_started():
+		worker.wait_to_finish()
+
+func commit():
+	if entry.state == "pending":
+		var marks := controls.map(func(menu): return Ink.VALUES[menu.selected])
+		if not panel.book.confirm_ink(entry.id,marks):
+			error.text = panel.book.error
+			return
+		panel.fill_results()
+		for i in panel.results.item_count:
+			if panel.results.get_item_metadata(i).id == entry.id:
+				panel.show_result(i)
+				break
+		panel.message("Сверка записана. Отмеченные исправления войдут в повторное задание." if "fix" in marks else "Сверка рисовки записана для этого кадра.")
+	hide()

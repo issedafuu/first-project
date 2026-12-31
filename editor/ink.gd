@@ -15,7 +15,7 @@ const RULES := """Чёрная тушь на нейтральной белой �
 Острое перо с живым нажимом. Внешний контур увереннее внутренних штрихов. К концам линия сходит на нет. Локальные группы коротких параллельных штрихов идут по форме под челюстью и в складках. Пересечения только в глубокой тени.
 Волосы собирай в цельные массы по цвету паспорта. В чёрной заливке оставляй узкие клинья белой бумаги по росту волос, острые концы прядей и отдельные выбившиеся волоски. Не меняй пробор, длину, силуэт, возраст или форму глаз ради стиля.
 При смене плана сохраняй толщину пера относительно страницы, сторону света, тон материала и принадлежность каждой детали. Не добавляй в кадр текст, рамки или подписи."""
-const CHECKS := ["Белая бумага, чёрная тушь и плоские тона","Вес контура и сход пера","Силуэт волос и форма бликов","Веки, нос и свет на лице","Штрих по форме и складки","Перспектива и глубина фона"]
+const CHECKS := ["Бумага, тушь и заливки","Вес контура и сход пера","Силуэт волос и блики","Веки, нос и свет на лице","Штрих по форме и складки","Перспектива фона"]
 
 static func valid_bank(book: Dictionary) -> bool:
 	var bank = book.get("ink_editions",[])
@@ -53,6 +53,8 @@ static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int
 # Called after generic file validation. The two samples cannot double as faces,
 # garments or pose references, even if a different extension is used.
 static func valid_job(book: Dictionary, job: Dictionary) -> bool:
+	if job.has("ink_correction") and (not job.has("ink") or not job.ink_correction is String or not job.get("wardrobe_correction","") is String or not job.ink_correction.begins_with(FIX) or not job.prompt.ends_with(job.ink_correction+job.get("wardrobe_correction",""))):
+		return false
 	if not job.has("ink"):
 		return job.get("style_preset") != ID and not job.files.any(func(f): return f.get("reference_role") in TAGS)
 	if job.get("style_preset") != ID or job.get("style",0) or not job.ink is Dictionary:
@@ -76,3 +78,34 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 		elif ref.view == "Стиль" or ref.sha256 in [pair[0].get_basename(),pair[1].get_basename()]:
 			return false
 	return not names.has("") and job.prompt.contains(direction(v,plan,names))
+
+const VALUES := ["","ok","fix","hidden"]
+const FIX := "\nИсправить рисовку по тем же двум образцам, сохранив лица, позы и постановку — "
+
+static func valid_marks(marks) -> bool:
+	if not marks is Array or marks.size() != CHECKS.size():
+		return false
+	for i in marks.size():
+		if marks[i] not in ["ok","fix","hidden"] or (i < 2 and marks[i] == "hidden"):
+			return false
+	return true
+
+static func valid_review(item: Dictionary, job: Dictionary) -> bool:
+	if not item.has("ink_check"):
+		return not job.has("ink") or item.state != "accepted"
+	var proof = item.ink_check
+	return job.has("ink") and proof is Dictionary and proof.get("candidate") == item.id \
+		and proof.get("frame") == item.file and proof.get("job") == job.id \
+		and proof.get("version") == job.ink.version and valid_marks(proof.get("marks")) \
+		and (item.state != "accepted" or "fix" not in proof.marks)
+
+static func ready(item: Dictionary, job: Dictionary) -> bool:
+	return not job.has("ink") or (item.has("ink_check") and valid_review(item,job) and "fix" not in item.ink_check.marks)
+
+static func corrections(item: Dictionary) -> String:
+	var marks: Array = item.get("ink_check",{}).get("marks",[])
+	var fields := PackedStringArray()
+	for i in marks.size():
+		if marks[i] == "fix":
+			fields.append(CHECKS[i])
+	return "" if fields.is_empty() else FIX+", ".join(fields)+"."

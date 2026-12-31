@@ -14,7 +14,25 @@ func clean(path: String):
 		clean(path.path_join(d))
 	assert(DirAccess.remove_absolute(path) == OK)
 
+func measure():
+	const Proof = preload("res://editor/ink_proof.gd")
+	var img := Image.create_empty(800,420,false,Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	for x in range(0,800,16):
+		img.fill_rect(Rect2i(x,0,6,420),Color.BLACK)
+	var original := img.get_data()
+	var base := Proof.measure(img)
+	assert(img.get_data()==original and base.color == 0 and base.span > 220)
+	assert(Proof.hints(base,base,base).is_empty())
+	img.fill(Color("e5c4a0"))
+	assert(Proof.hints(Proof.measure(img),base,base).size() >= 3)
+	img.fill(Color(1,0,0,0))
+	assert(Proof.measure(img).is_empty())
+	img.fill_rect(Rect2i(0,0,400,420),Color.WHITE)
+	assert(Proof.measure(img).color == 0)
+
 func run():
+	measure()
 	var temp := "user://ink-"+Brief.uid()
 	var projects := Projects.new(temp+"/projects")
 	var nodes := {"start":{"text":"A"}}
@@ -112,6 +130,48 @@ func run():
 	panel.goal.text = "Кадр"
 	panel.export_task(temp)
 	assert(panel.current_job().ink.plan == 2)
+	panel.submit(temp+"/3.png")
+	await process_frame
+	var result := str(panel.current_result().id)
+	assert(panel.ink_button.visible and not panel.ink_button.disabled)
+	assert(not panel.book.review(result,true,"") and panel.book.error.contains("туши"))
+	assert(not panel.book.confirm_ink(result,["ok"]))
+	var dialog = panel.inspect_ink()
+	await process_frame
+	assert(dialog.size.x<=1070 and dialog.size.y<=590)
+	dialog.commit()
+	assert(dialog.visible and dialog.error.text != "")
+	for menu in dialog.controls:
+		menu.select(1)
+	dialog.controls[3].select(2)
+	dialog.controls[5].select(3)
+	panel.notes.text = "draft"
+	dialog.commit()
+	await process_frame
+	assert(panel.notes.text == "draft")
+	assert(panel.accept_button.disabled and not panel.book.review(result,true,""))
+	panel.retry_job(temp)
+	var correction: Dictionary = panel.current_job()
+	assert(correction.ink.plan == 2 and correction.prompt.contains(Brief.Ink.CHECKS[3]))
+	assert(correction.ink_correction == Brief.Ink.FIX+Brief.Ink.CHECKS[3]+".")
+	assert(correction.files.size()==4 and correction.files.back().view=="Исправляемый кадр")
+	panel.submit(temp+"/3.png")
+	assert(not panel.current_result().has("ink_check"))
+	var invalid: Dictionary = panel.book.data.duplicate(true)
+	invalid.results[-1].ink_check = invalid.results[-2].ink_check
+	assert(not Brief.valid(invalid))
+	var ok := ["ok","ok","ok","ok","ok","hidden"]
+	var current := str(panel.current_result().id)
+	assert(panel.book.confirm_ink(current,ok))
+	var loaded := Brief.new(root_dir)
+	assert(loaded.data.results.back().ink_check.marks == ok)
+	assert(loaded.review(current,true,""))
+	var checked := projects.send(temp,"Checked",nodes,root_dir)
+	assert(not checked.is_empty() and Brief.new(checked).data.results.back().state == "accepted")
+	var missing := Brief.new(checked)
+	assert(DirAccess.remove_absolute(missing.folder.path_join(pair[0])) == OK)
+	assert(not missing.confirm_ink(result,ok))
+	assert(not missing.review(result,true,""))
 	panel.hide()
 	studio.queue_free()
 	await process_frame

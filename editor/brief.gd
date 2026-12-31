@@ -604,6 +604,31 @@ func confirm_kit(id: String, slot: int, decisions: Array) -> bool:
 		return save(next)
 	return false
 
+func ink_intact(job: Dictionary, item: Dictionary) -> bool:
+	if not job.has("ink") or not intact(item.file):
+		return false
+	for file in data.ink_editions[int(job.ink.version)-1]:
+		if not intact(file):
+			return false
+	return true
+
+func confirm_ink(id: String, marks: Array) -> bool:
+	error = "Укажите решение для каждого пункта"
+	if not Ink.valid_marks(marks):
+		return false
+	var next := data.duplicate(true)
+	error = "Сначала выберите кадр на проверке"
+	for item in next.results:
+		if item.id != id or item.state != "pending":
+			continue
+		var job := job_by_id(item.job)
+		if not ink_intact(job,item):
+			error = "Нет точной копии кадра или образцов туши"
+			return false
+		item.ink_check = {"candidate":id,"frame":item.file,"job":job.id,"version":job.ink.version,"marks":marks.duplicate()}
+		return save(next)
+	return false
+
 func review(id: String, accepted: bool, notes: String) -> bool:
 	var next := data.duplicate(true)
 	error = "Выберите непроверенный вариант"
@@ -615,6 +640,9 @@ func review(id: String, accepted: bool, notes: String) -> bool:
 		if not accepted:
 			return save(next)
 		var job := job_by_id(item.job)
+		if job.has("ink") and (not Ink.ready(item,job) or not ink_intact(job,item)):
+			error = "Сверьте рисунок с обоими образцами туши и устраните замечания"
+			return false
 		for i in job.cast.size():
 			var role: Dictionary = job.cast[i]
 			if role.has("kit") and (not Wardrobe.ready(item,i+1,role) or not kit_intact(role)):

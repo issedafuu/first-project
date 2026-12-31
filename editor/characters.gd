@@ -50,6 +50,7 @@ var ink_plan := OptionButton.new()
 var ink_samples := [TextureRect.new(),TextureRect.new()]
 var ink_files := ["",""]
 var ink_pin: Button
+var ink_button: Button
 var style := OptionButton.new()
 var styles := ItemList.new()
 var style_text := TextEdit.new()
@@ -882,6 +883,7 @@ func review_page(row):
 	var map_actions = line(left)
 	host.action(map_actions,"Почерк · карта…",pocherk_from_result)
 	host.action(map_actions,"Сравнить…",pocherk_from_result.bind(true))
+	ink_button = host.action(left,"Сверить тушь…",inspect_ink)
 	listing(left,results)
 	results.item_selected.connect(show_result)
 	var right = column(row)
@@ -918,6 +920,14 @@ func review_page(row):
 	accept_button = host.action(controls,"Принять в библиотеку",request_accept)
 	reject_button = host.action(controls,"Отклонить",decide.bind(false))
 	retry_button = host.action(controls,"Исправление…",func(): pick(retry_job,true))
+
+func inspect_ink():
+	if ink_button.disabled or not current_job().has("ink"):
+		return null
+	var dialog := preload("res://editor/ink_dialog.gd").new(self,current_result())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(992,562))
+	return dialog
 
 func check_kit():
 	if inspect_kit.disabled:
@@ -1133,6 +1143,13 @@ func update_review_controls():
 	accept_button.tooltip_text = "Сначала отметьте, что внешность каждого героя сверена. Это ручная проверка, не автоматическая оценка сходства."
 	if kits_left:
 		accept_button.tooltip_text = "Подтвердите каждую вещь через «Вещи…»"
+	ink_button.visible = job.has("ink")
+	ink_button.disabled = item.is_empty()
+	var matched := Brief.Ink.ready(item,job)
+	ink_button.text = "Тушь сверена · открыть…" if matched else "Сверить тушь…"
+	if pending and not matched:
+		accept_button.disabled = true
+		accept_button.tooltip_text = "Сначала сверьте тушь и устраните замечания"
 	reject_button.disabled = not pending
 	retry_button.disabled = job.is_empty()
 
@@ -1213,6 +1230,11 @@ func retry_job(parent: String):
 	else:
 		fix = ""
 	job.erase("wardrobe_correction")
+	var ink_fix: String = job.get("ink_correction","")
+	if ink_fix.begins_with(Brief.Ink.FIX):
+		job.prompt = job.prompt.trim_suffix(ink_fix)
+	job.erase("ink_correction")
+	ink_fix = ""
 	if results.is_anything_selected():
 		var source: Dictionary = results.get_item_metadata(results.get_selected_items()[0])
 		while job.files.size() and job.files[-1].view == "Исправляемый кадр":
@@ -1222,8 +1244,12 @@ func retry_job(parent: String):
 		book.append_file(job,lines,{"file":source.file,"view":"Исправляемый кадр"},0)
 		job.prompt = "\n".join(lines)
 		fix = Wardrobe.corrections(source,job)
+		ink_fix = Brief.Ink.corrections(source)
 	if notes.text.strip_edges():
 		job.prompt += "\nИсправить — "+notes.text.strip_edges()
+	if ink_fix:
+		job.ink_correction = ink_fix
+		job.prompt += ink_fix
 	if fix:
 		job.wardrobe_correction = fix
 		job.prompt += fix

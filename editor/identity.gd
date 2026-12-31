@@ -244,7 +244,7 @@ static func valid(book) -> bool:
 			return false
 		if item.get("state") not in ["pending","accepted","rejected"] or not Face.checks_valid(item,jobs[item.job]):
 			return false
-		if not Wardrobe.checks_valid(item,jobs[item.job]):
+		if not Ink.valid_review(item,jobs[item.job]) or not Wardrobe.checks_valid(item,jobs[item.job]):
 			return false
 		if (item.has("skin_patch") or item.has("mark_patch") or item.has("accessory_patch")) and not item.has("parent"):
 			return false
@@ -385,7 +385,7 @@ static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 			return false
 		var decided := old.duplicate(true)
 		if item.state == "pending":
-			for field in ["checks","wardrobe_checks"]:
+			for field in ["checks","wardrobe_checks","ink_check"]:
 				if item.has(field):
 					decided[field] = item[field]
 			if item != decided:
@@ -396,7 +396,7 @@ static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 		if item != decided:
 			return false
 	for i in range(previous.results.size(),next.results.size()):
-		if next.results[i].has("wardrobe_checks") or next.results[i].state != "pending" or next.results[i].notes != "":
+		if next.results[i].has("ink_check") or next.results[i].has("wardrobe_checks") or next.results[i].state != "pending" or next.results[i].notes != "":
 			return false
 	return true
 

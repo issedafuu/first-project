@@ -9,6 +9,7 @@ var form := VBoxContainer.new()
 var assets := HBoxContainer.new()
 var controls := HBoxContainer.new()
 var status := Label.new()
+var timeline := HBoxContainer.new()
 var active := -1
 var sliders := {}
 var file_role := ""
@@ -38,6 +39,7 @@ func _init(initial: Dictionary):
 	overlay.gui_input.connect(drag)
 	form.add_child(assets)
 	form.add_child(controls)
+	form.add_child(timeline)
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	form.add_child(status)
 	rebuild()
@@ -130,7 +132,7 @@ func import_file(path: String):
 	assign_asset(file_role,id)
 
 func rebuild():
-	for row in [assets,controls]:
+	for row in [assets,controls,timeline]:
 		for child in row.get_children():
 			row.remove_child(child)
 			child.queue_free()
@@ -164,18 +166,23 @@ func rebuild():
 		button(controls,"Вперёд",reorder.bind(1)).disabled = active == shot.actors.size()-1
 		button(controls,"Отразить",mirror)
 		button(controls,"Убрать",remove_actor)
-	picture.present(shot)
+	camera_controls()
+	picture.present(shot,false)
 	status.text = "Перетащите героя мышью. Нумерация идёт от дальнего плана к ближнему."
 	if not picture.issues.is_empty():
 		status.text = "Не найдено: " + ", ".join(picture.issues)
 
 func adjust(value: float, key: String):
+	stop_preview()
 	shot.actors[active][key] = value/100.0
 	picture.arrange()
 
 func drag(event):
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		dragging = false
+		if event.pressed and picture.fx:
+			stop_preview()
+			return
 		if event.pressed:
 			for i in range(shot.get("actors",[]).size()-1,-1,-1):
 				var actor = shot.actors[i]
@@ -217,3 +224,38 @@ func clear_shot():
 	shot = {}
 	active = -1
 	rebuild()
+
+func camera_controls():
+	var user: Dictionary = shot.get("motion", {})
+	for key in ["zoom","pan","seconds"]:
+		label(timeline,{"zoom":"Зум","pan":"Панорама","seconds":"Сек."}[key])
+		var field := SpinBox.new()
+		field.min_value = Picture.Ranges[key][0]
+		field.max_value = Picture.Ranges[key][1]
+		field.step = .5 if key == "seconds" else .01
+		field.value = user.get(key, Picture.Defaults[key])
+		field.value_changed.connect(change_camera.bind(key))
+		timeline.add_child(field)
+	for key in ["life","reveal"]:
+		var toggle := CheckBox.new()
+		toggle.text = "Детали" if key == "life" else "Кисть"
+		toggle.button_pressed = user.get(key,false)
+		toggle.toggled.connect(change_camera.bind(key))
+		timeline.add_child(toggle)
+	button(timeline,"▶ Проба",preview_motion)
+
+func change_camera(value: Variant, key: String):
+	stop_preview()
+	shot.get_or_add("motion",{})[key] = value
+
+func preview_motion():
+	if shot.is_empty() or picture.items.is_empty():
+		status.text = "Добавьте рисунок для пробы"
+		return
+	picture.present(shot)
+	status.text = "Щёлкните по кадру, чтобы вернуться к расстановке"
+
+func stop_preview():
+	if picture.fx:
+		picture.present(shot,false)
+		status.text = "Расстановка героев"

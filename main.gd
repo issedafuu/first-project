@@ -28,11 +28,11 @@ func restart():
 
 signal page_changed
 
-func refresh():
+func refresh(advancing := false):
 	for item in box.get_children():
 		box.remove_child(item)
 		item.queue_free()
-	picture.present(story.nodes[story.current].get("shot", {}))
+	picture.present(story.nodes[story.current].get("shot", {}), true, advancing)
 	box.custom_minimum_size.y = 205 if picture.visible else 0
 	var chapter := Label.new()
 	chapter.text = caption if picture.issues.is_empty() else "Нет рисунка: " + str(picture.issues[0]).left(32)
@@ -92,7 +92,7 @@ func button(title: String, action: Callable):
 
 func advance(index: int):
 	if story.choose(index):
-		refresh()
+		refresh(true)
 
 const Storage = preload("res://storage.gd")
 var slot := "user://perron.save"
@@ -104,15 +104,23 @@ func quick_save():
 func quick_load():
 	if story.restore(Storage.read(slot)):
 		refresh()
+		picture.skip()
 		notice.text = "Загружено"
 	elif story.restore(Storage.read(slot + ".bak")):
 		refresh()
+		picture.skip()
 		notice.text = "Загружена предыдущая копия"
 	else:
 		notice.text = "Нет подходящего сохранения"
 
 func _unhandled_key_input(event):
-	if not is_visible_in_tree() or not story or not event.pressed or event.echo or slot.is_empty():
+	if not is_visible_in_tree() or not story or not event.pressed or event.echo:
+		return
+	if event.keycode == KEY_K and picture.fx:
+		picture.skip()
+		get_viewport().set_input_as_handled()
+		return
+	if slot.is_empty():
 		return
 	match event.keycode:
 		KEY_F5: quick_save()

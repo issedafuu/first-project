@@ -17,6 +17,11 @@ func run():
 	assert(dialog.size.x <= 1070 and dialog.size.y <= 590)
 	assert(dialog.picture.layers() == ["station","lev","canopy"])
 	assert(dialog.picture.size == dialog.overlay.size)
+	dialog.timeline.get_child(1).value = 1.25
+	dialog.preview_motion()
+	assert(dialog.picture.motion.zoom == 1.25)
+	dialog.stop_preview()
+	assert(dialog.picture.fx == null)
 	var event = InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.pressed = true

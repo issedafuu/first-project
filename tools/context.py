@@ -72,6 +72,7 @@ def verify():
         ("test_editor.gd", [], "PASS editor roundtrip"),
         ("test_visual.gd", [], "PASS visual stage"),
         ("test_composer.gd", [], "PASS shot composer"),
+        ("test_camera.gd", [], "PASS camera and replay"),
         ("tools/trace.gd", ["go_pocket","go_train","go_left"], "left"),
         ("tools/trace.gd", ["go_bench","go_train","go_right"], "right")
     ]:

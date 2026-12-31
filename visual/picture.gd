@@ -6,6 +6,18 @@ const Folder = "user://art/"
 var items := []
 var issues := []
 var cache := {}
+var motion := {}
+var elapsed := 0.0
+var life_time := 0.0
+var start_zoom := 1.0
+var start_offset := 0.0
+var zoom := 1.0
+var offset := 0.0
+var location := []
+var fx: Node2D
+var stopped := false
+const Defaults = {"zoom":1.0, "pan":0.0, "seconds":5.0, "life":false, "reveal":false}
+const Ranges = {"zoom":[1.0,1.65], "pan":[-1.0,1.0], "seconds":[1.0,15.0]}
 
 static func legal(id: Variant, role: String) -> bool:
 	if not id is String or id.is_empty():
@@ -18,7 +30,17 @@ static func check(shot: Variant) -> String:
 	if not shot is Dictionary:
 		return "invalid shot"
 	for role in shot:
-		if role == "actors":
+		if role == "motion":
+			if not shot.motion is Dictionary:
+				return "invalid motion"
+			for key in shot.motion:
+				var v = shot.motion[key]
+				if key in Ranges:
+					if not number_between(v,Ranges[key][0],Ranges[key][1]):
+						return "invalid motion " + str(key)
+				elif not key in ["life","reveal"] or not v is bool:
+					return "invalid motion option"
+		elif role == "actors":
 			if not shot.actors is Array or shot.actors.size() > 8:
 				return "invalid actors"
 			for actor in shot.actors:
@@ -46,7 +68,27 @@ func _init():
 func layers() -> Array:
 	return items.map(func(item): return item.id)
 
-func present(shot: Dictionary):
+func present(shot: Dictionary, animate := true, advancing := false):
+	set_process(false)
+	elapsed = 0.0
+	stopped = false
+	motion = shot.get("motion", {}) if animate else {}
+	var background: String = shot.get("back","")
+	var next := ["station" if background == "empty" else background, shot.get("front","")]
+	# Keep the previous framing on a dialogue cut in the same location.
+	if advancing and location == next and not motion.is_empty() and not motion.get("reveal",false):
+		start_zoom = zoom
+		start_offset = offset
+	else:
+		life_time = 0
+		var pan: float = motion.get("pan",0)
+		start_zoom = 1.0 + (target_zoom()-1.0)*absf(pan)*.55
+		start_offset = (start_zoom-1.0)*pan
+	location = next
+	if fx != null:
+		remove_child(fx)
+		fx.queue_free()
+		fx = null
 	for item in items:
 		remove_child(item.sprite)
 		item.sprite.queue_free()
@@ -62,6 +104,14 @@ func present(shot: Dictionary):
 		if not id in layers():
 			cache.erase(id)
 	visible = not items.is_empty()
+	if visible and not motion.is_empty():
+		fx = preload("res://visual/effects.gd").new()
+		add_child(fx)
+		if shot.has("front") and items.back().id == shot.front:
+			fx.foreground = items.back().sprite
+			fx.preset = shot.front
+		set_process(true)
+	mouse_filter = Control.MOUSE_FILTER_STOP if fx else Control.MOUSE_FILTER_IGNORE
 	arrange()
 
 func add_art(id: String, placement: Dictionary):
@@ -81,9 +131,19 @@ func add_art(id: String, placement: Dictionary):
 	add_child(sprite)
 	items.append({"sprite":sprite, "placement":placement, "id":id})
 
+func target_zoom() -> float:
+	# Leave enough overscan for a pan even when the author leaves zoom at 1.
+	return maxf(motion.get("zoom",1.0),1.0+absf(motion.get("pan",0))*.08)
+
 func arrange():
 	if size.x <= 0 or size.y <= 0:
 		return
+	var u := smoothstep(0.0, float(motion.get("seconds",5)), elapsed)
+	var target := target_zoom()
+	var pan: float = motion.get("pan",0)
+	zoom = lerpf(start_zoom,target,u)
+	var center := size*.5
+	offset = lerpf(start_offset,-(target-1.0)*pan,u)
 	for item in items:
 		var sprite: Sprite2D = item.sprite
 		var dimensions := sprite.texture.get_size()
@@ -95,3 +155,33 @@ func arrange():
 			var h: float = size.y * p.get("height",.65)
 			sprite.position = size * Vector2(p.get("x",.5),p.get("y",.92)) - Vector2(0,h*.5)
 			sprite.scale = Vector2.ONE * h / dimensions.y
+
+		sprite.position = center + (sprite.position-center)*zoom + Vector2(center.x*offset,0)
+		sprite.scale *= zoom
+	if fx:
+		fx.bounds = size
+		fx.seconds = life_time
+		fx.reveal = minf(elapsed/1.1,1.0) if motion.get("reveal",false) else 1.0
+		fx.atmosphere = motion.get("life",false) and not stopped
+		fx.queue_redraw()
+
+func _process(delta):
+	if not is_visible_in_tree() or not fx or stopped:
+		return
+	life_time += delta
+	elapsed += delta
+	if not motion.get("life",false) and elapsed >= maxf(1.1, motion.get("seconds",5)):
+		set_process(false)
+	arrange()
+
+func skip():
+	if fx and not stopped:
+		elapsed = maxf(elapsed, maxf(1.1, motion.get("seconds",5)))
+		stopped = true
+		set_process(false)
+		arrange()
+
+func _gui_input(event):
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		skip()
+		accept_event()

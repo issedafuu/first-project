@@ -1,0 +1,58 @@
+extends Node2D
+
+# Procedural accents, evaluated at an absolute time for repeatable playback.
+var seconds := 0.0
+var reveal := 1.0
+var bounds := Vector2.ZERO
+var atmosphere := false
+var foreground: Sprite2D
+var preset := ""
+
+func _draw():
+	if atmosphere:
+		if preset == "window":
+			draw_steam()
+		else:
+			draw_air()
+	if reveal < 1:
+		draw_paint()
+
+func draw_air():
+	for i in 37:
+		var t := seconds * (.14 + (i % 5)*.02) + i * 7.1
+		var point := Vector2(fposmod(i*.618 + t*.035,1), fposmod(i*.377-t*.055,1))
+		point.y += sin(t*1.7)*.016
+		draw_circle(bounds*point, .55 + (i%4)*.36, Color(1,.87,.63,.24+.19*sin(t*3)), true, -1, true)
+	if preset == "canopy":
+		var center := foreground.transform * Vector2(491,-77)
+		for j in 16:
+			draw_circle(center, foreground.scale.x*(27+j*3), Color(1,.64,.32,(.024+.004*sin(seconds*2.7))*(1.0-j/16.0)))
+
+func draw_steam():
+	for strand in 3:
+		var prev := Vector2.ZERO
+		for j in 28:
+			var u := float(j)/27
+			var wave := sin(7*u - 1.6*seconds + strand*2)
+			var pos := Vector2(-33+strand*11+wave*(2+u*7)+u*u*10, 65-u*(56+6*strand))
+			var point := foreground.transform * pos
+			if j > 0:
+				draw_line(prev,point,Color(1,.94,.87,.33*sin(PI*u)),1.5+u*3,true)
+			prev = point
+
+# A moving opaque matte with uneven bristle lengths and separated dry strokes.
+func draw_paint():
+	var ink := Color("111525")
+	var speed := smoothstep(0.0,1.0,reveal)
+	var h := bounds.y / 180.0
+	for i in 180:
+		var t := i/180.0
+		var phase := sin(t*22)*.039 + cos(t*50)*.017 + sin(i*91.3)*.016
+		var x := bounds.x * (speed*1.62 - .19 - t*.24 + phase)
+		var y := h*i
+		if x > bounds.x + 54:
+			continue
+		draw_rect(Rect2(x,y,maxf(0,bounds.x-x+1),h+1),ink)
+		draw_line(Vector2(x-39,y),Vector2(x,y),Color(.08,.09,.17,.48),h+.5)
+		if i % 4 == 0:
+			draw_line(Vector2(x-54,y),Vector2(x-8,y),Color(.97,.73,.53,.44),.9,true)

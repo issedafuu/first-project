@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Projects = preload("res://editor/projects.gd")
+const Schema = preload("res://validate.gd")
 const Audit = preload("res://editor/audit.gd")
 const FILES = ["Player.exe","Player.pck","GODOT-NOTICES.txt"]
 
@@ -50,9 +51,17 @@ func publish(parent: String, projects, id: String, nodes: Dictionary) -> String:
 	for scene in audit.reached:
 		var node: Dictionary = nodes[scene]
 		var copy := {}
-		for key in ["text","speaker","shot","audio","vars","continue","choices"]:
+		for key in ["text","speaker","shot","audio","vars","continue"]:
 			if node.has(key):
 				copy[key] = node[key]
+		if node.has("choices"):
+			copy.choices = []
+			for edge in node.choices:
+				var choice := {}
+				for key in ["id","label","to"] + Schema.RULES:
+					if edge.has(key):
+						choice[key] = edge[key]
+				copy.choices.append(choice)
 		published[scene] = copy
 	# Keep targets of disabled choices valid. Require author to resolve orphaned content.
 	if published.size() != nodes.size():

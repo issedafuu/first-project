@@ -20,7 +20,10 @@
 
 ## База review P4 · T16
 15 ранее проверенных улучшений P1–P3 перенесены на авторский T16 (6d1ab16). Это только review: не заменяет авторский этап или результаты Windows-приёмки.
-PASS Linux headless · 7b67ecfe942f1f76
+
+## Review P4 · выпуск для читателя
+При публикации у ответов сохраняются id, текст, переход и шесть видов правил; дополнительные поля соавторской копии остаются в ней. test_publish: перенос и импорт нейтральной истории, публикация и прохождение двух ответов. Windows EXE/GUI не проверялись.
+PASS Linux headless · 52c2a157a9d4ff98
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 blocking · 3D-площадка — editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd → test_blocking test_identity test_projects test_publish
 identity · Паспорта и генерация — editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd → test_identity test_projects test_publish

@@ -71,7 +71,7 @@ func _init(host):
 	option_row(side,scenes)
 	jump = editor.action(side,"Перейти к выбранной сцене",locate)
 	option_row(side,replacements)
-	replace_btn = editor.action(side,"Заменить во всех сценах",replace_selected)
+	replace_btn = editor.action(side,"Заменить во всех сценах",confirm_relink)
 	info.custom_minimum_size = Vector2(680,45)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(info)
@@ -176,6 +176,26 @@ func locate():
 	if not jump.disabled:
 		editor.locate(scenes.get_item_metadata(scenes.selected))
 		hide()
+
+func confirm_relink():
+	if replacements.selected <= 0:
+		replace_selected()
+		return
+	var prompt := ConfirmationDialog.new()
+	prompt.title = "Подтвердите замену во всех указанных сценах"
+	prompt.ok_button_text = "Заменить"
+	prompt.cancel_button_text = "Отмена"
+	var list := ItemList.new()
+	list.custom_minimum_size = Vector2(510,220)
+	for id in current.scenes:
+		list.add_item(editor.doc.caption(id))
+	prompt.add_child(list)
+	prompt.confirmed.connect(replace_selected)
+	prompt.visibility_changed.connect(func():
+		if not prompt.visible:
+			prompt.queue_free())
+	add_child(prompt)
+	prompt.popup_centered()
 
 func replace_selected():
 	if replacements.selected <= 0:

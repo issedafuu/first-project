@@ -89,7 +89,7 @@ func create(copy: bool):
 
 func make_project(copy: bool):
 	var nodes: Dictionary = editor.doc.nodes if copy else {"start":{"text":"Новая история"}}
-	var id: String = editor.projects.create(field.text,nodes,editor.asset_root)
+	var id: String = editor.projects.create(field.text,nodes,editor.asset_root,"",copy)
 	if id == "":
 		hint.text = editor.projects.error
 		return
@@ -134,7 +134,7 @@ func pick(sending: bool):
 	var picker := FileDialog.new()
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	if sending:
-		picker.title = "Куда поместить копию открытого проекта?"
+		picker.title = "Копия для соавтора с паспортами, заметками и пробами"
 		picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 		picker.dir_selected.connect(send_copy)
 	else:

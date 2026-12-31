@@ -87,6 +87,7 @@ func _ready():
 	add_child(footer)
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	footer.add_child(info)
+	action(footer,"Персонажи",show_characters)
 	action(footer,"Библиотека",show_library)
 	action(footer,"Найти сцену",navigate).tooltip_text = "Ctrl+F"
 	action(footer,"Проверить сюжет",check_story)
@@ -483,6 +484,8 @@ func finish(quit_app: bool):
 func compose():
 	var dialog = preload("res://editor/composer.gd").new(doc.nodes[doc.selected].get("shot",{}),asset_root)
 	add_child(dialog)
+	if project_id:
+		dialog.add_button("Персонажи…",true).pressed.connect(show_characters.bind(dialog))
 	dialog.applied.connect(func(shot):
 		doc.apply_shot(shot)
 		report("Кадр применён. Сохраните черновик, чтобы оставить изменения."))
@@ -537,6 +540,21 @@ func _shortcut_input(event):
 			KEY_S: save_doc()
 			_: return
 		get_viewport().set_input_as_handled()
+
+func show_characters(parent = null):
+	if project_id.is_empty():
+		report("Для паспортов выберите «Проекты» → «Сохранить текущий как…».")
+		return null
+	var dialog = preload("res://editor/characters.gd").new(self)
+	if parent:
+		parent.add_child(dialog)
+		dialog.visibility_changed.connect(func():
+			if not dialog.visible:
+				parent.rebuild())
+	else:
+		add_child(dialog)
+	dialog.popup_centered(Vector2i(992,555))
+	return dialog
 
 func show_library():
 	var dialog = preload("res://editor/library.gd").new(self)

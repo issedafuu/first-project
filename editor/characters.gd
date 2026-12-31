@@ -1,0 +1,580 @@
+extends AcceptDialog
+
+const Brief = preload("res://editor/brief.gd")
+var host
+var book
+var tabs := TabContainer.new()
+var info := Label.new()
+var looks := ItemList.new()
+var fields := {}
+var person := ""
+var look_id := ""
+var refs := []
+var images := ItemList.new()
+var view := OptionButton.new()
+var preview := TextureRect.new()
+var choices := OptionButton.new()
+var ref_picker := ItemList.new()
+var cast := []
+var roles := ItemList.new()
+var outfit := LineEdit.new()
+var direction := LineEdit.new()
+var goal := LineEdit.new()
+var extra_view := OptionButton.new()
+var extras := []
+var attachments := ItemList.new()
+var output := ""
+var jobs := OptionButton.new()
+var results := ItemList.new()
+var original := OptionButton.new()
+var reference := TextureRect.new()
+var candidate := TextureRect.new()
+var notes := LineEdit.new()
+var prompt := TextEdit.new()
+var style := OptionButton.new()
+var styles := ItemList.new()
+var style_text := TextEdit.new()
+var sample := TextureRect.new()
+var controls := HBoxContainer.new()
+
+func _init(editor):
+	host = editor
+	book = Brief.new(editor.asset_root)
+	title = "Персонажи   /   "+editor.project_title+"   /   "+editor.doc.caption(editor.doc.selected)
+	ok_button_text = "Закрыть"
+	visibility_changed.connect(func():
+		if not visible:
+			queue_free())
+	var body := VBoxContainer.new()
+	add_child(body)
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(tabs)
+	info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	body.add_child(info)
+	passports(page("Облики"))
+	design_page(page("Стиль"))
+	preparation(page("Задание"))
+	review_page(page("Проверка"))
+	refresh()
+	if book.error:
+		message(book.error)
+		for page_index in tabs.get_tab_count():
+			tabs.set_tab_disabled(page_index,true)
+	else:
+		message("Изменения паспорта сохраняются при утверждении версии. В задания личные заметки не входят.")
+
+func message(value: String):
+	info.text = value
+	info.tooltip_text = value
+
+func page(label: String):
+	var row := HBoxContainer.new()
+	row.name = label
+	row.add_theme_constant_override("separation",16)
+	tabs.add_child(row)
+	return row
+
+func column(row, width := 0):
+	var box := VBoxContainer.new()
+	box.custom_minimum_size.x = width
+	if not width:
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(box)
+	return box
+
+func line(parent):
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	return row
+
+func caption(parent, label: String):
+	host.label_at(parent,label).modulate = Color("efc67d")
+
+func menu(parent, node: OptionButton):
+	node.fit_to_longest_item = false
+	node.clip_text = true
+	node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(node)
+
+func field(parent, node: LineEdit, hint: String):
+	node.placeholder_text = hint
+	node.tooltip_text = hint
+	node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(node)
+
+func listing(parent, node: ItemList, height := 55):
+	node.custom_minimum_size.y = height
+	node.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	node.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	parent.add_child(node)
+
+func picture(parent, node: TextureRect):
+	node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	node.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	node.custom_minimum_size.y = 115
+	node.mouse_filter = Control.MOUSE_FILTER_STOP
+	node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	node.tooltip_text = "Нажмите для просмотра в полном размере"
+	node.gui_input.connect(func(event):
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and node.texture:
+			enlarge(node.texture))
+	parent.add_child(node)
+
+func enlarge(texture: Texture2D):
+	var dialog := AcceptDialog.new()
+	dialog.title = "Оригинал · %d × %d" % [texture.get_width(),texture.get_height()]
+	var body := VBoxContainer.new()
+	dialog.add_child(body)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var scale_bar := HSlider.new()
+	scale_bar.min_value = 10
+	scale_bar.max_value = 250
+	scale_bar.value = 100
+	body.add_child(scale_bar)
+	body.add_child(scroll)
+	var display := TextureRect.new()
+	display.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	display.texture = texture
+	display.custom_minimum_size = texture.get_size()
+	scroll.add_child(display)
+	scale_bar.value_changed.connect(func(value): display.custom_minimum_size = texture.get_size()*value/100.0)
+	add_child(dialog)
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible:
+			dialog.queue_free())
+	dialog.popup_centered_ratio(.88)
+
+func load_image(node: TextureRect, file: String):
+	node.texture = null
+	if not book.intact(file):
+		message("Рисунок отсутствует или изменён. Верните исходную копию "+file)
+		return
+	var img := Image.load_from_file(book.folder.path_join(file))
+	if img and not img.is_empty():
+		node.texture = ImageTexture.create_from_image(img)
+
+func pick(callback: Callable, directory := false):
+	var picker := FileDialog.new()
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	if directory:
+		picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+		picker.title = "Куда сохранить папку задания?"
+		picker.dir_selected.connect(callback)
+	else:
+		picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		picker.add_filter("*.png, *.jpg, *.jpeg, *.webp","Рисунок")
+		picker.file_selected.connect(callback)
+	add_child(picker)
+	picker.visibility_changed.connect(func():
+		if not picker.visible:
+			picker.queue_free())
+	picker.popup_centered_ratio(.85)
+
+func passports(row):
+	var side = column(row,218)
+	caption(side,"Персонажи и версии")
+	listing(side,looks)
+	looks.item_selected.connect(show_look)
+	host.action(side,"+ Персонаж",reset)
+	host.action(side,"+ Облик этого героя",new_look)
+	var middle = column(row)
+	for pair in [["name","Имя"],["look","Облик · возраст или период"],["keep","Сохранить · черты лица, пропорции"],["change","Допустимые изменения"],["avoid","Что исключить"],["notes","Личные заметки"]]:
+		caption(middle,pair[1])
+		fields[pair[0]] = LineEdit.new()
+		field(middle,fields[pair[0]],pair[1])
+	host.action(middle,"Утвердить новую версию",approve)
+	var art = column(row,310)
+	caption(art,"Эталоны и эскизы")
+	picture(art,preview)
+	listing(art,images,75)
+	images.item_selected.connect(func(i): load_image(preview,refs[i].file))
+	var bar = line(art)
+	menu(bar,view)
+	for value in Brief.VIEWS:
+		view.add_item(value)
+	host.action(bar,"Добавить…",func(): pick(attach))
+	host.action(art,"Убрать из новой версии",func():
+		if images.is_anything_selected():
+			refs.remove_at(images.get_selected_items()[0])
+			draw_refs())
+
+func reset():
+	person = ""
+	look_id = ""
+	looks.deselect_all()
+	for node in fields.values():
+		node.clear()
+	refs = []
+	draw_refs()
+	message("Новый персонаж. Укажите имя, облик и постоянные черты.")
+
+func new_look():
+	if not person:
+		message("Сначала выберите персонажа")
+		return
+	look_id = ""
+	fields.look.clear()
+	refs = []
+	draw_refs()
+	message("Новый облик того же человека. Добавьте рисунок и уточните возрастные изменения.")
+
+func show_look(i: int):
+	var item: Dictionary = book.data.looks[i]
+	person = item.character_id
+	look_id = item.look_id
+	refs = item.refs.duplicate(true)
+	for key in fields:
+		fields[key].text = item[key]
+	draw_refs()
+	message("Открыта версия %d. Утверждение создаст новую версию." % item.look_revision)
+
+func draw_refs():
+	images.clear()
+	preview.texture = null
+	for ref in refs:
+		images.add_item(ref.view+"  ·  "+ref.file.left(8))
+	if refs.size():
+		images.select(refs.size()-1)
+		load_image(preview,refs[-1].file)
+
+func attach(path: String):
+	var ref: Dictionary = book.attach(path,view.text)
+	if ref.is_empty():
+		message(book.error)
+		return
+	if ref not in refs:
+		refs.append(ref)
+	draw_refs()
+	message("Рисунок добавлен в черновик. Утвердите версию для сохранения.")
+
+func approve():
+	var values := {}
+	for key in fields:
+		values[key] = fields[key].text
+	var saved: Dictionary = book.approve(values,refs,person,look_id)
+	if saved.is_empty():
+		message(book.error)
+		return
+	refresh()
+	message("Сохранено — "+label_for(saved))
+
+func label_for(item: Dictionary) -> String:
+	return "%s · %s · v%d" % [item.name,item.look,item.look_revision]
+
+func refresh():
+	fill_styles()
+	looks.clear()
+	choices.clear()
+	for item in book.data.looks:
+		looks.add_item(label_for(item))
+		choices.add_item(label_for(item))
+	if looks.item_count:
+		looks.select(looks.item_count-1)
+		show_look(looks.item_count-1)
+		choices.select(choices.item_count-1)
+		fill_picker(choices.selected)
+	fill_jobs()
+
+func design_page(row):
+	var left = column(row,360)
+	caption(left,"Стиль проекта · версии")
+	listing(left,styles)
+	styles.item_selected.connect(show_style)
+	caption(left,"Палитра, линии, фактура, свет, пропорции")
+	style_text.placeholder_text = "Укажите особенности общей рисовки"
+	style_text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	style_text.custom_minimum_size.y = 120
+	left.add_child(style_text)
+	host.action(left,"Утвердить версию с рисунком…",func(): pick(save_style))
+	var right = column(row)
+	picture(right,sample)
+
+func save_style(path: String):
+	if not book.add_style(style_text.text,path):
+		message(book.error)
+		return
+	fill_styles()
+	style.select(style.item_count-1)
+	message("Стиль сохранён. Выберите версию в задании.")
+
+func show_style(i: int):
+	style_text.text = book.data.styles[i].text
+	load_image(sample,book.data.styles[i].file)
+
+func fill_styles():
+	var previous := style.selected
+	style.clear()
+	styles.clear()
+	style.add_item("Без общего стиля")
+	for item in book.data.styles:
+		var title_text := "Стиль v%d · %s" % [item.revision,item.text.get_slice("\n",0).left(30)]
+		styles.add_item(title_text)
+		style.add_item(title_text)
+	if styles.item_count:
+		styles.select(styles.item_count-1)
+		show_style(styles.item_count-1)
+	style.select(previous if previous >= 0 else style.item_count-1)
+
+func preparation(row):
+	var left = column(row)
+	caption(left,"Персонаж и версия")
+	menu(left,choices)
+	choices.item_selected.connect(fill_picker)
+	caption(left,"Эталоны для кадра · Ctrl для нескольких")
+	listing(left,ref_picker)
+	ref_picker.select_mode = ItemList.SELECT_MULTI
+	field(left,outfit,"Одежда, причёска и аксессуары")
+	field(left,direction,"Место в кадре, ракурс, поза и эмоция")
+	host.action(left,"Добавить в кадр",add_role)
+	var right = column(row)
+	caption(right,"Состав кадра")
+	listing(right,roles)
+	host.action(right,"Убрать из кадра",func(): remove_entry(roles,cast))
+	var bar = line(right)
+	menu(bar,extra_view)
+	for label in ["Композиция","Стиль","Стык"]:
+		extra_view.add_item(label)
+	host.action(bar,"Приложить…",func(): pick(add_extra))
+	listing(right,attachments,40)
+	host.action(right,"Убрать вложение",func(): remove_entry(attachments,extras))
+	menu(right,style)
+	field(right,goal,"Что нарисовать · свет, действие, монтаж")
+	host.action(right,"Подготовить генерацию…",func(): pick(export_task,true))
+	host.action(right,"Открыть последнюю папку",func():
+		if output:
+			OS.shell_open(ProjectSettings.globalize_path(output))
+		else:
+			message("Сначала сохраните задание в этой сессии"))
+
+func fill_picker(i: int):
+	ref_picker.clear()
+	for ref in book.data.looks[i].refs:
+		var j := ref_picker.add_item(ref.view+"  ·  "+ref.file.left(8))
+		ref_picker.select(j,false)
+
+func add_role():
+	if choices.selected < 0 or not ref_picker.is_anything_selected() or not direction.text.strip_edges():
+		message("Выберите облик, эталоны и задайте ракурс и положение")
+		return
+	var look: Dictionary = book.data.looks[choices.selected]
+	var selected := []
+	for i in ref_picker.get_selected_items():
+		selected.append(look.refs[i])
+	cast.append({"key":Brief.key(look),"refs":selected,"outfit":outfit.text,"direction":direction.text})
+	var title_text := label_for(look)+" · "+direction.text+" · "+outfit.text
+	roles.set_item_tooltip(roles.add_item(title_text),title_text)
+	outfit.clear()
+	direction.clear()
+
+func add_extra(path: String):
+	var ref: Dictionary = book.attach(path,extra_view.text)
+	if ref.is_empty():
+		message(book.error)
+		return
+	extras.append(ref)
+	attachments.add_item(ref.view+" · "+path.get_file())
+
+func remove_entry(list: ItemList, entries: Array):
+	if list.is_anything_selected():
+		var i := list.get_selected_items()[0]
+		entries.remove_at(i)
+		list.remove_item(i)
+
+func export_task(parent: String):
+	var job: Dictionary = book.build(host.project_id,host.doc.selected,goal.text,cast,extras,style.selected)
+	if job.is_empty():
+		message(book.error)
+		return
+	var path: String = book.export_job(parent,job)
+	if not path:
+		message(book.error)
+		return
+	output = path
+	fill_jobs()
+	tabs.current_tab = 3
+	message("Папка создана. Передайте промт и сами рисунки в ChatGPT.  "+path)
+
+func review_page(row):
+	var left = column(row,315)
+	caption(left,"Задание · сцена и цель")
+	menu(left,jobs)
+	jobs.item_selected.connect(show_job)
+	prompt.editable = false
+	prompt.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	prompt.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(prompt)
+	host.action(left,"Копировать промт",func():
+		if prompt.text:
+			DisplayServer.clipboard_set(prompt.text)
+			message("Промт скопирован. Приложите эталоны отдельно."))
+	host.action(left,"Импортировать результат…",func():
+		if jobs.selected >= 0:
+			pick(submit)
+		else:
+			message("Сначала создайте задание"))
+	listing(left,results)
+	results.item_selected.connect(show_result)
+	var right = column(row)
+	caption(right,"Слева эталон, справа результат · нажмите для увеличения")
+	var views = line(right)
+	menu(views,original)
+	host.action(views,"Совместить",compare)
+	original.item_selected.connect(show_reference)
+	var pair = line(right)
+	pair.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	picture(pair,reference)
+	picture(pair,candidate)
+	field(right,notes,"Замечания для повторной генерации")
+	right.add_child(controls)
+	host.action(controls,"Принять в библиотеку",decide.bind(true))
+	host.action(controls,"Отклонить",decide.bind(false))
+	host.action(controls,"Исправление…",func(): pick(retry_job,true))
+
+func fill_jobs():
+	jobs.clear()
+	for job in book.data.jobs:
+		jobs.add_item(job.scene+" · "+job.id.left(6)+" · "+job.goal)
+	if jobs.item_count:
+		jobs.select(jobs.item_count-1)
+		show_job(jobs.selected)
+
+func show_job(i: int):
+	var job: Dictionary = book.data.jobs[i]
+	prompt.text = job.prompt
+	original.clear()
+	reference.texture = null
+	for ref in job.files:
+		original.add_item(ref.name+" · "+ref.view)
+	if original.item_count:
+		show_reference(0)
+	fill_results()
+
+func show_reference(i: int):
+	load_image(reference,book.data.jobs[jobs.selected].files[i].file)
+
+func fill_results():
+	results.clear()
+	candidate.texture = null
+	notes.clear()
+	notes.editable = true
+	for item in book.data.results:
+		if item.job == book.data.jobs[jobs.selected].id:
+			var state: String = {"pending":"На проверке","accepted":"Принят","rejected":"Отклонён"}[item.state]
+			var i := results.add_item(state+" · "+item.id.left(8))
+			results.set_item_metadata(i,item)
+	if results.item_count:
+		results.select(results.item_count-1)
+		show_result(results.item_count-1)
+
+func show_result(i: int):
+	var item: Dictionary = results.get_item_metadata(i)
+	notes.text = item.notes
+	notes.editable = item.state == "pending"
+	load_image(candidate,item.file)
+	if item.state == "accepted":
+		message("В библиотеке проекта — "+Brief.asset(item))
+
+func submit(path: String):
+	if not book.submit(book.data.jobs[jobs.selected].id,path):
+		message(book.error)
+		return
+	fill_results()
+	message("Проверьте лицо, позу, одежду и композицию перед приёмкой.")
+
+func decide(accept: bool):
+	if not results.is_anything_selected():
+		message("Выберите результат")
+		return
+	var i := results.get_selected_items()[0]
+	var item: Dictionary = results.get_item_metadata(i)
+	if not book.review(item.id,accept,notes.text):
+		message(book.error)
+		return
+	fill_results()
+	results.select(i)
+	show_result(i)
+	message("В библиотеке — "+Brief.asset(item) if accept else "Вариант отклонён. Можно создать задание на исправление.")
+
+func retry_job(parent: String):
+	if jobs.selected < 0:
+		message("Выберите задание")
+		return
+	var job: Dictionary = book.data.jobs[jobs.selected].duplicate(true)
+	job.id = Brief.uid()
+	job.project = host.project_id
+	if results.is_anything_selected():
+		var source: Dictionary = results.get_item_metadata(results.get_selected_items()[0])
+		while job.files.size() and job.files[-1].view == "Исправляемый кадр":
+			var old: Dictionary = job.files.pop_back()
+			job.prompt = job.prompt.replace("\n"+old.name+" — "+old.view,"")
+		var lines := PackedStringArray([job.prompt])
+		book.append_file(job,lines,{"file":source.file,"view":"Исправляемый кадр"},0)
+		job.prompt = "\n".join(lines)
+	if notes.text.strip_edges():
+		job.prompt += "\nИсправить — "+notes.text.strip_edges()
+	var path: String = book.export_job(parent,job)
+	if not path:
+		message(book.error)
+		return
+	output = path
+	fill_jobs()
+	message("Новая копия задания с теми же эталонами — "+path)
+
+# Both images start fitted to a shared frame. Drag only the candidate.
+func compare():
+	if not reference.texture or not candidate.texture:
+		message("Выберите эталон и результат для сравнения")
+		return null
+	var dialog := AcceptDialog.new()
+	dialog.title = "Совмещение · перетащите верхний рисунок мышью"
+	var body := VBoxContainer.new()
+	dialog.add_child(body)
+	var frame := ColorRect.new()
+	frame.color = Color("101520")
+	frame.clip_contents = true
+	frame.custom_minimum_size = Vector2(760,350)
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(frame)
+	var base := TextureRect.new()
+	var top := TextureRect.new()
+	for layer in [base,top]:
+		layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		layer.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(layer)
+		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	base.texture = reference.texture
+	top.texture = candidate.texture
+	frame.gui_input.connect(func(event):
+		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			top.position += event.relative)
+	var row = line(body)
+	caption(row,"Видимость")
+	var opacity := HSlider.new()
+	opacity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opacity.value_changed.connect(func(value): top.modulate.a = value/100.0)
+	opacity.value = 50
+	row.add_child(opacity)
+	caption(row,"Масштаб")
+	var zoom := HSlider.new()
+	zoom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	zoom.max_value = 300
+	zoom.min_value = 10
+	zoom.value_changed.connect(func(value):
+		top.pivot_offset = top.size/2
+		top.scale = Vector2.ONE*value/100.0)
+	zoom.value = 100
+	row.add_child(zoom)
+	host.action(row,"Сброс",func():
+		top.position = Vector2.ZERO
+		zoom.value = 100
+		opacity.value = 50)
+	add_child(dialog)
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible:
+			dialog.queue_free())
+	dialog.popup_centered(Vector2i(928,516))
+	return dialog

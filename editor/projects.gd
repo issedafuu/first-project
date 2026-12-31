@@ -76,7 +76,7 @@ static func references(nodes: Dictionary) -> Dictionary:
 		result.get_or_add(binding.ref,{})[binding.scene] = true
 	return result
 
-func create(title: String, nodes: Dictionary, source := "user://", release_id := "") -> String:
+func create(title: String, nodes: Dictionary, source := "user://", release_id := "", copy_author := true) -> String:
 	error = "Введите название от 1 до 64 символов"
 	if not title_ok(title):
 		return ""
@@ -104,6 +104,12 @@ func create(title: String, nodes: Dictionary, source := "user://", release_id :=
 	if not Storage.write(folder.path_join("story.json"),nodes) or not Storage.write(folder.path_join("project.json"),meta):
 		discard_new(folder,refs)
 		return ""
+	if not release_id and copy_author and source != "user://" and DirAccess.dir_exists_absolute(source):
+		error = preload("res://editor/identity.gd").new(source).transfer(folder)
+		if error:
+			DirAccess.remove_absolute(folder.path_join("project.json"))
+			discard_new(folder,refs)
+			return ""
 	error = ""
 	return id
 

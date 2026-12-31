@@ -26,11 +26,20 @@ func _init(owner_stage, page: int):
 	body.add_child(status)
 	status.modulate = GOLD
 	status.text = "F5 и F9 используют отдельную быструю запись."
-	tabs.tab_changed.connect(func(_i): status.text = "")
+	tabs.tab_changed.connect(func(_i):
+		status.text = ""
+		focus_history.call_deferred())
 	visibility_changed.connect(func():
-		if not visible:
+		if visible:
+			focus_history.call_deferred()
+		else:
 			stage.close_menu()
 			queue_free())
+
+# Wait for the popup to take focus before focusing its active history tab.
+func focus_history():
+	if visible and tabs.current_tab == 1 and transcript.is_visible_in_tree():
+		transcript.grab_focus()
 
 func section(heading: String):
 	var page := VBoxContainer.new()
@@ -107,6 +116,8 @@ func restore(i: int):
 		status.text = "Запись несовместима или повреждена. Текущее прохождение сохранено в памяти."
 
 func build_log(page):
+	transcript.focus_mode = Control.FOCUS_ALL
+	transcript.scroll_following = true
 	transcript.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	transcript.add_theme_font_size_override("normal_font_size",int(stage.profile.settings.size))
 	page.add_child(transcript)
@@ -120,7 +131,6 @@ func build_log(page):
 			transcript.push_color(Color("92d6d3"))
 			transcript.add_text("›  "+entry.answer+"\n\n")
 			transcript.pop()
-	transcript.scroll_to_line.call_deferred(transcript.get_line_count()-1)
 
 func build_options(page):
 	prefs = stage.profile.settings.duplicate()
@@ -161,8 +171,9 @@ static func style_line(line: Label, settings: Dictionary):
 	line.add_theme_constant_override("line_spacing",int(settings.spacing))
 
 func apply_settings():
+	var previous: Dictionary = stage.profile.settings
 	if stage.profile.configure(prefs):
-		stage.apply_reading()
+		stage.apply_reading(previous)
 		status.text = "Настройки сохранены"
 	else:
 		status.text = "Не удалось записать настройки"

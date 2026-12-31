@@ -73,19 +73,25 @@ func draw_steam():
 				draw_line(prev,point,Color(1,.94,.87,.33*sin(PI*u)),steam_width(u),true)
 			prev = point
 
+# Keep the dry bristles proportional in both the timeline and the player.
+# A very short/wide panel must not stretch the brush into a thick stripe.
+func paint_scale() -> float:
+	return minf(bounds.x/1100.0,bounds.y/325.0)
+
 # A moving opaque matte with uneven bristle lengths and separated dry strokes.
 func draw_paint():
 	var ink := Color("111525")
 	var speed := smoothstep(0.0,1.0,reveal)
 	var h := bounds.y / 180.0
+	var brush := paint_scale()
 	for i in 180:
 		var t := i/180.0
 		var phase := sin(t*22)*.039 + cos(t*50)*.017 + sin(i*91.3)*.016
 		var x := bounds.x * (speed*1.62 - .19 - t*.24 + phase)
 		var y := h*i
-		if x > bounds.x + 54:
+		if x > bounds.x + 54*brush:
 			continue
 		draw_rect(Rect2(x,y,maxf(0,bounds.x-x+1),h+1),ink)
-		draw_line(Vector2(x-39,y),Vector2(x,y),Color(.08,.09,.17,.48),h+.5)
+		draw_line(Vector2(x-39*brush,y),Vector2(x,y),Color(.08,.09,.17,.48),h+.5*brush)
 		if i % 4 == 0:
-			draw_line(Vector2(x-54,y),Vector2(x-8,y),Color(.97,.73,.53,.44),.9,true)
+			draw_line(Vector2(x-54*brush,y),Vector2(x-8*brush,y),Color(.97,.73,.53,.44),.9*brush,true)

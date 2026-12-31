@@ -96,6 +96,19 @@ func run():
 			var window: Sprite2D = preview.fx.foreground
 			var rim_px := window.to_global(Vector2(16,66)).distance_to(window.to_global(Vector2(-57,66)))
 			assert(is_equal_approx(preview.fx.steam_width(.5)/rim_px,3.0/73.0))
+	# Preview and player use one brush; framing, reveal time and skip are unchanged.
+	var paint := {"back":"station","motion":{"reveal":true,"entry_seconds":2}}
+	for extent in [Vector2(446,175),Vector2(1100,325),Vector2(2200,650),Vector2(1100,162.5)]:
+		preview.size = extent
+		preview.present(paint)
+		var scale_factor := minf(extent.x/1100,extent.y/325)
+		assert(is_equal_approx(preview.fx.paint_scale(),scale_factor) and preview.fx.reveal == 0)
+		preview._process(1)
+		assert(preview.fx.reveal == .5)
+		preview.skip()
+		assert(preview.fx.reveal == 1 and not preview.is_processing())
+		preview.present(paint,false)
+		assert(not preview.fx and not preview.is_processing())
 	preview.queue_free()
 	player.restart()
 	assert(view.fx.reveal == 0 and view.fx.preset == "canopy")

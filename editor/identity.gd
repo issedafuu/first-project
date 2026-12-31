@@ -302,12 +302,68 @@ func new_files_intact(next: Dictionary) -> bool:
 		if look.has("face") and not face_pixels_intact(look.face):
 			error = "Закреплённый портрет не соответствует исходному эталону и меткам"
 			return false
+	# A correction must be reproducible from its exact parent, role and
+	# landmarks.  An arbitrary hash-valid picture is not a derived frame.
+	# Do this only for appended results; old projects and ordinary review
+	# changes do not rerun past image processing.
+	if not new_derivatives_intact(next):
+		error = "Исправленный кадр не соответствует исходнику и меткам"
+		return false
 	return true
+
+func new_derivatives_intact(next: Dictionary) -> bool:
+	var start: int = _committed.results.size()
+	var pending := false
+	for i in range(start,next.results.size()):
+		if next.results[i].has("parent"):
+			pending = true
+			break
+	if not pending:
+		return true
+	var jobs := {}
+	var looks := {}
+	var results := {}
+	for job in next.jobs:
+		jobs[job.id] = job
+	for look in next.looks:
+		looks[key(look)] = look
+	for i in next.results.size():
+		var item: Dictionary = next.results[i]
+		if i >= start and item.has("parent"):
+			var parent: Dictionary = results[item.parent]
+			var role: Dictionary = jobs[item.job].cast[int(item.slot)-1]
+			var face: Dictionary = looks[role.key].face
+			if parent.state != "pending" or not derived_pixels_intact(item,parent,face):
+				return false
+		results[item.id] = item
+	return true
+
+func derived_pixels_intact(item: Dictionary, parent: Dictionary, face: Dictionary) -> bool:
+	for file in [parent.file,face.ref.file,face.crop.file]:
+		if not intact(file):
+			return false
+	var original := Image.load_from_file(folder.path_join(face.ref.file))
+	var frame := Image.load_from_file(folder.path_join(parent.file))
+	if not Face.fits(original,face) or not frame or frame.is_empty():
+		return false
+	var expected: Image
+	if item.has("skin_patch"):
+		var patch: Dictionary = item.skin_patch
+		if frame.get_width() != patch.size[0] or frame.get_height() != patch.size[1]:
+			return false
+		expected = SurfaceMap.transfer(original,face.skin.zones[patch.zone],frame,patch.quad,patch.amount)
+	else:
+		expected = Face.imprint(original,face,frame,item,item.get("keep_mouth",false))
+	var stored := Image.load_from_file(folder.path_join(item.file))
+	return same_pixels(expected,stored)
 
 func face_pixels_intact(face: Dictionary) -> bool:
 	var original := Image.load_from_file(folder.path_join(face.ref.file))
 	var expected := Face.crop(original,face)
 	var stored := Image.load_from_file(folder.path_join(face.crop.file))
+	return same_pixels(expected,stored)
+
+static func same_pixels(expected: Image, stored: Image) -> bool:
 	if not expected or not stored or expected.is_empty() or stored.is_empty() or expected.get_size() != stored.get_size():
 		return false
 	# Decoders may represent equal PNG pixels with different channel formats.

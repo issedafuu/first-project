@@ -5,6 +5,7 @@ extends AcceptDialog
 const Multiview = preload("res://editor/multiview.gd")
 const Alignment = preload("res://editor/landmark_alignment.gd")
 const MultiviewDialog = preload("res://editor/multiview_dialog.gd")
+const MarkPatchDialog = preload("res://editor/mark_patch_dialog.gd")
 
 var panel
 var result_id: String
@@ -14,6 +15,7 @@ var record := {}
 var candidate_file := ""
 var frame_size := Vector2i.ZERO
 var ready_input := false
+var pending_input := false
 var annotations := {}
 var anchors: Array = []
 var anchors_frozen := false
@@ -37,6 +39,7 @@ var visible_button: Button
 var hidden_button: Button
 var remove_button: Button
 var check_button: Button
+var patch_button: Button
 
 func _init(owner_panel, candidate_id: String, role_slot: int, approved_ref: Dictionary):
 	panel = owner_panel
@@ -97,6 +100,8 @@ func _init(owner_panel, candidate_id: String, role_slot: int, approved_ref: Dict
 	remove_button = panel.host.action(right,"Не размечена · удалить",remove_mark)
 	check_button = panel.host.action(right,"Сравнить по опорам",calculate)
 	check_button.tooltip_text = "Сходство не утверждается автоматически. Диагностика не сохраняет разметку и не изменяет рисунки."
+	patch_button = panel.host.action(right,"Локальная правка…",open_patch)
+	patch_button.tooltip_text = "Только измеримая видимая метка. Прогноз не является автоматически безопасным местом для правки."
 	for label in [status,hint]:
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		body.add_child(label)
@@ -125,6 +130,7 @@ func recheck_input() -> bool:
 	var data: Dictionary = panel.book.landmark_review_input(result_id,slot,selected_ref)
 	if data.is_empty() or not data.reference is Image or not data.frame is Image:
 		ready_input = false
+		pending_input = false
 		reference_canvas.show_image(null)
 		candidate_canvas.show_image(null)
 		invalidate_report()
@@ -135,6 +141,7 @@ func recheck_input() -> bool:
 	var file_now: String = data.item.file
 	if not record.is_empty() and (actual != record or candidate_file != file_now or frame_size != size_now):
 		ready_input = false
+		pending_input = false
 		reference_canvas.show_image(null)
 		candidate_canvas.show_image(null)
 		invalidate_report()
@@ -157,6 +164,7 @@ func recheck_input() -> bool:
 		reference_canvas.marks = record.marks.duplicate(true)
 		candidate_canvas.marks = annotations.duplicate(true)
 	ready_input = true
+	pending_input = data.item.state == "pending"
 	refresh_labels()
 	refresh_controls()
 	return true
@@ -210,6 +218,7 @@ func refresh_controls():
 	yaw.editable = ready_input
 	yaw_confirm.disabled = not ready_input
 	check_button.disabled = not (ready_input and anchors_frozen and anchor_points_frozen and yaw_confirm.button_pressed)
+	patch_button.disabled = not (pending_input and selected and selected_label not in anchors and report.get("status") == "ok" and report.get("marks",{}).get(selected_label,{}).get("status") == "ok" and annotations.get(selected_label) != null and reference_visible)
 
 func invalidate_report():
 	report.clear()
@@ -319,3 +328,24 @@ func calculate():
 	hint.text = "База %.2f px · ошибка / база · круг — наблюдение, крест — прогноз." % report.basis_px
 	hint.tooltip_text = hint.text + " Скрытые, отсутствующие или несовместимые метки не получают числа."
 	refresh_labels()
+	refresh_controls()
+
+func open_patch():
+	if not recheck_input() or patch_button.disabled:
+		return null
+	var row: Dictionary = report.marks[selected_label]
+	var dialog = MarkPatchDialog.new(panel,result_id,slot,selected_ref,selected_label,row.observed,row.predicted)
+	dialog.copied.connect(finish_patch)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(1050,615))
+	return dialog
+
+func finish_patch(id: String):
+	panel.fill_results()
+	for i in panel.results.item_count:
+		if panel.results.get_item_metadata(i).id == id:
+			panel.results.select(i)
+			panel.show_result(i)
+			break
+	panel.message("Новая локальная копия на проверке. Исходник сохранён. Проверьте края, метку и сходство вручную.")
+	hide()

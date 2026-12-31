@@ -3,6 +3,7 @@ extends RefCounted
 # Author data is never embedded in a story node. Images are immutable, addressed
 # by content. Only the catalogue is replaced, using the project's backup writer.
 const SurfaceMap = preload("res://editor/skin.gd")
+const MarkPatch = preload("res://editor/mark_patch.gd")
 const Face = preload("res://editor/face.gd")
 const Multiview = preload("res://editor/multiview.gd")
 const Storage = preload("res://storage.gd")
@@ -218,22 +219,44 @@ static func valid(book) -> bool:
 			return false
 		if item.get("state") not in ["pending","accepted","rejected"] or not Face.checks_valid(item,jobs[item.job]):
 			return false
-		if item.has("skin_patch") and not item.has("parent"):
+		if (item.has("skin_patch") or item.has("mark_patch")) and not item.has("parent"):
 			return false
 		if item.has("parent"):
 			if not item.get("keep_mouth",false) is bool or not item.parent is String or not results.has(item.parent) or results[item.parent].job != item.job:
 				return false
 			var slot = item.get("slot")
-			if not float_revision(slot,jobs[item.job].cast.size()) or not slot or not jobs[item.job].cast[int(slot)-1].has("face"):
+			if not float_revision(slot,jobs[item.job].cast.size()) or not slot:
 				return false
-			if item.has("skin_patch"):
-				var owner: Dictionary = links[jobs[item.job].cast[int(slot)-1].key]
-				if not SurfaceMap.valid_patch(item.skin_patch,owner.face):
+			var role: Dictionary = jobs[item.job].cast[int(slot)-1]
+			var owner: Dictionary = links[role.key]
+			if item.has("mark_patch"):
+				# This is an independent local correction, not a combination of
+				# earlier face/skin transfer metadata. It needs no pinned face.
+				for conflict in ["skin_patch","marks","size","keep_mouth"]:
+					if item.has(conflict):
+						return false
+				if mark_patch_view(item.mark_patch,owner).is_empty():
 					return false
-			elif not Face.valid_marks(item):
-				return false
+			else:
+				if not role.has("face"):
+					return false
+				if item.has("skin_patch"):
+					if not SurfaceMap.valid_patch(item.skin_patch,owner.face):
+						return false
+				elif not Face.valid_marks(item):
+					return false
 		results[item.id] = item
 	return true
+
+# The approved reference and its visible label belong to the exact look
+# revision selected by the parent job (not merely a newer similar view).
+static func mark_patch_view(patch, look: Dictionary) -> Dictionary:
+	if not MarkPatch.valid_patch(patch) or patch.ref not in look.get("refs",[]):
+		return {}
+	for record in look.get("multiview",{}).get("views",[]):
+		if record.ref == patch.ref and Multiview.valid_view(record) and record.marks.get(patch.label) != null:
+			return record
+	return {}
 
 static func float_revision(value, maximum: int) -> bool:
 	return (value is float or value is int) and value >= 0 and value <= maximum and value == floor(value)
@@ -382,11 +405,33 @@ func new_derivatives_intact(next: Dictionary) -> bool:
 		if i >= start and item.has("parent"):
 			var parent: Dictionary = results[item.parent]
 			var role: Dictionary = jobs[item.job].cast[int(item.slot)-1]
-			var face: Dictionary = looks[role.key].face
-			if parent.state != "pending" or not derived_pixels_intact(item,parent,face):
+			var look: Dictionary = looks[role.key]
+			if parent.state != "pending":
+				return false
+			if item.has("mark_patch"):
+				# New copies never inherit a review decision. The history
+				# validator still permits an author to add checks afterwards.
+				if not item.get("checks",{}).is_empty() or not mark_patch_pixels_intact(item,parent,look):
+					return false
+			elif not derived_pixels_intact(item,parent,look.face):
 				return false
 		results[item.id] = item
 	return true
+
+# Replay only appended author-approved patch geometry from untouched parent
+# pixels. The annotated reference certifies the visible label, not a guessed
+# target position. A hash-valid arbitrary image is not a correction.
+func mark_patch_pixels_intact(item: Dictionary, parent: Dictionary, look: Dictionary) -> bool:
+	var patch: Dictionary = item.mark_patch
+	var record := mark_patch_view(patch,look)
+	if record.is_empty() or not multiview_view_intact(record) or not intact(parent.file) or not intact(item.file):
+		return false
+	var frame := Image.load_from_file(folder.path_join(parent.file))
+	if not frame or frame.is_empty() or frame.get_width() != patch.size[0] or frame.get_height() != patch.size[1]:
+		return false
+	var expected := MarkPatch.render(frame,patch)
+	var stored := Image.load_from_file(folder.path_join(item.file))
+	return same_pixels(expected,stored) and intact(record.ref.file) and intact(parent.file) and intact(item.file)
 
 func derived_pixels_intact(item: Dictionary, parent: Dictionary, face: Dictionary) -> bool:
 	for file in [parent.file,face.ref.file,face.crop.file]:

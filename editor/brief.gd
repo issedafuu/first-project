@@ -11,6 +11,7 @@ const GRAPHITE_PROMPT := """Чёрно-белая манга на тёплой �
 const FACE_VIEWS = ["Лицо","Анфас","Три четверти","Профиль"]
 const MultiViewGuide = preload("res://editor/multiview.gd")
 const MultiViewCalibration = preload("res://editor/multiview_calibration.gd")
+const LandmarkPatch = preload("res://editor/mark_patch.gd")
 
 static func requested_view(direction: String) -> String:
 	var hint := direction.to_lower()
@@ -473,6 +474,43 @@ func transfer_skin(id: String, slot: int, zone: String, points: Array, amount: f
 		return ""
 	var item := {"id":uid(),"job":pair.item.job,"file":ref.file,"state":"pending","notes":"",
 		"parent":id,"slot":slot,"skin_patch":patch}
+	var next := data.duplicate(true)
+	next.results.append(item)
+	return item.id if save(next) else ""
+
+# A local correction samples only the untouched candidate. The target is
+# chosen by the author, not inferred from a diagnostic or determined by an
+# approved reference's pixels. The selected label and reference identify the
+# immutable role under review; they never replace any source artwork.
+func move_landmark(id: String, slot: int, patch: Dictionary) -> String:
+	error = "Проверьте видимую метку, безопасную область кожи и три точки переноса"
+	if not LandmarkPatch.valid_patch(patch):
+		return ""
+	var input := landmark_review_input(id,slot,patch.ref)
+	if input.is_empty():
+		return ""
+	if input.item.state != "pending":
+		error = "Исправление доступно только для варианта на проверке"
+		return ""
+	if input.record.marks.get(patch.label) == null:
+		error = "Метка скрыта или не размечена в точном эталоне этой версии"
+		return ""
+	var frame: Image = input.frame
+	if int(patch.size[0]) != frame.get_width() or int(patch.size[1]) != frame.get_height():
+		error = "Размер фиксированной области не совпадает с исходным кандидатом"
+		return ""
+	var image := LandmarkPatch.render(frame,patch)
+	if image == null:
+		error = "Перенос не выполнен: проверьте границы, фон кожи и неперекрывающиеся участки"
+		return ""
+	var ref := save_image(image)
+	if ref.is_empty():
+		return ""
+	if ref.file == input.item.file:
+		error = "В исправлении нет изменённых пикселей"
+		return ""
+	var item := {"id":uid(),"job":input.item.job,"file":ref.file,"state":"pending","notes":"",
+		"parent":id,"slot":slot,"mark_patch":patch.duplicate(true)}
 	var next := data.duplicate(true)
 	next.results.append(item)
 	return item.id if save(next) else ""

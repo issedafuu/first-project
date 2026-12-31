@@ -1,7 +1,9 @@
 # T15+ · закреплённый портрет и сверка по ролям
 «Персонажи → Облики → Закрепить лицо…». Ревизии, PNG по трём меткам, приоритет лица с подбором ракурса и эмоций, сверка ролей, перенос черт в копию, проверка происхождения при выпуске. T16 — пропорции лица и склейка по глазам. См. docs/T15.md, docs/IDENTITY_ACCEPTANCE.md, docs/T16.md. Проверка — python tools/context.py --focus face и --verify.
 Далее художественная серия на согласованных портретах с разными ракурсами и светом, проверка окон Windows и обмен между авторами. T12 выполнен. T13–T14 отложены. E13 — текстовая версия в assets/story_projects/ne-po-puti.
-PASS Linux headless · 1fda2ad8ff44aee3
+
+Ветка редактора P5: сохранены навигация линейки, подписи звуков, поиск библиотеки и черновики замечаний по варианту. В «Совместить» стрелки двигают только верхний слой на 1 пиксель, Shift на 10. Изображения и ручная приёмка не меняются. Тест: test_identity.gd.
+PASS Linux headless · fc32bc12e2e482bd
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 face · Портреты и сверка лиц — editor/face.gd editor/face_canvas.gd editor/face_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd → test_face test_identity test_identity_generation test_identity_review test_identity_history test_blocking test_projects test_publish
 transfer · Перенос постановки — editor/transfer.gd editor/editor.gd editor/document.gd editor/writer.gd editor/blocking_dialog.gd visual/picture.gd → test_transfer test_writer test_frames test_camera test_keyframes test_blocking test_publish

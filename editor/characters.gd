@@ -32,6 +32,9 @@ var original := OptionButton.new()
 var reference := TextureRect.new()
 var candidate := TextureRect.new()
 var notes := LineEdit.new()
+# Unsubmitted feedback belongs to one candidate and only to this dialog.
+var review_drafts := {}
+var draft_result := ""
 var prompt := TextEdit.new()
 var style := OptionButton.new()
 var styles := ItemList.new()
@@ -544,6 +547,7 @@ func review_page(row):
 	picture(pair,reference)
 	picture(pair,candidate)
 	field(right,notes,"Замечания для повторной генерации")
+	notes.tooltip_text = "До решения черновик замечаний доступен в этом окне отдельно для каждого варианта."
 	right.add_child(controls)
 	accept_button = host.action(controls,"Принять в библиотеку",request_accept)
 	reject_button = host.action(controls,"Отклонить",decide.bind(false))
@@ -617,8 +621,17 @@ func show_reference(i: int):
 		load_image(reference,review_files[i].file)
 	update_review_controls()
 
+func remember_review():
+	if draft_result:
+		if notes.text.is_empty():
+			review_drafts.erase(draft_result)
+		else:
+			review_drafts[draft_result] = notes.text
+	draft_result = ""
+
 func fill_results():
 	inspect_face.disabled = true
+	remember_review()
 	results.clear()
 	candidate.texture = null
 	active_result = ""
@@ -639,6 +652,7 @@ func fill_results():
 		update_review_controls()
 
 func show_result(i: int):
+	remember_review()
 	results.select(i)
 	var item: Dictionary = results.get_item_metadata(i)
 	if item.id != active_result:
@@ -646,8 +660,9 @@ func show_result(i: int):
 		active_result = item.id
 		for checked in item.get("checks",{}):
 			reviewed_slots[int(checked)] = true
-	notes.text = item.notes
 	notes.editable = item.state == "pending"
+	draft_result = item.id if notes.editable else ""
+	notes.text = review_drafts.get(draft_result,item.notes)
 	load_image(candidate,item.file)
 	if item.state == "accepted":
 		message("В библиотеке проекта — "+Brief.asset(item))
@@ -729,6 +744,8 @@ func decide(accept: bool):
 	if not book.review(item.id,accept,notes.text):
 		message(book.error)
 		return
+	draft_result = ""
+	review_drafts.erase(item.id)
 	fill_results()
 	results.select(i)
 	show_result(i)
@@ -765,11 +782,13 @@ func compare():
 		message("Выберите эталон и результат для сравнения")
 		return null
 	var dialog := AcceptDialog.new()
-	dialog.title = "Совмещение · перетащите верхний рисунок мышью"
+	dialog.title = "Совмещение · мышь или стрелки · Shift: шаг 10"
 	var body := VBoxContainer.new()
 	dialog.add_child(body)
 	var frame := ColorRect.new()
 	frame.color = Color("101520")
+	frame.focus_mode = Control.FOCUS_ALL
+	frame.tooltip_text = "Перетащите рисунок или выберите область клавишей Tab. Стрелки: 1 пиксель; Shift + стрелки: 10."
 	frame.clip_contents = true
 	frame.custom_minimum_size = Vector2(760,350)
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -786,7 +805,18 @@ func compare():
 	top.texture = candidate.texture
 	frame.gui_input.connect(func(event):
 		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			top.position += event.relative)
+			top.position += event.relative
+		elif event is InputEventKey and event.pressed and frame.has_focus():
+			if event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
+				return
+			var step := 10 if event.shift_pressed else 1
+			match event.keycode:
+				KEY_LEFT: top.position.x -= step
+				KEY_RIGHT: top.position.x += step
+				KEY_UP: top.position.y -= step
+				KEY_DOWN: top.position.y += step
+				_: return
+			frame.accept_event())
 	var row = line(body)
 	caption(row,"Видимость")
 	var opacity := HSlider.new()

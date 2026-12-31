@@ -80,6 +80,7 @@ func _ready():
 	add_child(footer)
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	footer.add_child(info)
+	action(footer,"Библиотека",show_library)
 	action(footer,"Найти сцену",navigate).tooltip_text = "Ctrl+F"
 	action(footer,"Проверить сюжет",check_story)
 	draw_all()
@@ -497,3 +498,9 @@ func _shortcut_input(event):
 			KEY_S: save_doc()
 			_: return
 		get_viewport().set_input_as_handled()
+
+func show_library():
+	var dialog = preload("res://editor/library.gd").new(self)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(850,505))
+	return dialog

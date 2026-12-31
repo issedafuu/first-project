@@ -12,7 +12,7 @@ TOPICS = {
     "story": ("Ветвление и повторы", "story.gd validate.gd editor/rule.gd tools/trace.gd", "test test_rules test_save test_audit"),
     "graph": ("Карточки и поиск", "editor/editor.gd editor/document.gd editor/navigator.gd", "test_editor test_navigation test_rules"),
     "audit": ("Маршруты", "editor/audit.gd editor/report.gd tools/audit.gd", "test_audit test_rules"),
-    "project": ("Проекты и перенос", "editor/catalog.gd editor/projects.gd editor/media.gd storage.gd", "test_projects test_publish test_editor test_media"),
+    "project": ("Проекты и перенос", "editor/catalog.gd editor/projects.gd editor/media.gd editor/library.gd storage.gd", "test_projects test_publish test_editor test_media"),
     "reader": ("Чтение и профиль", "main.gd reader/stage.gd reader/profile.gd reader/menu.gd", "test_reader test_save test"),
     "shot": ("Постановка", "visual/art.gd visual/picture.gd visual/dialogue.gd editor/composer.gd", "test_visual test_composer test_camera"),
     "motion": ("Анимация и свет", "visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd", "test_frames test_light test_camera"),

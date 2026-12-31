@@ -40,6 +40,45 @@ func run():
 	assert(doc.nodes.b.audio.music.clip == "a.wav" and doc.nodes.b.shot.front == "new.png")
 	doc.undo()
 	assert(doc.nodes == nodes and doc.selected == "b")
+	var editor = preload("res://editor/editor.tscn").instantiate()
+	editor.path = temp+"/dummy.json"
+	editor.asset_root = temp
+	editor.doc = doc
+	root.add_child(editor)
+	var dialog = editor.show_library()
+	await process_frame
+	await process_frame
+	assert(dialog.size.x <= 1070 and dialog.size.y < 580)
+	assert(dialog.files.item_count == 5 and dialog.current.ref == "art/a.png")
+	dialog.group.select(3)
+	dialog.filter()
+	assert(dialog.files.item_count == 2 and dialog.scenes.item_count == 2)
+	dialog.replacements.select(1)
+	dialog.replace_selected()
+	assert(doc.nodes.b.shot.front == "new.png" and dialog.files.item_count == 1)
+	dialog.group.select(1)
+	dialog.filter()
+	assert(dialog.preview.texture.get_size() == Vector2(8,8))
+	dialog.group.select(2)
+	dialog.filter()
+	dialog.files.select(1)
+	dialog.select(1)
+	dialog.toggle()
+	assert(dialog.audio.playing and dialog.listen.visible)
+	dialog.query.text = "a.wav"
+	dialog.filter()
+	assert(not dialog.audio.playing and dialog.files.item_count == 1)
+	dialog.import_files(PackedStringArray([temp+"/art/new.png",temp+"/audio/new.wav"]))
+	assert(FileAccess.file_exists(temp+"/art/new-1.png") and FileAccess.file_exists(temp+"/audio/new-1.wav"))
+	dialog.scenes.select(0)
+	dialog.locate()
+	assert(doc.selected == "start" and not dialog.visible)
+	editor.undo()
+	assert(doc.nodes == nodes)
+	editor.queue_free()
+	await process_frame
+	await process_frame
+	await create_timer(.35).timeout
 	for dir in ["art","audio"]:
 		for file in DirAccess.get_files_at(temp+"/"+dir):
 			assert(DirAccess.remove_absolute(temp+"/"+dir+"/"+file) == OK)

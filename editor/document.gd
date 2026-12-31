@@ -47,6 +47,9 @@ func replace(data: Dictionary):
 
 func add_node(pos: Vector2) -> String:
 	_begin()
+	return _allocate(pos)
+
+func _allocate(pos: Vector2) -> String:
 	var i := 1
 	while nodes.has("scene_%d" % i):
 		i += 1
@@ -91,11 +94,15 @@ func link(target: String, index := -1):
 			edges[index].to = target
 		return
 	_begin()
+	_append_edge(node,target,"Далее")
+
+func _append_edge(node: Dictionary, target: String, label: String):
+	var edges: Array = node.get("choices",[])
 	var i := 1
 	while edges.any(func(e): return e.id == "option_%d" % i):
 		i += 1
 	node.erase("continue")
-	edges.append({"id":"option_%d" % i, "label":"Далее", "to":target})
+	edges.append({"id":"option_%d" % i, "label":label, "to":target})
 	node.choices = edges
 
 func unlink(index: int):
@@ -227,3 +234,56 @@ func duplicate_scene(pos: Vector2) -> String:
 func caption(id: String) -> String:
 	var title: String = nodes[id].get("title","").strip_edges()
 	return title + "  ·  " + id if title else id
+
+# A continuous shot keeps the cast and loops. Entrance effects, one-shots
+# and track automation belong to the original cut only.
+static func presentation(source: Dictionary, full: bool) -> Dictionary:
+	var result := {}
+	if source.has("shot"):
+		var shot: Dictionary = source.shot.duplicate(true)
+		result.shot = shot
+		if not full and shot.has("motion"):
+			var motion: Dictionary = shot.motion
+			for key in ["reveal","entry","entry_seconds"]:
+				motion.erase(key)
+			if motion.has("camera"):
+				var last: Dictionary = motion.camera.back().duplicate()
+				last.at = 0
+				var hold := last.duplicate()
+				hold.at = 1
+				motion.camera = [last,hold]
+	if source.has("audio"):
+		var audio: Dictionary = source.audio.duplicate(true)
+		if not full:
+			audio.erase("cues")
+			for key in ["music","bed","air"]:
+				if audio.has(key) and audio[key].get("curve",[]):
+					audio[key].gain = audio[key].get("gain",.65)*audio[key].curve.back().gain
+					audio[key].erase("curve")
+		if full or audio.has("music") or audio.has("bed") or audio.has("air"):
+			result.audio = audio
+	return result
+
+func append_lines(rows: Array, positions: Array, label: String, copy_mode: int, automatic: bool) -> Array:
+	if rows.is_empty() or rows.size() > 64 or rows.size() != positions.size() or label.strip_edges().is_empty():
+		return []
+	for row in rows:
+		if not row is Dictionary or not row.get("text") is String or row.text.strip_edges().is_empty() or not row.get("speaker","") is String:
+			return []
+	var style := presentation(nodes[selected],copy_mode == 2) if copy_mode else {}
+	var ids := []
+	_begin()
+	for i in rows.size():
+		var previous: Dictionary = nodes[selected]
+		var id := _allocate(positions[i])
+		var node: Dictionary = nodes[id]
+		node.text = rows[i].text
+		if rows[i].get("speaker","") != "":
+			node.speaker = rows[i].speaker
+		node.merge(style.duplicate(true))
+		_append_edge(previous,id,label if i == 0 else "Далее")
+		if automatic and previous.choices.size() == 1:
+			previous["continue"] = true
+		ids.append(id)
+	selected = ids.front()
+	return ids

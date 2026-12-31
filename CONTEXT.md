@@ -1,10 +1,10 @@
-# T11 · визуальная камера
-«Постановка кадра» → «Ключи камеры…». До 32 ключей за минуту, перетаскивание и удержание, возврат к простому режиму. test_keyframes.gd покрывает преобразование, редактор и шкалу.
-Далее T12 — ввод последовательности реплик и повторное использование постановки. План T10–T14 в MASTER_PLAN.md. Windows GUI и E13 открыты.
-PASS Linux headless · a83435226ede5a2f
+# T12 · быстрый ввод диалога
+«+ Реплики после сцены» создаёт до 64 карточек с предпросмотром и тремя вариантами переноса постановки. test_writer.gd проверяет разбор, сохранение веток, автоматические переходы и единую отмену.
+Далее повторное использование постановки между существующими сценами и непрерывность анимации, затем T13. Windows GUI и E13 открыты.
+PASS Linux headless · d51987ee73fbdcf0
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 story · Ветвление и повторы — story.gd validate.gd editor/rule.gd tools/trace.gd → test test_rules test_save test_audit
-graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd → test_editor test_navigation test_rules
+graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd → test_editor test_navigation test_rules test_writer
 audit · Маршруты — editor/audit.gd editor/report.gd tools/audit.gd → test_audit test_rules
 project · Проекты и перенос — editor/catalog.gd editor/projects.gd editor/media.gd editor/library.gd editor/recovery.gd storage.gd → test_projects test_publish test_editor test_media test_recovery
 reader · Чтение и профиль — main.gd reader/stage.gd reader/profile.gd reader/menu.gd → test_reader test_save test
@@ -14,4 +14,4 @@ timeline · Шкала и звук — editor/timeline.gd editor/ruler.gd editor
 release · Выпуск — editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd → test_standalone test_publish
 perf · Профиль — tools/measure.py tools/bench.gd tools/texture_bench.gd tools/context.py → test_camera test_frames test_textures
 План MASTER_PLAN.md · авторы docs/AUTHORS.md · замеры docs/T5.md
-22 тестов Godot + аудит и 2 пути. Поиск также по ID в demo.json.
+23 тестов Godot + аудит и 2 пути. Поиск также по ID в demo.json.

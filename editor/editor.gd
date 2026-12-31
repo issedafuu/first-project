@@ -267,6 +267,7 @@ func inspect_scene():
 		report())
 	pane.add_child(title)
 	action(pane, "▶   Играть отсюда", play_selected)
+	action(pane, "+ Реплики после сцены", write_lines)
 	action(pane, "Постановка кадра", compose)
 	action(pane, "Звук и время", open_timeline)
 	var edges: Array = node.get("choices", [])
@@ -541,4 +542,13 @@ func show_library():
 	var dialog = preload("res://editor/library.gd").new(self)
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(850,505))
+	return dialog
+
+func write_lines():
+	var dialog = preload("res://editor/writer.gd").new(self)
+	add_child(dialog)
+	dialog.added.connect(func(id):
+		draw_all("Реплики добавлены. Вся последовательность отменяется одним действием.")
+		locate.call_deferred(id))
+	dialog.popup_centered(Vector2i(850,510))
 	return dialog

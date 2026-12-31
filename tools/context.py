@@ -10,7 +10,7 @@ os.chdir(root)
 # Labels keep the offline handoff useful even when there is no shell.
 TOPICS = {
     "story": ("Ветвление и повторы", "story.gd validate.gd editor/rule.gd tools/trace.gd", "test test_rules test_save test_audit"),
-    "graph": ("Карточки и поиск", "editor/editor.gd editor/document.gd editor/navigator.gd", "test_editor test_navigation test_rules"),
+    "graph": ("Карточки и поиск", "editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd", "test_editor test_navigation test_rules test_writer"),
     "audit": ("Маршруты", "editor/audit.gd editor/report.gd tools/audit.gd", "test_audit test_rules"),
     "project": ("Проекты и перенос", "editor/catalog.gd editor/projects.gd editor/media.gd editor/library.gd editor/recovery.gd storage.gd", "test_projects test_publish test_editor test_media test_recovery"),
     "reader": ("Чтение и профиль", "main.gd reader/stage.gd reader/profile.gd reader/menu.gd", "test_reader test_save test"),
@@ -160,6 +160,7 @@ def verify():
         ("test_light.gd", [], "PASS light and transitions"),
         ("test_rules.gd", [], "PASS delayed rules"),
         ("test_navigation.gd", [], "PASS graph navigation"),
+        ("test_writer.gd", [], "PASS writer sequence"),
         ("test_visual.gd", [], "PASS visual stage"),
         ("test_composer.gd", [], "PASS shot composer"),
         ("test_camera.gd", [], "PASS camera and replay"),

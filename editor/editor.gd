@@ -110,10 +110,14 @@ func _ready():
 		recovery.attach(path,doc)
 
 func checkpoint():
-	if recovered:
+	# A recovered branch can journal edits without replacing the project itself.
+	if recovered and not recovery.conflict:
 		return
 	if not recovery.checkpoint(doc):
-		report("Не удалось записать копию для восстановления. Сохраните проект.")
+		if recovered:
+			report("Не удалось обновить копию восстановления. Сохраните текущий проект как новый.")
+		else:
+			report("Не удалось записать копию для восстановления. Сохраните проект.")
 
 func set_title(value: String):
 	project_title = value

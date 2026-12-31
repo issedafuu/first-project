@@ -99,6 +99,86 @@ func geometry():
 	stage.view.fov = NAN
 	assert(not Model.valid(stage,{}))
 
+func check_return_view(stage):
+	var renderer := Renderer.new()
+	stage.apply_set(1)
+	stage.add_actor()
+	stage.select_actor(0)
+	stage.sliders.orbit.value = -63
+	stage.sliders.roll.value = 9
+	var master: Dictionary = stage.state.view.duplicate()
+	var pixels := renderer.render(stage.state,320).get_data()
+	assert(stage.return_view_button.disabled)
+	for angle in [45.0,90.0]:
+		stage.face_angle(angle)
+		assert(not stage.return_view_button.disabled and not stage.eye_button.button_pressed)
+		stage.return_view()
+		assert(stage.state.view == master)
+	stage.focus(true)
+	assert(not stage.return_view_button.disabled)
+	assert(renderer.render(stage.state,320).get_data() != pixels)
+	stage.select_actor(1)
+	stage.focus(false)
+	stage.focus(true)
+	stage.return_view_button.pressed.emit()
+	assert(stage.return_view_button.disabled and stage.state.view == master)
+	assert(renderer.render(stage.state,320).get_data() == pixels)
+
+	# Return only the lens/transform. Direction and pose edits made in close-up survive.
+	stage.focus(false)
+	stage.sliders.azimuth.value = 82
+	stage.sliders.nod.value = -12
+	stage.return_view_button.pressed.emit()
+	master.azimuth = 82.0
+	assert(stage.state.view == master and stage.state.actors[1].nod == -12)
+	stage.focus(true)
+	stage.wide()
+	assert(stage.return_view_button.disabled and stage.state.view.orbit == Model.VIEW.orbit[4])
+	stage.focus(true)
+	stage.apply_set(2)
+	assert(stage.return_view_button.disabled)
+	stage.focus(false)
+	stage.restore()
+	assert(stage.return_view_button.disabled and stage.state.set_id == 1)
+
+# Eye match cuts must remain aligned while editing the selected mannequin.
+func check_live_match(stage):
+	stage.apply_set(0)
+	stage.eye_button.button_pressed = true
+	stage.eye_button.pressed.emit()
+	assert(stage.eye_button.button_pressed and stage.following_eyes)
+	var render := Renderer.new()
+	for change in [["eye_spacing",1.20],["height",1.50],["nod",21],["head",-35],["z",0.30]]:
+		stage.sliders[change[0]].value = change[1]
+		render.render(stage.state,320)
+		var a: Dictionary = stage.state.actors[0]
+		for side in [-1,1]:
+			var point := Model.head_center(a)+Model.head_axes(a)*Model.eye_offset(a,side)
+			var screen := render.project(render.camera*render.local*point)
+			var target := Vector3(160+side*69.35,90,screen.z)
+			if screen.distance_to(target) >= 0.1:
+				printerr("eye anchor drift after ",change[0],": ",screen.distance_to(target)," pixels")
+				quit(1)
+				return
+	stage.eye_button.button_pressed = false
+	stage.eye_button.pressed.emit()
+	var released: Dictionary = stage.state.view.duplicate()
+	stage.sliders.height.value = 1.8
+	assert(stage.state.view == released)
+	stage.focus(true)
+	stage.sliders.roll.value = 11
+	assert(not stage.eye_button.button_pressed)
+	var manual: Dictionary = stage.state.view.duplicate()
+	stage.sliders.eye_spacing.value = 0.85
+	assert(stage.state.view == manual)
+	stage.focus(true)
+	stage.select_actor(0)
+	assert(not stage.eye_button.button_pressed)
+	stage.focus(true)
+	stage.return_view()
+	assert(not stage.eye_button.button_pressed and stage.state.view == Model.preset(0).view)
+	stage.apply_set(0)
+
 func run():
 	geometry()
 	var temp := "user://blocking-"+Brief.uid()
@@ -117,6 +197,8 @@ func run():
 	await process_frame
 	await process_frame
 	assert(stage.visible and stage.size.x <= 1070 and stage.size.y <= 590)
+	check_return_view(stage)
+	check_live_match(stage)
 	stage.apply_set(1)
 	stage.apply_set(2)
 	stage.restore()
@@ -160,7 +242,7 @@ func run():
 	await process_frame
 	panel = editor.show_characters()
 	stage = panel.open_blocking()
-	assert(stage.state.actors[0].nod == 11)
+	assert(stage.state.actors[0].nod == 11 and stage.return_view_button.disabled)
 	assert(is_equal_approx(stage.sliders.eye_spacing.value,1.15))
 	assert(not stage.reuse_face())
 	assert(Renderer.new().render(stage.state,1280).get_data() == image.get_data())
@@ -228,11 +310,14 @@ func run():
 	panel = editor.show_characters()
 	stage = panel.open_blocking()
 	assert(stage.saved_scenes().keys() == ["start"])
+	stage.face_angle(90.0)
+	assert(not stage.return_view_button.disabled)
 	var picker = stage.choose_stage()
 	await process_frame
 	assert(picker.results.item_count == 1)
 	picker.confirmed.emit()
 	picker.hide()
+	assert(stage.return_view_button.disabled and not stage.eye_button.button_pressed)
 	assert(stage.state.actors.size() == 2 and stage.state.actors[1].head == -12)
 	assert(is_equal_approx(stage.state.actors[1].face.face_width,1.1))
 	stage.restore()

@@ -1,7 +1,9 @@
 # После E12 · Godot 4.8
 tools/context.py — обратные зависимости, короткий статус, изолированные параллельные прогоны Linux. План T1–T5 в MASTER_PLAN.md.
 Далее T1 — разделить user://art и audio для именованных проектов, сохранить совместимость draft.json. Windows GUI и сюжет E13 открыты.
-PASS Linux headless · 6a95f0e5c414db99
+
+Review стенда: `tools/bench.gd` отличает первый проход каждой ветки от повторов и завершает замер с ошибкой при отклонении от маршрута. См. методику в docs/E12.md.
+PASS Linux headless · 88e780f9f35f18ad
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28
@@ -21,7 +23,7 @@ sound/library.gd path_ok@10 range_ok@13 valid_clip@16 check@25 decode@41 stream_
 sound/mixer.gd 13 функций (поиск по имени файла) → sound/library.gd
 tools/audit.gd _initialize@3 → demo.json, editor/audit.gd, storage.gd
 tools/bake.gd _initialize@6 → GODOT-NOTICES.txt, prepared, prepared/%s.res, sound/library.gd, visual/art.gd
-tools/bench.gd _initialize@4 percentile@7 run@12 → main.tscn
+tools/bench.gd _initialize@9 percentile@12 finish@17 run@24 → main.tscn
 tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
 visual/art.gd svg@77 raster@121
 visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25

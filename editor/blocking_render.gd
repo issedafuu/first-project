@@ -13,6 +13,16 @@ var light: Vector3
 var power: float
 var depth := PackedFloat32Array()
 var image: Image
+# Opt-in buffers for the light study. The ordinary colour reference keeps
+# its old shading, contact oval and memory footprint.
+enum Surface { SKY, FLOOR, ROOM, CITY, OBJECT, CLOTH, SKIN, EYE }
+var depth_only := false
+var capture := false
+var geometric := false
+var normals_buffer := PackedVector3Array()
+var surfaces := PackedByteArray()
+var surface := Surface.SKY
+var plane_normal := Vector3.ZERO
 var local := Transform3D.IDENTITY
 
 func render(state: Dictionary, size := 640) -> Image:
@@ -28,6 +38,11 @@ func render(state: Dictionary, size := 640) -> Image:
 	image = Image.create_empty(width,height,false,Image.FORMAT_RGB8)
 	depth.resize(width*height)
 	depth.fill(1e6)
+	if capture:
+		normals_buffer.resize(width*height)
+		normals_buffer.fill(Vector3.ZERO)
+		surfaces.resize(width*height)
+		surfaces.fill(Surface.SKY)
 	local = Transform3D.IDENTITY
 	for y in height:
 		var col := Color("242e40").lerp(Color("8795a2"),float(y)/height)
@@ -76,7 +91,11 @@ func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDE
 				if t > NEAR and t < depth[offset+x]:
 					depth[offset+x] = t
 					var normal := (normals*(o+ray*t)).normalized()
-					image.set_pixel(x,y,shade(color,normal))
+					if not depth_only:
+						image.set_pixel(x,y,shade(color,normal))
+					if capture:
+						normals_buffer[offset+x] = normal
+						surfaces[offset+x] = surface
 			ray += dx
 
 func project(p: Vector3) -> Vector3:
@@ -105,7 +124,11 @@ func triangle(a: Vector3,b: Vector3,c: Vector3,col: Color):
 				var distance := 1.0/maxf(0.000001,a.z+s*u.z+t*v.z)
 				if distance < depth[idx]:
 					depth[idx] = distance
-					image.set_pixel(x,y,col)
+					if not depth_only:
+						image.set_pixel(x,y,col)
+					if capture:
+						normals_buffer[idx] = plane_normal
+						surfaces[idx] = surface
 			idx += 1
 			s += ds
 			t += dt
@@ -136,11 +159,14 @@ func box(center: Vector3, dimensions: Vector3, color: Color):
 		var j := (axis+2)%3
 		var u := tr.basis[i]*half[i]
 		var v := tr.basis[j]*half[j]
-		face([middle-u-v,middle+u-v,middle+u+v,middle-u+v],shade(color,(local.basis*normal).normalized()))
+		plane_normal = (local.basis*normal).normalized()
+		face([middle-u-v,middle+u-v,middle+u+v,middle-u+v],shade(color,plane_normal))
 
 func setting(id: int):
+	surface = Surface.FLOOR
 	box(Vector3(0,-0.05,0),Vector3(18,0.1,18),Color("707987"))
 	if id == 1:
+		surface = Surface.ROOM
 		var wall := Color("b0b3b0")
 		box(Vector3(0,0.45,-1.32),Vector3(7,0.9,0.18),wall)
 		box(Vector3(0,2.95,-1.32),Vector3(7,1.1,0.18),wall)
@@ -148,10 +174,12 @@ func setting(id: int):
 			box(Vector3(side*2.35,1.65,-1.32),Vector3(2.3,1.5,0.18),wall)
 		box(Vector3(0,0.92,-1.2),Vector3(2.7,0.055,0.38),Color("ded9cd"))
 		box(Vector3(0,1.65,-1.32),Vector3(0.055,1.5,0.07),Color("dcd6c8"))
+		surface = Surface.CITY
 		for i in range(-6,7):
 			var h := 1.2+0.6*sin(i*3.4)
 			box(Vector3(i*1.1,h/2,-5.7),Vector3(1,h,1),Color("8090a3"))
 	if id == 2:
+		surface = Surface.OBJECT
 		var desk := Color("b2a696")
 		box(Vector3(0,0.73,0.72),Vector3(1.54,0.055,0.68),desk)
 		for x in [-0.69,0.69]:
@@ -172,7 +200,9 @@ func figure(a: Dictionary):
 	var trunk := Basis(Vector3.RIGHT,deg_to_rad(a.bend))
 	var head := Model.head_axes(a)
 	var skull := Model.head_center(a)
-	ellipsoid(Vector3(0,0.005,0.03),Vector3(0.38,0.009,0.29+absf(a.stride)/100.0),Color("454d5c"))
+	if not geometric:
+		ellipsoid(Vector3(0,0.005,0.03),Vector3(0.38,0.009,0.29+absf(a.stride)/100.0),Color("454d5c"))
+	surface = Surface.OBJECT
 	if a.pose == 2:
 		var chair := Color("646b7a")
 		box(Vector3(0,0.398,-0.015),Vector3(0.48,0.052,0.46),chair)
@@ -180,9 +210,11 @@ func figure(a: Dictionary):
 		for x in [-0.195,0.195]:
 			for z in [-0.19,0.17]:
 				box(Vector3(x,0.19,z),Vector3(0.037,0.38,0.037),chair)
+	surface = Surface.CLOTH
 	ellipsoid(hip,Vector3(0.176,0.134,0.119),col)
 	ellipsoid(hip+trunk.y*0.19,Vector3(0.145,0.214,0.099),joint,trunk)
 	ellipsoid(hip+trunk.y*0.373,Vector3(0.213,0.21,0.128),col,trunk)
+	surface = Surface.SKIN
 	limb(hip+trunk.y*0.50,skull-head.y*0.065,0.066,joint)
 	var length := Model.face_value(a,"face_length")
 	var breadth := Model.face_value(a,"face_width")
@@ -191,8 +223,11 @@ func figure(a: Dictionary):
 	ellipsoid(skull+head*Vector3(0,-0.044*length,0.041),Vector3(0.086*Model.face_value(a,"jaw_width"),0.082*length,0.079),col,head)
 	ellipsoid(skull+head*Vector3(0,-0.018*length,0.111+0.008*nose),Vector3(0.018,0.03*length,0.022*nose),col,head)
 	for sign_side: int in [-1,1]:
+		surface = Surface.SKIN
 		ellipsoid(skull+head*Vector3(0.099*sign_side*breadth,-0.012*length,0),Vector3(0.013,0.029,0.021),joint,head)
+		surface = Surface.EYE
 		ellipsoid(skull+head*Model.eye_offset(a,sign_side),Vector3(0.019,0.005,0.008),joint.darkened(0.43),head)
+		surface = Surface.CLOTH
 		var leg := hip+Vector3(sign_side*0.092,0,0)
 		var foot := Vector3(leg.x,0.10,0)
 		var knee := leg+Vector3.DOWN.rotated(Vector3.RIGHT,-sign_side*deg_to_rad(a.stride))*0.42
@@ -214,4 +249,5 @@ func figure(a: Dictionary):
 		limb(shoulder,elbow,0.066,col)
 		ellipsoid(elbow,Vector3.ONE*0.052,joint)
 		limb(elbow,wrist,0.054,col)
+		surface = Surface.SKIN
 		ellipsoid(wrist-lower.y*0.058,Vector3(0.041,0.088,0.036),col,lower)

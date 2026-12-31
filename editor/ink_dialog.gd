@@ -11,6 +11,9 @@ var metrics := []
 var advice := Label.new()
 var worker := Thread.new()
 var error := Label.new()
+var probes := {}
+var frame: Image
+var measure_button: Button
 
 func _init(owner_panel, candidate: Dictionary):
 	panel = owner_panel
@@ -81,9 +84,26 @@ func _init(owner_panel, candidate: Dictionary):
 		for label in metrics:
 			label.text = "—"
 		return
+	frame = pictures[1]
+	probes = entry.get("ink_check",{}).get("probes",{}).duplicate(true)
+	measure_button = add_button("Свет и тень · %d" % probes.size(),true,"probe")
+	custom_action.connect(func(_name): open_probe())
 	advice.text = "Подсказки по тону и резкости. Нажмите на рисунок для увеличения."
 	if worker.start(compute.bind(pictures)) != OK:
 		display(compute(pictures))
+
+func open_probe():
+	var guide := ""
+	for ref in job.files:
+		if ref.get("reference_role") == "ink_light":
+			guide = ref.file
+	var probe := Ink.Probe.new(panel,frame,probes,entry.state != "pending",guide)
+	add_child(probe)
+	probe.confirmed.connect(func():
+		probes = probe.points.duplicate(true)
+		measure_button.text = "Свет и тень · %d" % probes.size())
+	probe.popup_centered(Vector2i(984,552))
+	return probe
 
 static func compute(images: Array) -> Array:
 	return images.map(Proof.measure)
@@ -106,7 +126,7 @@ func _exit_tree():
 func commit():
 	if entry.state == "pending":
 		var marks := controls.map(func(menu): return Ink.VALUES[menu.selected])
-		if not panel.book.confirm_ink(entry.id,marks):
+		if not panel.book.confirm_ink(entry.id,marks,probes):
 			error.text = panel.book.error
 			return
 		panel.fill_results()

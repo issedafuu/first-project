@@ -64,10 +64,14 @@ func run():
 	for i in Brief.Ink.PLANS.size():
 		var brief := book.build(id,"start","A",cast,[],0,false,i)
 		assert(brief.ink.plan == i and brief.ink.version == 1)
-		assert(brief.prompt.contains(Brief.Ink.DIRECTIONS[i]) and brief.prompt.contains(Brief.Ink.RULES))
+		assert(brief.prompt.contains(Brief.Ink.CITY) and not brief.prompt.contains("Оставь лицо светлым") and brief.prompt.contains(Brief.Ink.DIRECTIONS[i].trim_prefix("Оставь лицо светлым. ")) and brief.prompt.contains(Brief.Ink.RULES))
 		assert(brief.files.size()==3 and brief.files[0].file==face.file)
 		assert(brief.files[1].file==pair[0] and brief.files[2].file==pair[1])
 	var job := book.build(id,"start","A",cast)
+	var legacy := job.duplicate(true)
+	legacy.ink.erase("city")
+	legacy.prompt = Brief.Ink.direction(1,0,[job.files[1].name,job.files[2].name])
+	assert(Brief.Ink.valid_job(book.data,legacy))
 	assert(book.export_job(temp,job) != "")
 	for change in ["prompt","version","missing","swap","tag","plan"]:
 		var corrupt := book.data.duplicate(true)
@@ -127,9 +131,18 @@ func run():
 	panel.ink_plan.select(2)
 	panel.direction.text = "Анфас"
 	panel.add_role()
+	var stage = panel.open_blocking()
+	stage.apply_set(1)
+	stage.set_key(0)
+	assert(stage.volume_mode.selected==1 and stage.state.view.azimuth==162)
+	stage.send()
+	await process_frame
+	assert(panel.extras.size()==1 and panel.extras[0].has("light_guide"))
 	panel.goal.text = "Кадр"
 	panel.export_task(temp)
 	assert(panel.current_job().ink.plan == 2)
+	assert(panel.current_job().files[2].reference_role == "ink_light")
+	assert(panel.current_job().prompt.contains(Brief.Ink.light_note(panel.current_job().files[2].name)))
 	panel.submit(temp+"/3.png")
 	await process_frame
 	var result := str(panel.current_result().id)
@@ -141,6 +154,14 @@ func run():
 	assert(dialog.size.x<=1070 and dialog.size.y<=590)
 	dialog.commit()
 	assert(dialog.visible and dialog.error.text != "")
+	var probe = dialog.open_probe()
+	await process_frame
+	assert(probe.size.x <= 1070 and probe.size.y <= 590)
+	probe.canvas.marks = [[12,12],[80,40]]
+	probe.changed()
+	probe.confirmed.emit()
+	probe.hide()
+	assert(dialog.probes.has("Лицо"))
 	for menu in dialog.controls:
 		menu.select(1)
 	dialog.controls[3].select(2)
@@ -149,12 +170,16 @@ func run():
 	dialog.commit()
 	await process_frame
 	assert(panel.notes.text == "draft")
+	assert(is_equal_approx(Brief.new(root_dir).data.results.back().ink_check.probes["Лицо"][1][1],40.0/120))
+	var wrong: Dictionary = panel.book.data.duplicate(true)
+	wrong.results.back().ink_check.probes["Лицо"][0][0] = -1
+	assert(not Brief.valid(wrong))
 	assert(panel.accept_button.disabled and not panel.book.review(result,true,""))
 	panel.retry_job(temp)
 	var correction: Dictionary = panel.current_job()
 	assert(correction.ink.plan == 2 and correction.prompt.contains(Brief.Ink.CHECKS[3]))
 	assert(correction.ink_correction == Brief.Ink.FIX+Brief.Ink.CHECKS[3]+".")
-	assert(correction.files.size()==4 and correction.files.back().view=="Исправляемый кадр")
+	assert(correction.files.size()==6 and correction.files.back().view=="Исправляемый кадр")
 	panel.submit(temp+"/3.png")
 	assert(not panel.current_result().has("ink_check"))
 	var invalid: Dictionary = panel.book.data.duplicate(true)

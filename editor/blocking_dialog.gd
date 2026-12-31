@@ -26,7 +26,9 @@ var undo: Button
 var pending := false
 var settle := Timer.new()
 var worker := Thread.new()
-var renderer := Renderer.new()
+const Volume = preload("res://editor/volume.gd")
+var volume_mode := OptionButton.new()
+var sample: Volume
 
 func _init(parent):
 	panel = parent
@@ -102,6 +104,12 @@ func _init(parent):
 	var light = page(tabs,"Свет")
 	for key in Model.VIEW:
 		control(light if key in ["azimuth","altitude","power"] else camera,key,Model.VIEW[key])
+	panel.caption(light,"Просмотр и экспорт PNG")
+	options(light,volume_mode,Volume.MODES)
+	volume_mode.item_selected.connect(func(_i): request_preview())
+	panel.caption(light,"Поставить источник")
+	for i in Volume.LIGHTS.size():
+		panel.host.action(light,Volume.LIGHTS[i],set_key.bind(i))
 	var actions = panel.line(body)
 	panel.host.action(actions,"Сохранить постановку",save_stage)
 	panel.host.action(actions,"Экспорт PNG…",choose_folder)
@@ -183,7 +191,20 @@ func change(value: float, key: String):
 	numbers[key].text = str(snappedf(value,0.01))
 	request_preview()
 
+func set_key(i: int):
+	var key: Array = Volume.KEYS[i]
+	state.view.merge({"azimuth":key[0],"altitude":key[1],"power":key[2]},true)
+	volume_mode.select(1)
+	sync()
+
 func orbit(event):
+	if event is InputEventMouseMotion and not event.button_mask and sample:
+		var dims := Vector2(sample.width,sample.height)
+		var factor := minf(preview.size.x/dims.x,preview.size.y/dims.y)
+		if factor > 0:
+			var point: Vector2 = (event.position-preview.size*.5)/factor+dims*.5
+			message(sample.inspect(Vector2i(point.floor())))
+		return
 	var view: Dictionary = state.view
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		view.orbit = wrapf(view.orbit-event.relative.x*0.4,-180,180)
@@ -362,7 +383,21 @@ func set_pose(i: int):
 	sync()
 
 # One render at a time. Dragging only replaces the pending snapshot.
+static func draw_preview(snapshot: Dictionary, size_px: int, display: int) -> Dictionary:
+	if not display:
+		return {"image":Renderer.new().render(snapshot,size_px)}
+	var volume := Volume.new()
+	var image := volume.study(snapshot,size_px,display)
+	return {"image":image,"sample":volume if display == 1 else null}
+
+func install(result: Dictionary):
+	if pending:
+		return
+	preview.texture = ImageTexture.create_from_image(result.image)
+	sample = result.get("sample")
+
 func request_preview():
+	sample = null
 	pending = true
 	if is_inside_tree():
 		settle.start(0.18)
@@ -371,14 +406,13 @@ func _process(_delta):
 	if worker.is_started():
 		if worker.is_alive():
 			return
-		var image: Image = worker.wait_to_finish()
-		preview.texture = ImageTexture.create_from_image(image)
+		install(worker.wait_to_finish())
 	if pending and visible:
 		pending = false
 		var size_px := 640 if settle.is_stopped() else 320
-		var task := renderer.render.bind(state.duplicate(true),size_px)
+		var task := draw_preview.bind(state.duplicate(true),size_px,volume_mode.selected)
 		if worker.start(task) != OK:
-			preview.texture = ImageTexture.create_from_image(task.call())
+			install(task.call())
 
 func _exit_tree():
 	if worker.is_started():
@@ -405,9 +439,9 @@ func choose_folder():
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(760,460))
 
-func export_png(folder: String) -> String:
+func export_png(folder: String, display := -1) -> String:
 	var path := folder.path_join("Stage-"+Brief.uid().left(12)+".png")
-	if not DirAccess.dir_exists_absolute(folder) or FileAccess.file_exists(path) or Renderer.new().render(state,1280).save_png(path) != OK:
+	if not DirAccess.dir_exists_absolute(folder) or FileAccess.file_exists(path) or draw_preview(state,1280,volume_mode.selected if display < 0 else display).image.save_png(path) != OK:
 		message("Не удалось записать PNG. Выберите другую папку.")
 		return ""
 	message("Кадр сохранён   "+path)
@@ -416,7 +450,7 @@ func export_png(folder: String) -> String:
 func send():
 	if not save_stage():
 		return
-	var path := export_png("user://")
+	var path := export_png("user://",0)
 	if not path:
 		return
 	var ref: Dictionary = panel.book.attach(path,"Композиция")
@@ -424,5 +458,11 @@ func send():
 	if ref.is_empty():
 		message(panel.book.error)
 		return
+	if panel.book.data.get("ink_active",0):
+		var guide: Dictionary = panel.book.save_image(Volume.new().study(state,640,1))
+		if guide.is_empty():
+			message(panel.book.error)
+			return
+		ref.light_guide = guide.file
 	panel.receive_stage(ref,state)
 	hide()

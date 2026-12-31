@@ -324,6 +324,12 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			error = "Проверьте дополнительную иллюстрацию"
 			return {}
 		append_file(job,lines,extra,0)
+		if extra.has("light_guide") and data.get("ink_active",0):
+			if not valid_file(extra.light_guide) or not intact(extra.light_guide):
+				error = "Обновите световую схему на площадке"
+				return {}
+			var guide := append_file(job,lines,{"file":extra.light_guide,"view":"Композиция"},0,"ink_light")
+			lines.append(Ink.light_note(guide))
 		if extra.has("figures"):
 			if not extra.figures is Array:
 				error = "Проверьте метки 3D-постановки"
@@ -612,9 +618,9 @@ func ink_intact(job: Dictionary, item: Dictionary) -> bool:
 			return false
 	return true
 
-func confirm_ink(id: String, marks: Array) -> bool:
+func confirm_ink(id: String, marks: Array, probes := {}) -> bool:
 	error = "Укажите решение для каждого пункта"
-	if not Ink.valid_marks(marks):
+	if not Ink.valid_marks(marks) or not Ink.Probe.valid(probes):
 		return false
 	var next := data.duplicate(true)
 	error = "Сначала выберите кадр на проверке"
@@ -625,7 +631,7 @@ func confirm_ink(id: String, marks: Array) -> bool:
 		if not ink_intact(job,item):
 			error = "Нет точной копии кадра или образцов туши"
 			return false
-		item.ink_check = {"candidate":id,"frame":item.file,"job":job.id,"version":job.ink.version,"marks":marks.duplicate()}
+		item.ink_check = {"candidate":id,"frame":item.file,"job":job.id,"version":job.ink.version,"marks":marks.duplicate(),"probes":probes.duplicate(true)}
 		return save(next)
 	return false
 

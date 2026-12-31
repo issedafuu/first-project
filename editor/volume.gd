@@ -1,0 +1,124 @@
+extends "res://editor/blocking_render.gd"
+
+# Per-pixel light study for the blocking geometry. Camera and shadow passes
+# share the exact same intersections, including ellipsoid normals and clipping.
+const Renderer = preload("res://editor/blocking_render.gd")
+const NAMES := ["Небо","Пол","Стена / окно","Дальний город","Предмет","Одежда","Лицо / кожа","Глаза"]
+const MODES := ["Постановка","Тон и тени","Глубина","Нормали"]
+const LIGHTS := ["Город за окном","Свет сбоку","Высокий свет"]
+const KEYS := [[162,24,1.30],[-62,32,1.1],[30,72,1.25]]
+var shadow := PackedByteArray()
+var near_limit := 0.0
+var far_limit := 0.0
+
+func study(state: Dictionary, size: int, mode: int) -> Image:
+	capture = true
+	geometric = true
+	render(state,size)
+	shadow.resize(depth.size())
+	shadow.fill(0)
+	var source: Renderer
+	var relative := Transform3D.IDENTITY
+	var bias := 0.0
+	var room: Renderer
+	var room_relative := Transform3D.IDENTITY
+	var room_bias := 0.0
+	if mode == 1:
+		# A long lens near-parallel to the key. Frame a smaller light map around
+		# the camera aim on close-ups, preserving the nose and brow shadows.
+		var v: Dictionary = state.view
+		var span := clampf(2.6*v.distance*tan(deg_to_rad(v.fov)*.5),.40,6.0)
+		var stage := state.duplicate(true)
+		stage.view.merge({"orbit":v.azimuth,"elevation":v.altitude,"roll":0.0,
+			"distance":32.0,"fov":rad_to_deg(2*atan(span/64.0))},true)
+		source = Renderer.new()
+		source.geometric = true
+		source.depth_only = true
+		source.render(stage,clampi(size,320,960))
+		relative = source.camera*camera.inverse()
+		bias = span/source.height
+		# Wide fallback for the floor and walls outside the facial map.
+		stage.view.merge({"aim_x":0.0,"aim_y":1.5,"aim_z":0.0,
+			"distance":96.0,"fov":rad_to_deg(2*atan(30.0/192.0))},true)
+		room = Renderer.new()
+		room.depth_only = true
+		room.geometric = true
+		room.render(stage,clampi(size,384,960))
+		room_relative = room.camera*camera.inverse()
+		room_bias = 30.0/room.height
+	near_limit = 1e6
+	far_limit = 0.0
+	for d in depth:
+		if d < 1e6:
+			near_limit = minf(near_limit,d)
+			far_limit = maxf(far_limit,d)
+	var ramp := maxf(.001,far_limit-near_limit)
+	for i in depth.size():
+		var x := i%width
+		var y := i/width
+		var d := depth[i]
+		var normal := normals_buffer[i]
+		var kind := surfaces[i]
+		if kind == Surface.SKY:
+			image.set_pixel(x,y,Color.WHITE if mode == 1 else Color.BLACK)
+			continue
+		if mode == 3:
+			var n := camera.basis*normal
+			image.set_pixel(x,y,Color(.5+n.x*.5,.5+n.y*.5,.5+n.z*.5))
+			continue
+		var tone := 1.0-.9*(d-near_limit)/ramp
+		if mode == 1:
+			var dot := normal.dot(light)
+			var key := maxf(0,dot)
+			if key > 0.0:
+				var pos := Vector3((x+.5-width*.5)*d/lens,(height*.5-y-.5)*d/lens,-d)
+				var slope := .60+.80/maxf(.08,key)
+				shadow[i] = occlusion(source,relative*pos,bias*slope)
+				if shadow[i] == 3:
+					shadow[i] = occlusion(room,room_relative*pos,room_bias*slope)
+				if shadow[i] == 2:
+					key = 0.0
+			else:
+				shadow[i] = 1 # turned away
+			# Neutral proxy materials. The reflected floor light keeps unlit
+			# faces legible, with a darker value under the jaw and sleeves.
+			var fill := .45+.10*normal.y
+			if kind == Surface.SKIN:
+				fill += .15
+			elif kind == Surface.CLOTH:
+				fill -= .07
+			elif kind == Surface.ROOM:
+				fill -= .18
+			if shadow[i] == 2:
+				fill -= .13
+			tone = clampf(fill+key*power*.54,.08,.98)
+			tone = snappedf(tone,.08)
+			if kind == Surface.EYE:
+				tone = .055
+			elif kind == Surface.CITY:
+				tone = .83+.14*key
+			if (x > 0 and outline(i,i-1)) or (y > 0 and outline(i,i-width)):
+				tone = .38 if kind == Surface.CITY else .07
+		image.set_pixel(x,y,Color(tone,tone,tone))
+	return image
+
+static func occlusion(source: Renderer, point: Vector3, bias: float) -> int:
+	var uv := source.project(point)
+	var u := floori(uv.x)
+	var v := floori(uv.y)
+	if u < 0 or v < 0 or u >= source.width or v >= source.height:
+		return 3
+	return 2 if -point.z > source.depth[v*source.width+u]+bias else 0
+
+func outline(a: int,b: int) -> bool:
+	return surfaces[a] != surfaces[b] or absf(depth[a]-depth[b]) > maxf(.015,depth[a]*.025) or normals_buffer[a].dot(normals_buffer[b]) < .58
+
+func inspect(point: Vector2i) -> String:
+	if not Rect2i(0,0,width,height).has_point(point):
+		return ""
+	var i := point.y*width+point.x
+	var kind := surfaces[i]
+	if kind == Surface.SKY:
+		return NAMES[kind]
+	var label: String = ["Свет","Собственная тень","Падающая тень","Вне карты"][shadow[i]]
+	return "%s · глубина %.2f м · %s · угол %.0f°" % [NAMES[kind],depth[i],label,rad_to_deg(normals_buffer[i].angle_to(light))]

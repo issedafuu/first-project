@@ -1,6 +1,7 @@
 extends RefCounted
 
 # V1 is immutable: re-exports must still reproduce the original direction.
+const Probe = preload("res://editor/ink_probe.gd")
 const ID := "ink-city-v1"
 const TITLE := "Тушь · Город и линия"
 const TAGS := ["ink_space","ink_pen"]
@@ -27,11 +28,20 @@ static func valid_bank(book: Dictionary) -> bool:
 			return false
 	return true
 
-static func direction(version: int, plan: int, names: Array) -> String:
+const CITY := """Главный ориентир — первый образец пространства. Второй уточняет только технику штриха. Удержи контраст между воздушной глубиной и плотным ближним силуэтом. Ближний край темнее, в глубине тонкие линии и просветы, без серого тумана. В городе окна, крыши и опоры уменьшаются к общей точке схода своего ряда.
+Построй свет от одного источника. У окна оставь дальний город бумагой, кожу в контровом свете собери в спокойное серое пятно. Взгляд читай по тёмному верхнему веку и крошечному просвету, не выбеливай всё лицо. Свет на скуле обрывается у поворота плоскости. Чёлка затеняет лоб, нос отбрасывает короткую тень от света, челюсть — на шею. На рукаве свет огибает объём, под складкой темнее. Рама прерывает свет и на фигуре, и на полу. Сохрани направление и точки контакта даже при смене крупности."""
+
+static func light_note(name: String) -> String:
+	return name+" — схема объёма. Перенеси сторону света и падающие тени на реальные формы. Не переноси геометрию манекена, ступени тона и техническую обводку."
+
+static func direction(version: int, plan: int, names: Array, city := false) -> String:
+	var detail: String = DIRECTIONS[plan]
+	if city:
+		detail = detail.trim_prefix("Оставь лицо светлым. ")+ "\n"+CITY
 	return "\n".join([TITLE+" · v%d · %s" % [version,PLANS[plan]],
 		"%s задаёт только тональные массы и перспективу пространства. %s задаёт только нажим пера, блики и штриховку." % names,
 		"Не заимствуй людей, лица, вещи, одежду, позы, текст или композицию из этих образцов. Геометрию бери из паспортов и постановки.",
-		RULES,DIRECTIONS[plan]])
+		RULES,detail])
 
 static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int) -> bool:
 	var version := int(owner.data.get("ink_active",0))
@@ -46,8 +56,8 @@ static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int
 			return false
 		names.append(owner.append_file(job,lines,{"file":file,"view":"Стиль"},0,TAGS[i]))
 	job.style_preset = ID
-	job.ink = {"version":version,"plan":plan}
-	lines.append(direction(version,plan,names))
+	job.ink = {"version":version,"plan":plan,"city":true}
+	lines.append(direction(version,plan,names,true))
 	return true
 
 # Called after generic file validation. The two samples cannot double as faces,
@@ -70,6 +80,8 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 	var pair: Array = book.ink_editions[v-1]
 	var names := ["",""]
 	for ref in job.files:
+		if ref.get("reference_role") == "ink_light" and (ref.slot != 0 or ref.view != "Композиция" or not job.prompt.contains(light_note(ref.name))):
+			return false
 		var i := TAGS.find(ref.get("reference_role"))
 		if i >= 0:
 			if ref.slot != 0 or ref.view != "Стиль" or names[i] or ref.file != pair[i]:
@@ -77,7 +89,7 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 			names[i] = ref.name
 		elif ref.view == "Стиль" or ref.sha256 in [pair[0].get_basename(),pair[1].get_basename()]:
 			return false
-	return not names.has("") and job.prompt.contains(direction(v,plan,names))
+	return job.ink.get("city",false) is bool and not names.has("") and job.prompt.contains(direction(v,plan,names,job.ink.get("city",false)))
 
 const VALUES := ["","ok","fix","hidden"]
 const FIX := "\nИсправить рисовку по тем же двум образцам, сохранив лица, позы и постановку — "
@@ -96,7 +108,7 @@ static func valid_review(item: Dictionary, job: Dictionary) -> bool:
 	var proof = item.ink_check
 	return job.has("ink") and proof is Dictionary and proof.get("candidate") == item.id \
 		and proof.get("frame") == item.file and proof.get("job") == job.id \
-		and proof.get("version") == job.ink.version and valid_marks(proof.get("marks")) \
+		and proof.get("version") == job.ink.version and Probe.valid(proof.get("probes",{})) and valid_marks(proof.get("marks")) \
 		and (item.state != "accepted" or "fix" not in proof.marks)
 
 static func ready(item: Dictionary, job: Dictionary) -> bool:

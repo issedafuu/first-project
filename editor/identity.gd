@@ -2,6 +2,7 @@ extends RefCounted
 
 # Author data is never embedded in a story node. Images are immutable, addressed
 # by content. Only the catalogue is replaced, using the project's backup writer.
+const Ink = preload("res://editor/ink.gd")
 const Pocherk = preload("res://editor/pocherk_book.gd")
 const Accessory = preload("res://editor/accessory_patch.gd")
 const Wardrobe = preload("res://editor/wardrobe.gd")
@@ -147,6 +148,11 @@ static func valid(book) -> bool:
 		style_count += 1
 		if not style is Dictionary or not float_revision(style.get("revision"),book.styles.size()) or style.get("revision") != style_count or not style.get("text") is String or not valid_file(style.get("file")):
 			return false
+	if not Ink.valid_bank(book):
+		return false
+	for pair in book.get("ink_editions",[]):
+		if not valid_file(pair[0]) or not valid_file(pair[1]):
+			return false
 	var jobs := {}
 	for job in book.jobs:
 		if not job is Dictionary or not hex(job.get("id"),32) or jobs.has(job.id):
@@ -225,7 +231,7 @@ static func valid(book) -> bool:
 				return false
 			if role.has("face") and not job.files.any(func(f): return f.slot == i+1 and f.file == role.face and f.view == "Лицо"):
 				return false
-		if not Wardrobe.valid_files(job):
+		if not Ink.valid_job(book,job) or not Wardrobe.valid_files(job):
 			return false
 		jobs[job.id] = job
 	var results := {}
@@ -312,6 +318,32 @@ func add_kit(code: String, title: String, items: Array) -> Dictionary:
 	next.get_or_add("wardrobe",[]).append(kit)
 	return kit if save(next) else {}
 
+func set_ink(version: int) -> bool:
+	var bank: Array = data.get("ink_editions",[])
+	if version < 0 or version > bank.size():
+		error = "Нет такой версии туши"
+		return false
+	var next := data.duplicate(true)
+	next.ink_active = version
+	return save(next)
+
+func pin_ink(space_path: String, pen_path: String) -> bool:
+	var pair := []
+	for path in [space_path,pen_path]:
+		var ref := attach(path,"Стиль")
+		if ref.is_empty():
+			return false
+		pair.append(ref.file)
+	if pair[0].get_basename() == pair[1].get_basename():
+		error = "Нужны два разных образца для пространства и пера"
+		return false
+	var next := data.duplicate(true)
+	var bank: Array = next.get_or_add("ink_editions",[])
+	if pair not in bank:
+		bank.append(pair)
+	next.ink_active = bank.find(pair)+1
+	return save(next)
+
 func add_style(text: String, path: String) -> bool:
 	if not text.strip_edges():
 		error = "Опишите стиль проекта"
@@ -327,6 +359,9 @@ func add_style(text: String, path: String) -> bool:
 # Editing an approved look means appending another revision, not rewriting the
 # one a previous frame used. Only per-role checks may change before the final decision.
 static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
+	var old_ink: Array = previous.get("ink_editions",[])
+	if next.get("ink_editions",[]).slice(0,old_ink.size()) != old_ink:
+		return false
 	var old_maps: Array = previous.get("pocherk",[])
 	if next.get("pocherk",[]).slice(0,old_maps.size()) != old_maps:
 		return false
@@ -374,6 +409,12 @@ func new_files_intact(next: Dictionary) -> bool:
 			error = "Источник карты отсутствует, отклонён или изменился"
 			return false
 	var files := {}
+	var bank: Array = next.get("ink_editions",[])
+	var active := int(next.get("ink_active",0))
+	for i in bank.size():
+		if i >= _committed.get("ink_editions",[]).size() or (active == i+1 and active != _committed.get("ink_active",0)):
+			for file in bank[i]:
+				files[file] = true
 	for i in range(_committed.get("wardrobe",[]).size(),next.get("wardrobe",[]).size()):
 		for part in next.wardrobe[i].items:
 			if part.file:
@@ -749,7 +790,7 @@ func transfer(target: String) -> String:
 		return error
 	if not safe_layout() or stamp() != revision or data != _committed:
 		return "Паспорта изменены. Откройте проект заново."
-	if data.looks.is_empty() and data.styles.is_empty() and data.get("stages",{}).is_empty():
+	if data.looks.is_empty() and data.styles.is_empty() and data.get("stages",{}).is_empty() and data.get("ink_editions",[]).is_empty():
 		return ""
 	var dest := target.path_join("identity")
 	var files := {}
@@ -762,6 +803,9 @@ func transfer(target: String) -> String:
 		for part in kit.items:
 			if part.file:
 				files[part.file] = true
+	for pair in data.get("ink_editions",[]):
+		for file in pair:
+			files[file] = true
 	for style in data.styles:
 		files[style.file] = true
 	for job in data.jobs:

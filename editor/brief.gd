@@ -88,7 +88,7 @@ static func reference_role(view: String, primary: bool) -> String:
 		return "pose"
 	return "detail"
 
-func build(project: String, scene: String, goal: String, cast: Array, extras := [], style := 0, graphite := false) -> Dictionary:
+func build(project: String, scene: String, goal: String, cast: Array, extras := [], style := 0, graphite := false, ink_plan := 0) -> Dictionary:
 	error = "Укажите задачу кадра и добавьте персонажа"
 	if locked or recovered or not goal.strip_edges() or cast.is_empty() or not scene:
 		return {}
@@ -103,6 +103,9 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		"Изменяй только необходимые для задачи позу, мимику, взгляд, ракурс, свет и явно указанную одежду. Не меняй лицо вслед за одеждой, схемой постановки или образцом стиля.",
 		"Каждая роль имеет отдельный номер и набор эталонов. Не переноси признаки, пропорции, возраст и одежду между номерами, даже если имена совпадают."])
 	job.style = style
+	if data.get("ink_active",0) and (graphite or style or extras.any(func(e): return e is Dictionary and e.get("view") == "Стиль")):
+		error = "Тушь закреплена. Уберите другой стиль или смените режим на вкладке «Стиль»."
+		return {}
 	if graphite:
 		job.style_preset = GRAPHITE_ID
 		lines.append(GRAPHITE_NAME + " · " + GRAPHITE_PROMPT)
@@ -341,8 +344,14 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 					error = "Укажите единственную роль для метки «%s» или обновите 3D-постановку" % figure.color
 					return {}
 				lines.append("%s — персонаж №%d." % [figure.color,slots[0]])
+	if not Ink.bind_job(self,job,lines,ink_plan):
+		error = "Проверьте план и оба закреплённых образца туши"
+		return {}
 	lines.append("\nПроверка результата: сравни каждое лицо и возраст с основным эталоном его номера, затем ракурс, позу, одежду и свет; в спорном случае нужен новый вариант.")
 	job.prompt = "\n".join(lines)
+	if not Ink.valid_job(data,job):
+		error = "Образец рисовки нельзя использовать как лицо, вещь или композицию"
+		return {}
 	if not Wardrobe.valid_files(job):
 		error = "Образец из гардероба уже привязан к вещи. Уберите его из остальных вложений и эталонов."
 		return {}
@@ -364,6 +373,10 @@ func export_job(parent: String, job: Dictionary) -> String:
 	# Output names always derive from local ordinals, never from imported paths.
 	error = "Выберите доступную папку"
 	if job.is_empty() or not DirAccess.dir_exists_absolute(parent):
+		return ""
+	var active := int(data.get("ink_active",0))
+	if active and (not job.get("ink") is Dictionary or job.ink.get("version") != active):
+		error = "У задания другой стиль. Верните его версию на вкладке «Стиль» или создайте новое задание."
 		return ""
 	var next := data.duplicate(true)
 	next.jobs.append(job.duplicate(true))

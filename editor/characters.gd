@@ -45,6 +45,11 @@ var reference := TextureRect.new()
 var candidate := TextureRect.new()
 var notes := LineEdit.new()
 var prompt := TextEdit.new()
+var ink_version := OptionButton.new()
+var ink_plan := OptionButton.new()
+var ink_samples := [TextureRect.new(),TextureRect.new()]
+var ink_files := ["",""]
+var ink_pin: Button
 var style := OptionButton.new()
 var styles := ItemList.new()
 var style_text := TextEdit.new()
@@ -399,12 +404,77 @@ func design_page(row):
 	host.action(left,"Утвердить версию с рисунком…",func(): pick(save_style))
 	var right = column(row)
 	picture(right,sample)
+	caption(right,"Тушь · Город и линия")
+	menu(right,ink_version)
+	ink_version.item_selected.connect(switch_ink)
+	var pair = line(right)
+	pair.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for i in 2:
+		var col = column(pair)
+		host.action(col,["1 · Пространство…","2 · Перо…"][i],pick_ink.bind(i))
+		picture(col,ink_samples[i])
+	ink_pin = host.action(right,"Закрепить оба образца за проектом",pin_ink)
+	ink_pin.tooltip_text = "Для новых заданий Studio приложит оба файла. Они войдут в копию для соавтора. Для читателя сохраняется только готовая иллюстрация."
+	for plan in Brief.Ink.PLANS:
+		ink_plan.add_item(plan)
+
+func pick_ink(i: int):
+	pick(set_ink_sample.bind(i))
+
+func set_ink_sample(path: String, i: int):
+	var img := Image.load_from_file(path)
+	if not img or img.is_empty():
+		message("Не удалось открыть образец")
+		return
+	ink_files[i] = path
+	ink_samples[i].texture = ImageTexture.create_from_image(img)
+	ink_pin.disabled = ink_files.has("")
+
+func pin_ink():
+	if not book.pin_ink(ink_files[0],ink_files[1]):
+		message(book.error)
+		return
+	fill_styles()
+	message("Оба образца закреплены. Укажите крупность на вкладке «Задание».")
+
+func switch_ink(index: int):
+	var ok: bool = book.set_ink(index)
+	fill_styles()
+	if not ok:
+		message(book.error)
+	else:
+		message("Закреплена тушь v%d" % index if index else "Закрепление снято. История заданий сохранена.")
+
+func fill_ink():
+	var active := int(book.data.get("ink_active",0))
+	ink_version.clear()
+	ink_version.add_item("Свободный выбор стиля")
+	for i in book.data.get("ink_editions",[]).size():
+		ink_version.add_item("Закреплено · Тушь v%d" % (i+1))
+	ink_version.select(active)
+	ink_plan.visible = active > 0
+	style.disabled = active > 0
+	if active:
+		style.add_item("Тушь v%d · закреплено" % active)
+		style.select(style.item_count-1)
+	ink_pin.disabled = true
+	for i in 2:
+		ink_samples[i].texture = null
+		ink_files[i] = ""
+		if active:
+			var file: String = book.data.ink_editions[active-1][i]
+			load_image(ink_samples[i],file)
+			if ink_samples[i].texture:
+				ink_files[i] = book.folder.path_join(file)
 
 func save_style(path: String):
 	if not book.add_style(style_text.text,path):
 		message(book.error)
 		return
 	fill_styles()
+	if style.disabled:
+		message("Версия сохранена. Для выбора версии снимите закрепление туши.")
+		return
 	style.select(book.data.styles.size())
 	message("Стиль сохранён. Выберите версию в задании.")
 
@@ -417,7 +487,7 @@ func uses_graphite() -> bool:
 
 func fill_styles():
 	var keep_graphite := uses_graphite()
-	var previous := style.selected
+	var previous := -1 if style.disabled else style.selected
 	style.clear()
 	styles.clear()
 	style.add_item("Без общего стиля")
@@ -437,6 +507,7 @@ func fill_styles():
 		style.select(preset_index)
 	else:
 		style.select(previous if previous >= 0 else book.data.styles.size())
+	fill_ink()
 
 func preparation(row):
 	var left = column(row)
@@ -477,7 +548,9 @@ func preparation(row):
 	host.action(bar,"Приложить…",func(): pick(add_extra))
 	listing(right,attachments,40)
 	host.action(right,"Убрать вложение",func(): remove_entry(attachments,extras))
-	menu(right,style)
+	var design = line(right)
+	menu(design,style)
+	menu(design,ink_plan)
 	field(right,goal,"Что нарисовать · свет, действие, монтаж")
 	host.action(right,"Подготовить генерацию…",prepare_export)
 	host.action(right,"Открыть последнюю папку",func():
@@ -775,7 +848,7 @@ func prepare_export():
 
 func export_task(parent: String):
 	var graphite := uses_graphite()
-	var job: Dictionary = book.build(host.project_id,host.doc.selected,goal.text,cast,extras,0 if graphite else style.selected,graphite)
+	var job: Dictionary = book.build(host.project_id,host.doc.selected,goal.text,cast,extras,0 if graphite or style.disabled else style.selected,graphite,ink_plan.selected)
 	if job.is_empty():
 		message(book.error)
 		return

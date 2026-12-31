@@ -1,7 +1,7 @@
-# T3 · свет и вход в кадр
-visual/light.gd и visual/effects.gd — локальный источник с привязкой к камере, затемнение краёв, пульсация, вход из чёрного или белого, длительность кисти. test_light.gd проверяет состояние, пропуск, совпадение со шкалой. Рендер окна не проверен.
-Далее подключить настройки света и переходов в редакторе и пересобрать Studio. Windows GUI и E13 открыты.
-PASS Linux headless · c86552d5c68c8f53
+# T3 · постановка света и переходов
+«Постановка кадра» → «Свет и переход…» — размещение на рисунке, настройка и совместная проба. test_light.gd проверяет действия редактора, математику камеры и состояние при перемотке. Рендер окна не проверен.
+Далее T4 — граф и условия. Studio нужно пересобрать после изменений. Windows GUI и E13 открыты.
+PASS Linux headless · 3277cf49ce23e83b
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28
@@ -10,9 +10,10 @@ validate.gd check@3 value_type@60 → sound/library.gd, visual/picture.gd
 editor/animation.gd _init@16 _ready@95 refresh@98 show_frame@122 pause@129 toggle@133 _process@142 → visual/frames.gd
 editor/audit.gd _init@21 state_key@67 intern@70 closed_cycles@83 route@128 replay@136 summary@145 → story.gd, validate.gd
 editor/catalog.gd 16 функций (поиск по имени файла) → editor/publisher.gd
-editor/composer.gd 20 функций (поиск по имени файла) → editor/animation.gd, visual/art.gd, visual/picture.gd
+editor/composer.gd 21 функций (поиск по имени файла) → editor/animation.gd, editor/look.gd, visual/art.gd, visual/picture.gd
 editor/document.gd 19 функций (поиск по имени файла) → editor/audit.gd, storage.gd, validate.gd
 editor/editor.gd 36 функций (поиск по имени файла) → demo.json, editor/audit.gd, editor/catalog.gd, editor/composer.gd, editor/document.gd, editor/projects.gd, editor/report.gd, editor/timeline.gd, main.tscn, validate.gd
+editor/look.gd _init@17 label@89 refresh@94 change_light@101 adjust@109 position_light@118 transition@133 play@148 → visual/picture.gd
 editor/projects.gd 12 функций (поиск по имени файла) → editor/document.gd, sound/library.gd, storage.gd, visual/picture.gd
 editor/publisher.gd available@10 publish@16 remove_staging@83 → editor/audit.gd, editor/projects.gd
 editor/report.gd _init@15 show_record@68
@@ -29,5 +30,4 @@ tools/audit.gd _initialize@3 → demo.json, editor/audit.gd, storage.gd
 tools/bake.gd _initialize@6 → GODOT-NOTICES.txt, prepared, prepared/%s.res, sound/library.gd, visual/art.gd
 tools/bench.gd _initialize@4 percentile@7 run@12 → main.tscn
 tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
-visual/art.gd svg@77 raster@121
-Ещё 7. Уточни запрос.
+Ещё 8. Уточни запрос.

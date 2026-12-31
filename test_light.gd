@@ -43,6 +43,44 @@ func run():
 	assert(view.light and not view.fx and not view.is_processing())
 	view.present({})
 	assert(not view.light and not view.fx and view.get_child_count() == 0)
+	var composer = preload("res://editor/composer.gd").new({"back":"station","motion":{"pan":.25,"reveal":true}})
+	root.add_child(composer)
+	composer.popup_centered()
+	var look = composer.edit_look()
+	await process_frame
+	await process_frame
+	assert(look.size.x <= 1070 and look.size.y <= 590)
+	assert(look.entry.selected == 1 and not look.controls.x.editable)
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = look.overlay.size*Vector2(.6,.3)
+	look.position_light(click)
+	assert(look.shot.light.x == .6 and look.shot.light.y == .3)
+	assert(look.controls.x.editable and not composer.shot.has("light"))
+	look.controls.radius.value = 25
+	assert(look.preview.light.config.radius == .25)
+	look.entry.select(2)
+	look.transition()
+	look.duration.value = 3.0
+	look.play()
+	assert(look.preview.fx.entry == "black" and look.preview.fx.reveal == 0)
+	look.preview._process(1.5)
+	assert(look.preview.fx.reveal == .5)
+	look.confirmed.emit()
+	look.hide()
+	assert(Picture.check(composer.shot) == "")
+	assert(composer.shot.motion.pan == .25 and not composer.shot.motion.has("reveal"))
+	assert(composer.shot.light.radius == .25)
+	look = composer.edit_look()
+	look.entry.select(0)
+	look.transition()
+	look.source.select(0)
+	look.change_light(0)
+	assert(look.shot.motion == {"pan":.25} and not look.shot.has("light"))
+	look.hide()
+	assert(composer.shot.has("light"))
+	composer.hide()
 	view.queue_free()
 	await process_frame
 	await process_frame

@@ -46,6 +46,7 @@ func _init(initial: Dictionary, base := "user://"):
 	form.add_child(status)
 	animation_button = add_button("Анимация слоя…",true)
 	animation_button.pressed.connect(edit_animation)
+	add_button("Свет и переход…",true).pressed.connect(edit_look)
 	rebuild()
 
 func button(row, text: String, fn: Callable):
@@ -284,4 +285,17 @@ func edit_animation():
 		rebuild())
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(640,465))
+	return dialog
+
+func edit_look():
+	stop_preview()
+	if picture.items.is_empty():
+		status.text = "Сначала добавьте рисунок"
+		return
+	var dialog = preload("res://editor/look.gd").new(shot,picture.folder)
+	dialog.applied.connect(func(value):
+		shot = value
+		rebuild())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(956,422))
 	return dialog

@@ -1,0 +1,59 @@
+extends SceneTree
+
+const Projects = preload("res://editor/projects.gd")
+const Publisher = preload("res://editor/publisher.gd")
+
+func _initialize():
+	call_deferred("run")
+
+func clean(folder: String):
+	for file in DirAccess.get_files_at(folder):
+		assert(DirAccess.remove_absolute(folder.path_join(file)) == OK)
+	for dir in DirAccess.get_directories_at(folder):
+		clean(folder.path_join(dir))
+	assert(DirAccess.remove_absolute(folder) == OK)
+
+func run():
+	var temp := "user://publish-%d" % Time.get_ticks_usec()
+	var projects := Projects.new(temp+"/projects")
+	var nodes := {"start":{"text":"A","pos":[100,200],"notes":"ignored"}}
+	var id := projects.create("Тест",nodes,temp)
+	var publisher := Publisher.new()
+	publisher.template = temp+"/template"
+	assert(DirAccess.make_dir_absolute(publisher.template) == OK)
+	assert(publisher.publish(temp,projects,id,nodes) == "")
+	for name in Publisher.FILES + ["extra.txt"]:
+		assert(Projects.Storage.write(publisher.template.path_join(name),{"fixture":true}))
+	assert(publisher.publish(temp,projects,id,{"start":{"text":"A","choices":[{"id":"loop","to":"start","label":"X"}]}}) == "")
+	assert(publisher.publish(temp,projects,id,{"start":{"text":"A","shot":{"back":"missing.png"}}}) == "")
+	assert(DirAccess.get_directories_at(temp).size() == 2)
+	var base := projects.folder_for(id)
+	assert(DirAccess.make_dir_absolute(base+"/art") == OK)
+	var image := Image.create_empty(8,8,false,Image.FORMAT_RGBA8)
+	assert(image.save_png(base+"/art/a.png") == OK)
+	assert(image.save_png(base+"/art/unused.png") == OK)
+	nodes.start.shot = {"back":"a.png"}
+	var dest := publisher.publish(temp,projects,id,nodes)
+	assert(dest != "" and publisher.error == "")
+	assert(DirAccess.get_files_at(dest).size() == 3)
+	assert(not FileAccess.file_exists(dest+"/extra.txt"))
+	var folder := dest+"/novel"
+	assert(DirAccess.get_files_at(folder).size() == 2)
+	assert(DirAccess.get_files_at(folder+"/art") == PackedStringArray(["a.png"]))
+	var game = preload("res://reader/standalone.tscn").instantiate()
+	game.folder = folder
+	root.add_child(game)
+	await process_frame
+	assert(game.caption == "Тест" and game.story and game.picture.layers() == ["a.png"])
+	assert(not game.data.start.has("pos") and not game.data.start.has("notes"))
+	assert(game.slot.contains(id))
+	game.queue_free()
+	await process_frame
+	nodes.start.text = "B"
+	var next := publisher.publish(temp,projects,id,nodes)
+	assert(next != dest and next != "")
+	assert(Projects.Storage.read(folder+"/story.json").start.text == "A")
+	assert(Projects.Storage.read(next+"/novel/story.json").start.text == "B")
+	clean(temp)
+	print("PASS publish standalone")
+	quit()

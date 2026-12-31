@@ -38,6 +38,7 @@ func _init(host):
 	form.add_child(actions)
 	editor.action(actions,"Создать пустой",create.bind(false))
 	editor.action(actions,"Сохранить текущий как…",create.bind(true))
+	editor.action(actions,"Собрать для Windows…",choose_release)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.y = 50
 	form.add_child(hint)
@@ -158,3 +159,28 @@ func receive_copy(path: String):
 		switch_to(id)
 	else:
 		hint.text = editor.projects.error
+
+var publisher := preload("res://editor/publisher.gd").new()
+
+func choose_release():
+	if editor.project_id.is_empty():
+		hint.text = "Введите название и нажмите «Сохранить текущий как…». Затем откройте «Проекты» снова."
+		return
+	if not publisher.available():
+		hint.text = "Нет шаблона player рядом с редактором. Для экспорта нужна сборка Studio."
+		return
+	var picker := FileDialog.new()
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	picker.title = "Куда собрать открытую новеллу «" + editor.project_title + "»?"
+	picker.dir_selected.connect(publish)
+	add_child(picker)
+	picker.visibility_changed.connect(func():
+		if not picker.visible:
+			picker.queue_free())
+	picker.popup_centered_ratio(.8)
+
+func publish(parent: String):
+	var path := publisher.publish(parent,editor.projects,editor.project_id,editor.doc.nodes)
+	hint.text = publisher.error if not path else "Готово. Передайте всю папку " + path + " и запустите Player.exe."
+	hint.tooltip_text = hint.text

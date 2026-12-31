@@ -58,7 +58,11 @@ func verify_release():
 	for file in DirAccess.get_files_at(slot.get_base_dir()):
 		DirAccess.remove_absolute(slot.get_base_dir().path_join(file))
 	DirAccess.remove_absolute(slot.get_base_dir())
+	finish_check(tree,ok)
 	queue_free()
+
+# Runs independently of the stage, which must be freed before checking leaks.
+static func finish_check(tree: SceneTree, ok: bool):
 	await tree.process_frame
 	await tree.process_frame
 	await tree.create_timer(.4).timeout

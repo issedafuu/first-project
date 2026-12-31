@@ -1,3 +1,3 @@
-# T2 · разделение режимов
-reader/stage.gd — общий показ. main.gd подключает редактор и демо. reader/standalone.tscn читает novel/ рядом с EXE, тестируется test_standalone.gd.
-Пакет редактора AMD64 (64 записи) прошёл RELEASE_OK Linux. Далее сборка чистого проигрывателя, экспорт из интерфейса и проверка состава и запуска. Windows GUI и E13 открыты.
+# T2 · выпуск Windows из каталога
+tools/windows.py --with-player собирает Studio. «Собрать для Windows…» создаёт отдельную папку, reader/standalone.gd читает novel/. test_publish.gd проверяет выпуск с медиа. Studio AMD64 проверена по составу. Оба PCK (66 и 41 запись) прошли RELEASE_OK и PLAYER_OK на Linux.
+Далее T3 — покадровые слои и шкала. Windows GUI и сюжет E13 открыты.

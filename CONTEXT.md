@@ -1,18 +1,19 @@
-# T2 · разделение режимов
-reader/stage.gd — общий показ. main.gd подключает редактор и демо. reader/standalone.tscn читает novel/ рядом с EXE, тестируется test_standalone.gd.
-Пакет редактора AMD64 (64 записи) прошёл RELEASE_OK Linux. Далее сборка чистого проигрывателя, экспорт из интерфейса и проверка состава и запуска. Windows GUI и E13 открыты.
-PASS Linux headless · e5516dca1b9cc024
+# T2 · выпуск Windows из каталога
+tools/windows.py --with-player собирает Studio. «Собрать для Windows…» создаёт отдельную папку, reader/standalone.gd читает novel/. test_publish.gd проверяет выпуск с медиа. Studio AMD64 проверена по составу. Оба PCK (66 и 41 запись) прошли RELEASE_OK и PLAYER_OK на Linux.
+Далее T3 — покадровые слои и шкала. Windows GUI и сюжет E13 открыты.
+PASS Linux headless · d1097043822682bc
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28
 story.gd _init@8 options@11 choose@23 status@35 summary@40 choose_id@46 snapshot@53 restore@57 → validate.gd
 validate.gd check@3 value_type@60 → sound/library.gd, visual/picture.gd
 editor/audit.gd _init@21 state_key@67 intern@70 closed_cycles@83 route@128 replay@136 summary@145 → story.gd, validate.gd
-editor/catalog.gd 14 функций (поиск по имени файла)
+editor/catalog.gd 16 функций (поиск по имени файла) → editor/publisher.gd
 editor/composer.gd 19 функций (поиск по имени файла) → visual/art.gd, visual/picture.gd
 editor/document.gd 19 функций (поиск по имени файла) → editor/audit.gd, storage.gd, validate.gd
 editor/editor.gd 36 функций (поиск по имени файла) → demo.json, editor/audit.gd, editor/catalog.gd, editor/composer.gd, editor/document.gd, editor/projects.gd, editor/report.gd, editor/timeline.gd, main.tscn, validate.gd
 editor/projects.gd 12 функций (поиск по имени файла) → editor/document.gd, sound/library.gd, storage.gd, visual/picture.gd
+editor/publisher.gd available@10 publish@16 remove_staging@83 → editor/audit.gd, editor/projects.gd
 editor/report.gd _init@15 show_record@68
 editor/ruler.gd _init@15 xpos@19 seconds@22 _gui_input@25 _draw@43
 editor/timeline.gd 25 функций (поиск по имени файла) → editor/ruler.gd, sound/library.gd, sound/mixer.gd, visual/picture.gd
@@ -20,7 +21,7 @@ reader/diagnostic.gd run@4 exercise@23
 reader/menu.gd 13 функций (поиск по имени файла) → reader/profile.gd
 reader/profile.gd _init@9 valid@19 configure@29 file@35 occupied@40 write_slot@44 describe@53 transcript@62 → storage.gd
 reader/stage.gd 18 функций (поиск по имени файла) → reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
-reader/standalone.gd prepare@6 _ready@26 verify_release@43 → reader/stage.gd, validate.gd
+reader/standalone.gd prepare@6 _ready@26 verify_release@43 finish_check@65 → reader/stage.gd, validate.gd
 sound/library.gd path_ok@10 range_ok@13 valid_clip@16 check@25 decode@41 stream_for@50 import_file@69 synthesize@84 → prepared/%s.res
 sound/mixer.gd 13 функций (поиск по имени файла) → sound/library.gd
 tools/audit.gd _initialize@3 → demo.json, editor/audit.gd, storage.gd
@@ -29,5 +30,4 @@ tools/bench.gd _initialize@4 percentile@7 run@12 → main.tscn
 tools/trace.gd _initialize@3 → demo.json, story.gd, validate.gd
 visual/art.gd svg@77 raster@121
 visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25
-visual/effects.gd _draw@11 draw_air@20 draw_steam@31 draw_paint@44
-Ещё 3. Уточни запрос.
+Ещё 4. Уточни запрос.

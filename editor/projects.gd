@@ -70,7 +70,7 @@ static func references(nodes: Dictionary) -> Dictionary:
 				result.get_or_add("audio/"+item.clip,{})[scene] = true
 	return result
 
-func create(title: String, nodes: Dictionary, source := "user://") -> String:
+func create(title: String, nodes: Dictionary, source := "user://", release_id := "") -> String:
 	error = "Введите название от 1 до 64 символов"
 	if not title_ok(title):
 		return ""
@@ -92,7 +92,10 @@ func create(title: String, nodes: Dictionary, source := "user://") -> String:
 			error = "Не удалось скопировать " + ref
 			discard_new(folder,refs)
 			return ""
-	if not Storage.write(folder.path_join("story.json"),nodes) or not Storage.write(folder.path_join("project.json"),{"version":VERSION,"title":title.strip_edges()}):
+	var meta := {"version":VERSION,"title":title.strip_edges()}
+	if release_id:
+		meta.id = release_id
+	if not Storage.write(folder.path_join("story.json"),nodes) or not Storage.write(folder.path_join("project.json"),meta):
 		discard_new(folder,refs)
 		return ""
 	error = ""

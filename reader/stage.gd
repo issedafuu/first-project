@@ -80,6 +80,7 @@ func refresh(advancing := false, restored := false):
 	chapter.text = caption if picture.issues.is_empty() else "Нет рисунка: " + str(picture.issues[0]).left(32)
 	if not mixer.missing.is_empty():
 		chapter.text = "Нет звука: " + str(mixer.missing[0]).left(32)
+	chapter.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	chapter.modulate = Color("eabf85")
 	box.add_child(chapter)
 	line = Label.new()

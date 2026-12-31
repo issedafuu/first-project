@@ -1,5 +1,7 @@
 extends AcceptDialog
 
+const SurfaceMap = preload("res://editor/skin.gd")
+const SurfaceDialog = preload("res://editor/skin_dialog.gd")
 const Face = preload("res://editor/face.gd")
 var panel
 var result_id := ""
@@ -20,6 +22,8 @@ var keep_mouth: CheckBox
 var notes: LineEdit
 var marks_ok := false
 var slot := 0
+var surface_button: Button
+var skin_map := {}
 
 func _init(owner_panel, source: Dictionary, result := ""):
 	panel = owner_panel
@@ -35,6 +39,7 @@ func _init(owner_panel, source: Dictionary, result := ""):
 		roles.item_selected.connect(select_role)
 	panel.host.action(bar,"Вписать",canvas.fit)
 	panel.host.action(bar,"Стереть метки",clear_marks)
+	surface_button = panel.host.action(bar,"Фактура кожи…" if result else "Карта кожи…",open_surface)
 	panel.host.label_at(body,"Метки слева направо по экрану — оба зрачка, затем низ подбородка. Колесо — зум, ПКМ — сдвиг.")
 	var row = panel.line(body)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -88,6 +93,8 @@ func _init(owner_panel, source: Dictionary, result := ""):
 	else:
 		ref = source.duplicate()
 		image = Image.load_from_file(panel.book.folder.path_join(ref.file))
+		if panel.face.get("ref") == ref:
+			skin_map = panel.face.get("skin",{}).duplicate(true)
 		canvas.show_image(image,panel.face.marks if panel.face.get("ref") == ref else [])
 		refresh()
 	visibility_changed.connect(func():
@@ -107,6 +114,7 @@ func select_role(index: int):
 	method.select(0)
 	keep_mouth.button_pressed = false
 	if pair.is_empty():
+		surface_button.disabled = true
 		approve.disabled = true
 		reuse.disabled = true
 		keep_mouth.disabled = true
@@ -125,7 +133,7 @@ func select_role(index: int):
 	var proof: Dictionary = pair.item.get("checks",{}).get(str(slot),{})
 	method.select(["matched","manual","hidden"].find(proof.get("status","matched")))
 	var points: Array = proof.get("marks",[])
-	if points.is_empty() and pair.item.get("slot") == slot:
+	if points.is_empty() and pair.item.get("slot") == slot and pair.item.has("marks"):
 		points = pair.item.marks
 	canvas.show_image(image,points)
 	opacity.value = 50
@@ -143,6 +151,11 @@ func refresh():
 		return
 	marks_ok = Face.valid_marks(Face.record(image,canvas.marks))
 	var manual := method != null and method.selected != 0
+	if result_id:
+		surface_button.disabled = head.get("skin",{}).get("zones",{}).is_empty() or method.selected == 2
+		surface_button.tooltip_text = "Для переноса разметьте видимые участки в карте кожи эталона."
+	else:
+		surface_button.disabled = not marks_ok
 	approve.disabled = not (marks_ok or manual)
 	if reuse:
 		reuse.disabled = not marks_ok or manual
@@ -192,6 +205,8 @@ func confirm():
 	if not result_id:
 		panel.face = Face.record(image,canvas.marks)
 		panel.face.ref = ref
+		if not skin_map.is_empty():
+			panel.face.skin = skin_map.duplicate(true)
 		panel.draw_refs()
 		panel.message("Лицо закреплено в черновике. Утвердите новую версию для сохранения.")
 		hide()
@@ -240,3 +255,25 @@ func correction():
 			panel.message("Замечание добавлено. Нажмите «Исправление…» для нового задания с прежними эталонами.")
 			hide()
 			return
+
+func open_surface():
+	if surface_button.disabled:
+		return null
+	var dialog
+	if result_id:
+		var pair: Dictionary = panel.book.face_input(result_id,slot)
+		if pair.is_empty():
+			inform(panel.book.error)
+			return null
+		dialog = SurfaceDialog.new(panel,SurfaceDialog.Purpose.PATCH,head,pair.portrait,{},{"slot":slot,"id":result_id,"frame":image,"marks":canvas.marks if marks_ok else [],"turn":pair.role.get("turn",SurfaceMap.compose(head,SurfaceMap.pose(0)))})
+		dialog.copied.connect(func(id): finish(id,"Фактура перенесена в копию. Сверьте результат перед приёмкой."))
+	else:
+		var draft := Face.record(image,canvas.marks)
+		draft.skin = skin_map
+		dialog = SurfaceDialog.new(panel,SurfaceDialog.Purpose.SETUP,draft,image,skin_map.get("shape",SurfaceMap.pose(35)))
+		dialog.applied.connect(func(value):
+			skin_map = value
+			inform("Карта готова. Нажмите «Закрепить в черновике» и утвердите версию."))
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(956,530))
+	return dialog

@@ -1,5 +1,7 @@
 extends AcceptDialog
 
+const SurfaceMap = preload("res://editor/skin.gd")
+const SurfaceDialog = preload("res://editor/skin_dialog.gd")
 const Brief = preload("res://editor/brief.gd")
 var host
 var book
@@ -376,7 +378,9 @@ func preparation(row):
 	var right = column(row)
 	caption(right,"Состав кадра")
 	listing(right,roles)
-	host.action(right,"Убрать из кадра",func(): remove_entry(roles,cast))
+	var role_actions = line(right)
+	host.action(role_actions,"Ракурс лица…",open_projection)
+	host.action(role_actions,"Убрать из кадра",func(): remove_entry(roles,cast))
 	var bar = line(right)
 	menu(bar,extra_view)
 	for label in ["Композиция","Стиль","Стык"]:
@@ -392,6 +396,33 @@ func preparation(row):
 			OS.shell_open(ProjectSettings.globalize_path(output))
 		else:
 			message("Сначала сохраните задание в этой сессии"))
+
+func open_projection():
+	if cast.is_empty() or (not roles.is_anything_selected() and cast.size() != 1):
+		message("Выберите героя в составе кадра")
+		return null
+	var i: int = roles.get_selected_items()[0] if roles.is_anything_selected() else 0
+	var role: Dictionary = cast[i]
+	var look: Dictionary = book.find(role.key)
+	if not look.has("face") or not book.intact(look.face.ref.file):
+		message("Нужен закреплённый портрет с доступным оригиналом в анфас")
+		return null
+	var portrait := Image.load_from_file(book.folder.path_join(look.face.ref.file))
+	var pose: Dictionary = role.get("turn",SurfaceMap.compose(look.face,SurfaceMap.pose(0)))
+	var dialog := SurfaceDialog.new(self,SurfaceDialog.Purpose.GUIDE,look.face,portrait,pose)
+	dialog.applied.connect(func(turn):
+		var label: String = label_for(look)+" · "+role.direction+" · "+role.outfit
+		if turn:
+			role.turn = turn
+			label += " · %d° / %d°" % [turn.yaw,turn.pitch]
+		else:
+			role.erase("turn")
+		roles.set_item_text(i,label)
+		roles.set_item_tooltip(i,label)
+		message("Проекция войдёт в задание вместе с оригиналом" if turn else "Проекция убрана"))
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(956,530))
+	return dialog
 
 func open_blocking():
 	var stage = preload("res://editor/blocking_dialog.gd").new(self)
@@ -422,6 +453,11 @@ func receive_stage(ref: Dictionary, state: Dictionary):
 		cast.append({"key":a.key,"refs":look.refs.duplicate(true),"outfit":"",
 			"direction":"По приложенной 3D-постановке","from_stage":true})
 		var text := label_for(look)+" · 3D"
+		if look.get("face",{}).has("skin"):
+			var angle := SurfaceMap.stage_pose(state,a)
+			if angle:
+				cast.back().turn = SurfaceMap.compose(look.face,angle)
+				text += " · проекция"
 		roles.set_item_tooltip(roles.add_item(text),text)
 	extras.append(ref)
 	attachments.add_item("Композиция · 3D-площадка")
@@ -600,6 +636,8 @@ func show_job(i: int):
 			var role: Dictionary = job.cast[slot-1]
 			var look: Dictionary = book.find(role.key)
 			title_text = "%d · %s · %s · %s" % [slot,label_for(look),ref.view,ref.name]
+			if ref.get("reference_role") == "surface_projection":
+				title_text = "Проекция кожи · "+title_text
 			if role.get("face") == ref.file:
 				title_text = "★ Главный портрет · "+title_text
 			if first_person < 0:

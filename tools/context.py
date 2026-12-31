@@ -9,6 +9,7 @@ os.chdir(root)
 # Every engine file and headless suite belongs to at least one focused entry.
 # Labels keep the offline handoff useful even when there is no shell.
 TOPICS = {
+    "skin": ("Кожа и ракурсы", "editor/skin.gd editor/skin_dialog.gd editor/face_dialog.gd editor/face_canvas.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_skin test_face test_identity_generation test_identity_history test_identity_review test_blocking test_publish"),
     "face": ("Портреты и сверка лиц", "editor/face.gd editor/face_canvas.gd editor/face_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_face test_identity test_identity_generation test_identity_review test_identity_history test_blocking test_projects test_publish"),
     "transfer": ("Перенос постановки", "editor/transfer.gd editor/editor.gd editor/document.gd editor/writer.gd editor/blocking_dialog.gd visual/picture.gd", "test_transfer test_writer test_frames test_camera test_keyframes test_blocking test_publish"),
     "blocking": ("3D-площадка", "editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd", "test_blocking test_identity test_projects test_publish"),
@@ -153,6 +154,7 @@ def verify():
     checks = [
         ("test.gd", [], "PASS both routes and restart"),
         ("test_blocking.gd", [], "PASS blocking workflow"),
+        ("test_skin.gd", [], "PASS skin projection"),
         ("test_face.gd", [], "PASS portrait continuity"),
         ("test_identity.gd", [], "PASS identity workflow"),
         ("test_identity_generation.gd", [], "PASS identity generation reference ranking"),

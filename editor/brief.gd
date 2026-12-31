@@ -114,6 +114,9 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			if not ref is Dictionary or (not look.refs.has(ref) and ref != look.get("face",{}).get("crop")):
 				error = "Рисунок не принадлежит выбранной версии"
 				return {}
+		if role.has("projection") or (role.has("turn") and (not look.has("face") or not SurfaceMap.valid_pose(role.turn))):
+			error = "Проверьте ракурс портрета"
+			return {}
 		var requested := requested_view(role.direction)
 		var emotion := requests_expression(role.direction)
 		var refs := rank_references(selected,requested,emotion)
@@ -126,6 +129,20 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			refs = refs.filter(func(r): return r.file not in [look.face.ref.file,head.file])
 			refs.push_front(head)
 			job.cast[i].face = head.file
+			if role.has("turn"):
+				if not intact(look.face.ref.file):
+					error = "Не найден оригинал закреплённого лица"
+					return {}
+				var turn := SurfaceMap.compose(look.face,role.turn)
+				var source := Image.load_from_file(folder.path_join(look.face.ref.file))
+				var size := clampi(ceili(Face.axis(look.face.marks).length()*3.36),512,1536)
+				var projection := save_image(SurfaceMap.render(source,look.face,turn,size))
+				if projection.is_empty():
+					return {}
+				projection.view = "Деталь"
+				job.cast[i].projection = projection
+				job.cast[i].turn = turn
+				refs.append(projection)
 		# A caller can omit refs; persist the actual selection in the manifest.
 		job.cast[i].refs = refs.duplicate(true)
 		job.cast[i].requested_view = requested
@@ -135,7 +152,11 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		job.cast[i].primary_reference = ""
 		for ref in refs:
 			var primary: bool = job.cast[i].primary_reference.is_empty() and ref.view in FACE_VIEWS
-			var name := append_file(job,lines,ref,i+1,reference_role(ref.view,primary))
+			var guide: bool = ref == job.cast[i].get("projection")
+			var name := append_file(job,lines,ref,i+1,"surface_projection" if guide else reference_role(ref.view,primary))
+			if guide:
+				var turn: Dictionary = job.cast[i].turn
+				lines.append("Для №%d файл %s показывает проекцию кожи. Поворот носа по экрану %d° %s, наклон %d° %s. Перенеси расположение веснушек, пор, шрамов и постоянных складок. Оставь скрытые детали за контуром. Не отражай их на другую щёку. Игнорируй обрезку и пустые области. Глубина мимических морщин зависит от выражения." % [i+1,name,absi(int(turn.yaw)),"влево" if turn.yaw < 0 else "вправо",absi(int(turn.pitch)),"вверх" if turn.pitch < 0 else "вниз"])
 			if primary:
 				job.cast[i].primary_reference = name
 		if look.has("face"):
@@ -307,6 +328,28 @@ func imprint_face(id: String, slot: int, marks: Array, keep_mouth := false) -> S
 		return ""
 	var item := {"id":uid(),"job":pair.item.job,"file":ref.file,"state":"pending","notes":"",
 		"parent":id,"slot":slot,"marks":target.marks,"size":target.size,"keep_mouth":keep_mouth}
+	var next := data.duplicate(true)
+	next.results.append(item)
+	return item.id if save(next) else ""
+
+func transfer_skin(id: String, slot: int, zone: String, points: Array, amount: float) -> String:
+	var pair := face_input(id,slot)
+	if pair.is_empty():
+		return ""
+	var frame: Image = pair.frame
+	var patch := {"zone":zone,"quad":points.duplicate(true),"amount":amount,"size":[frame.get_width(),frame.get_height()]}
+	error = "Проверьте участок кожи и четыре точки в кадре"
+	if not SurfaceMap.valid_patch(patch,pair.face):
+		return ""
+	var image := SurfaceMap.transfer(pair.portrait,pair.face.skin.zones[zone],frame,points,amount)
+	if image == null:
+		error = "На этом участке нет видимого изменения"
+		return ""
+	var ref := save_image(image)
+	if ref.is_empty():
+		return ""
+	var item := {"id":uid(),"job":pair.item.job,"file":ref.file,"state":"pending","notes":"",
+		"parent":id,"slot":slot,"skin_patch":patch}
 	var next := data.duplicate(true)
 	next.results.append(item)
 	return item.id if save(next) else ""

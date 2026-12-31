@@ -2,6 +2,7 @@ extends RefCounted
 
 # Author data is never embedded in a story node. Images are immutable, addressed
 # by content. Only the catalogue is replaced, using the project's backup writer.
+const SurfaceMap = preload("res://editor/skin.gd")
 const Face = preload("res://editor/face.gd")
 const Storage = preload("res://storage.gd")
 const VIEWS = ["Лицо","Анфас","Три четверти","Профиль","В полный рост","Эмоции","Поза","Деталь","Эскиз","Стиль","Композиция","Стык","Исправляемый кадр"]
@@ -110,6 +111,8 @@ static func valid(book) -> bool:
 		if look.has("face"):
 			if not Face.valid_anchor(look.face,look.refs) or not valid_file(look.face.crop.file):
 				return false
+			if look.face.has("skin") and not SurfaceMap.valid_map(look.face.skin,look.face):
+				return false
 		elif previous.has("face"):
 			return false
 		seen[look.look_id] = look
@@ -153,8 +156,13 @@ static func valid(book) -> bool:
 				owners[role.face] = look.character_id
 			elif role.has("face"):
 				return false
+			if role.has("turn") or role.has("projection"):
+				if not look.has("face") or not SurfaceMap.matches_pose(look.face,role.get("turn")):
+					return false
+				if not role.get("projection") is Dictionary or role.projection.get("view") != "Деталь" or not valid_file(role.projection.get("file")) or role.projection not in role.refs:
+					return false
 			for ref in role.refs:
-				if not ref is Dictionary or (ref not in look.refs and ref != look.get("face",{}).get("crop")):
+				if not ref is Dictionary or (ref not in look.refs and ref != look.get("face",{}).get("crop") and ref != role.get("projection")):
 					return false
 		if job.files.is_empty() or not float_revision(job.get("style",0),style_count):
 			return false
@@ -171,6 +179,8 @@ static func valid(book) -> bool:
 				return false
 		for i in job.cast.size():
 			var role: Dictionary = job.cast[i]
+			if role.has("projection") and not job.files.any(func(f): return f.slot == i+1 and f.file == role.projection.file and f.get("reference_role") == "surface_projection"):
+				return false
 			if role.has("face") and not job.files.any(func(f): return f.slot == i+1 and f.file == role.face and f.view == "Лицо"):
 				return false
 		jobs[job.id] = job
@@ -184,11 +194,19 @@ static func valid(book) -> bool:
 			return false
 		if item.get("state") not in ["pending","accepted","rejected"] or not Face.checks_valid(item,jobs[item.job]):
 			return false
+		if item.has("skin_patch") and not item.has("parent"):
+			return false
 		if item.has("parent"):
 			if not item.get("keep_mouth",false) is bool or not item.parent is String or not results.has(item.parent) or results[item.parent].job != item.job:
 				return false
 			var slot = item.get("slot")
-			if not float_revision(slot,jobs[item.job].cast.size()) or not slot or not jobs[item.job].cast[int(slot)-1].has("face") or not Face.valid_marks(item):
+			if not float_revision(slot,jobs[item.job].cast.size()) or not slot or not jobs[item.job].cast[int(slot)-1].has("face"):
+				return false
+			if item.has("skin_patch"):
+				var owner: Dictionary = links[jobs[item.job].cast[int(slot)-1].key]
+				if not SurfaceMap.valid_patch(item.skin_patch,owner.face):
+					return false
+			elif not Face.valid_marks(item):
 				return false
 		results[item.id] = item
 	return true
@@ -400,6 +418,11 @@ func approve(fields: Dictionary, refs: Array, person := "", look_id := "", face 
 		look.face = Face.record(portrait,face.marks)
 		look.face.ref = face.ref.duplicate()
 		look.face.crop = head
+		if face.has("skin"):
+			if not SurfaceMap.valid_map(face.skin,look.face):
+				error = "Проверьте карту кожи и границы участков"
+				return {}
+			look.face.skin = face.skin.duplicate(true)
 	look.refs = refs.duplicate(true)
 	var next := data.duplicate(true)
 	next.looks.append(look)

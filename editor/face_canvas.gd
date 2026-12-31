@@ -6,6 +6,8 @@ var artwork: Texture2D
 var zoom := 1.0
 var shift := Vector2.ZERO
 var drag := -1
+var zone_mode := false
+var read_only := false
 
 func _init():
 	clip_contents = true
@@ -37,11 +39,20 @@ func _draw():
 		return
 	var tr := placement()
 	draw_texture_rect(artwork,Rect2(tr.origin,artwork.get_size()*tr.x.x),false)
+	if zone_mode and marks.size() > 1:
+		var path := PackedVector2Array()
+		for mark in marks:
+			path.append(tr*Vector2(mark[0],mark[1]))
+		if marks.size() == 4:
+			path.append(path[0])
+		draw_polyline(path,Color("65e9db"),1.5,true)
 	for i in marks.size():
 		var p := tr*Vector2(marks[i][0],marks[i][1])
 		draw_arc(p,7,0,TAU,32,Color.BLACK,4,true)
 		draw_arc(p,7,0,TAU,32,Color("65e9db") if i < 2 else Color("ffc458"),2,true)
 		draw_circle(p,1.3,Color.WHITE)
+		if zone_mode:
+			draw_string(ThemeDB.fallback_font,p+Vector2(7,-6),str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,15)
 
 func _gui_input(event):
 	if not artwork:
@@ -70,12 +81,12 @@ func _gui_input(event):
 		if zoom == 1:
 			shift = Vector2.ZERO
 		queue_redraw()
-	elif event.button_index == MOUSE_BUTTON_LEFT:
+	elif event.button_index == MOUSE_BUTTON_LEFT and not read_only:
 		for i in marks.size():
 			if event.position.distance_to(tr*Vector2(marks[i][0],marks[i][1])) < 9:
 				drag = i
 				return
-		if marks.size() < 3 and Rect2(Vector2.ZERO,artwork.get_size()).has_point(point):
+		if marks.size() < (4 if zone_mode else 3) and Rect2(Vector2.ZERO,artwork.get_size()).has_point(point):
 			drag = marks.size()
 			marks.append([point.x,point.y])
 			changed.emit()

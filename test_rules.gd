@@ -70,11 +70,38 @@ func run():
 	assert(editor.doc.nodes.start.choices[0].counter.n.by == 2)
 	editor.doc.selected = "gate"
 	editor.inspect_scene()
-	dialog = editor.rule_dialog(0)
-	dialog.operation.select(Schema.RULES.find("at_least"))
-	dialog.change_operation(dialog.operation.selected)
-	assert(dialog.existing.item_count == 2 and dialog.existing.get_item_text(1) == "n")
-	dialog.use_variable(1)
+	# Adding a rule must not replace an existing threshold; editing it is explicit.
+	var before_duplicate = editor.doc.nodes.duplicate(true)
+	var revision_before = editor.doc.revision
+	var undo_before = editor.doc.past.size()
+	var add_dialog = editor.rule_dialog(0)
+	add_dialog.operation.select(Schema.RULES.find("at_least"))
+	add_dialog.change_operation(add_dialog.operation.selected)
+	assert(add_dialog.existing.item_count == 2 and add_dialog.existing.get_item_text(1) == "n")
+	add_dialog.use_variable(1)
+	add_dialog.input.text = "3"
+	add_dialog.confirmed.emit()
+	if not (add_dialog.visible and add_dialog.error.text.contains("n") and editor.doc.nodes == before_duplicate):
+		printerr("FAIL: adding a duplicate silently replaced the existing threshold")
+		quit(1)
+		return
+	assert(editor.doc.revision == revision_before and editor.doc.past.size() == undo_before)
+	# The author can correct the rejected add without reopening it. Same variable,
+	# different operator on this answer is a legal independent bound.
+	add_dialog.operation.select(Schema.RULES.find("below"))
+	add_dialog.change_operation(add_dialog.operation.selected)
+	add_dialog.input.text = "7"
+	add_dialog.confirmed.emit()
+	assert(not add_dialog.visible and editor.doc.nodes.gate.choices[0].below.n == 7)
+	assert(editor.doc.nodes.gate.choices[0].at_least.n == 2)
+	editor.doc.remove_rule(0,"below","n")
+	assert(editor.doc.nodes == before_duplicate)
+	editor.undo()
+	assert(editor.doc.nodes.gate.choices[0].below.n == 7)
+	editor.undo()
+	assert(editor.doc.nodes == before_duplicate)
+	dialog = editor.rule_dialog(0,"at_least","n",2)
+	assert(not dialog.existing.visible and not dialog.variable.editable)
 	assert(dialog.variable.text == "n" and dialog.kind.disabled)
 	dialog.input.text = "3"
 	dialog.confirmed.emit()

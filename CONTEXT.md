@@ -9,7 +9,9 @@
 - Аудит: ближайший воспроизводимый маршрут к закрытому ответу по числу нарушенных условий и длине; недостижимая сцена различает отсутствие входов, закрытые переходы и недостижимые источники.
 - Замеры: оба маршрута, направления переходов, фактическое движение восьми слоёв; задержка до следующего тика не равна времени вывода кадра. Проверка tools/test_bench.py, сравнительный запуск tools/measure.py.
 Сюжет, ассеты, схема сохранений и авторские этапы не изменены. Windows GUI и E13 открыты. Ветка только для review.
-PASS Linux headless · 10614dbb8c4a9572
+
+Review P3 · Тест замера текстур: 3 кадра 1920×1080, 24 повторных показа. Сравнение проверяет идентичность ресурсов (0/24/24/0 повторов для 0/16/16/0 МиБ). При ложном попадании строки TEXTURES не публикуются. Отрицательный контроль: python tools/test_texture_bench.py. Это не FPS или замер GPU/Windows.
+PASS Linux headless · 047bfc2f3383800e
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 story · Ветвление и повторы — story.gd validate.gd editor/rule.gd tools/trace.gd → test test_rules test_save test_audit
 graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd → test_editor test_navigation test_rules test_writer
@@ -20,6 +22,6 @@ shot · Постановка — visual/art.gd visual/picture.gd visual/dialogue
 motion · Анимация и свет — visual/camera.gd editor/camera_keys.gd visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd → test_frames test_light test_camera test_keyframes
 timeline · Шкала и звук — editor/timeline.gd editor/ruler.gd editor/curve_plot.gd editor/automation.gd sound/mixer.gd sound/library.gd → test_audio test_timeline test_frames test_curve
 release · Выпуск — editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd → test_standalone test_publish
-perf · Профиль — tools/measure.py tools/bench.gd tools/test_bench.py tools/texture_bench.gd tools/context.py → test_camera test_frames test_textures
+perf · Профиль — tools/measure.py tools/bench.gd tools/test_bench.py tools/texture_bench.gd tools/test_texture_bench.py tools/context.py → test_camera test_frames test_textures
 План MASTER_PLAN.md · авторы docs/AUTHORS.md · замеры docs/T5.md
 23 тестов Godot + аудит и 2 пути. Поиск также по ID в demo.json.

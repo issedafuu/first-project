@@ -3,6 +3,7 @@ extends Control
 const Art = preload("res://visual/art.gd")
 const LightLayer = preload("res://visual/light.gd")
 var light: LightLayer
+const Camera = preload("res://visual/camera.gd")
 const Frames = preload("res://visual/frames.gd")
 const Roles = ["back","actors","front"]
 const Folder = "user://art/"
@@ -29,6 +30,8 @@ var elapsed := 0.0
 var life_time := 0.0
 var start_zoom := 1.0
 var start_offset := 0.0
+var start_vertical := 0.0
+var vertical := 0.0
 var zoom := 1.0
 var offset := 0.0
 var location := []
@@ -59,7 +62,10 @@ static func check(shot: Variant) -> String:
 				return "conflicting transitions"
 			for key in shot.motion:
 				var v = shot.motion[key]
-				if key == "entry":
+				if key == "camera":
+					if not Camera.valid(v):
+						return "invalid camera keys"
+				elif key == "entry":
 					if v not in ["black","white"]:
 						return "invalid transition"
 				elif key in Ranges:
@@ -108,11 +114,13 @@ func present(shot: Dictionary, animate := true, advancing := false):
 	if advancing and location == next and not motion.is_empty() and not motion.get("reveal",false) and not motion.has("entry"):
 		start_zoom = zoom
 		start_offset = offset
+		start_vertical = vertical
 	else:
 		life_time = 0
 		var pan: float = motion.get("pan",0)
 		start_zoom = 1.0 + (target_zoom()-1.0)*absf(pan)*.55
 		start_offset = (start_zoom-1.0)*pan
+		start_vertical = 0.0
 	location = next
 	if light != null:
 		remove_child(light)
@@ -243,6 +251,12 @@ func arrange():
 	zoom = lerpf(start_zoom,target,u)
 	var center := size*.5
 	offset = lerpf(start_offset,-(target-1.0)*pan,u)
+	vertical = lerpf(start_vertical,0,u)
+	if motion.has("camera"):
+		var pose := Camera.sample(motion.camera,elapsed)
+		zoom = pose.x
+		offset = pose.y
+		vertical = pose.z
 	for item in items:
 		var sprite: Sprite2D = item.sprite
 		var dimensions := sprite.texture.get_size()
@@ -257,10 +271,10 @@ func arrange():
 			if p.has("animation"):
 				sprite.frame = Frames.frame(p.animation,elapsed,stopped)
 
-		sprite.position = center + (sprite.position-center)*zoom + Vector2(center.x*offset,0)
+		sprite.position = center + (sprite.position-center)*zoom + Vector2(center.x*offset,center.y*vertical)
 		sprite.scale *= zoom
 	if light:
-		light.sample(size,zoom,offset,0.0 if stopped else life_time)
+		light.sample(size,zoom,offset,0.0 if stopped else life_time,vertical)
 	if fx:
 		fx.bounds = size
 		fx.seconds = life_time
@@ -269,19 +283,23 @@ func arrange():
 		fx.atmosphere = motion.get("life",false) and not stopped
 		fx.queue_redraw()
 
+func end_time() -> float:
+	var end: float = motion.camera.back().at if motion.has("camera") else motion.get("seconds",5)+motion.get("delay",0)
+	return maxf(motion.get("entry_seconds",1.1),end)
+
 func _process(delta):
 	if not is_visible_in_tree() or not fx or stopped:
 		return
 	life_time += delta
 	elapsed += delta
-	var camera_end := 0.0 if motion.is_empty() else maxf(motion.get("entry_seconds",1.1), motion.get("seconds",5)+motion.get("delay",0))
+	var camera_end := 0.0 if motion.is_empty() else end_time()
 	if not motion.get("life",false) and elapsed >= maxf(camera_end,animation_end):
 		set_process(false)
 	arrange()
 
 func skip():
 	if fx and not stopped:
-		elapsed = maxf(elapsed, maxf(motion.get("entry_seconds",1.1), motion.get("seconds",5)+motion.get("delay",0)))
+		elapsed = maxf(elapsed, end_time())
 		stopped = true
 		set_process(false)
 		arrange()

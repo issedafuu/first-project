@@ -22,7 +22,7 @@ func run():
 	view._process(4)
 	assert(view.light.strength != gain and view.fx.reveal == .5 and view.is_processing())
 	var center := view.light.center
-	assert(center.is_equal_approx(Vector2(800*(.5-.2*1.3-.15),300*(.5+.2*1.3))))
+	assert(center.is_equal_approx(Vector2(800*(.5-.2*1.3-.075),300*(.5+.2*1.3))))
 	var dialog = preload("res://editor/timeline.gd").new({"shot":shot})
 	root.add_child(dialog)
 	dialog.popup_centered()

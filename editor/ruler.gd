@@ -4,6 +4,8 @@ signal scrubbed(at: float)
 signal picked(index: int)
 signal moved(index: int, at: float)
 signal retimed(at: float)
+const Camera = preload("res://visual/camera.gd")
+var camera_key := -1
 const Frames = preload("res://visual/frames.gd")
 const LEFT = 110.0
 const RIGHT = 18.0
@@ -37,7 +39,7 @@ func seconds(x: float) -> float:
 	return snappedf(clampf((x-LEFT)/maxf(1,size.x-LEFT-RIGHT),0,1)*duration,.05)
 
 func has_camera() -> bool:
-	return motion.get("zoom",1) > 1 or motion.get("pan",0) != 0
+	return motion.has("camera") or motion.get("zoom",1) > 1 or motion.get("pan",0) != 0
 
 func _get_tooltip(pos: Vector2) -> String:
 	var index := floori((pos.y-126)/ROW)
@@ -45,13 +47,22 @@ func _get_tooltip(pos: Vector2) -> String:
 		var entry: Dictionary = animations[index]
 		return "%s   ·   %.2f с   ·   %d кадр/с" % [entry.asset,entry.config.get("delay",0),entry.config.fps]
 	if pos.y >= 28 and pos.y < 60 and has_camera():
+		if motion.has("camera"):
+			return "Перетащите ключ по времени. Первый ключ закреплён."
 		return "Перетащите полосу для сдвига, правый край для изменения длительности"
 	return "%.2f с" % seconds(pos.x)
 
 func begin_drag(pos: Vector2):
 	var t := seconds(pos.x)
 	var start: float = motion.get("delay",0)
-	if pos.y >= 28 and pos.y < 60 and has_camera():
+	if pos.y >= 28 and pos.y < 60 and motion.has("camera"):
+		for i in range(motion.camera.size()-1,-1,-1):
+			if absf(xpos(motion.camera[i].at)-pos.x) < 8:
+				camera_key = i
+				dragging = "key"
+				scrubbed.emit(motion.camera[i].at)
+				return
+	elif pos.y >= 28 and pos.y < 60 and has_camera():
 		var finish := xpos(start + motion.get("seconds",5))
 		if absf(pos.x-finish) <= 6:
 			dragging = "trim"
@@ -87,6 +98,9 @@ func _gui_input(event):
 		match dragging:
 			"cue": moved.emit(selected,t)
 			"cursor": scrubbed.emit(t)
+			"key":
+				Camera.retime(motion.camera,camera_key,t)
+				retimed.emit(motion.camera[camera_key].at)
 			"camera":
 				motion.delay = snappedf(clampf(t-grab_time,0,45),.1)
 				retimed.emit(motion.delay)
@@ -111,7 +125,15 @@ func _draw():
 		draw_string(font,Vector2(x-8,20),str(i),HORIZONTAL_ALIGNMENT_LEFT,-1,13,ink)
 	for i in 3:
 		draw_string(font,Vector2(12,48+i*ROW),["Камера","Вход","Эффекты"][i],HORIZONTAL_ALIGNMENT_LEFT,-1,14,ink)
-	if has_camera():
+	if motion.has("camera"):
+		for i in motion.camera.size():
+			var key: Dictionary = motion.camera[i]
+			var x := xpos(key.at)
+			if i+1 < motion.camera.size():
+				var color := Color("344054") if key.get("ease") == "hold" else Color("487995")
+				draw_rect(Rect2(x,36,xpos(motion.camera[i+1].at)-x,12),color)
+			draw_circle(Vector2(x,42),6,Color("afe4ff"),true,-1,true)
+	elif has_camera():
 		var begin := xpos(motion.get("delay",0))
 		var finish := xpos(motion.get("delay",0)+motion.get("seconds",5))
 		draw_rect(Rect2(begin,32,finish-begin,20),Color("487995"))

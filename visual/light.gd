@@ -46,9 +46,9 @@ func _init(data: Dictionary):
 		glow = radial(false)
 		vignette = radial(true)
 
-func sample(size: Vector2, camera_scale: float, shift: float, time: float):
+func sample(size: Vector2, camera_scale: float, shift: float, time: float, vertical := 0.0):
 	bounds = size
-	center = size*(Vector2(config.x,config.y)-Vector2(.5,.5))*camera_scale + size*Vector2(.5+shift,.5)
+	center = size*(Vector2(config.x,config.y)-Vector2(.5,.5))*camera_scale + size*Vector2(.5+shift*.5,.5+vertical*.5)
 	scale_radius = size.y*config.radius*camera_scale
 	var wave := sin(time*2.9)*.13 + sin(time*5.7)*.055
 	strength = config.power*.52*(1+config.pulse*wave)

@@ -165,6 +165,7 @@ func build_options(page):
 		page.add_child(toggle)
 	button(page,"Применить",apply_settings)
 	label(page,"Esc — меню   ·   H — история   ·   1–9 — ответ   ·   Пробел — показать реплику целиком")
+	label(page,"Колесо или Page Up / Page Down — прокрутка. Автопереход ждёт прокрутки до конца длинной реплики.")
 
 static func style_line(line: Label, settings: Dictionary):
 	line.add_theme_font_size_override("font_size",int(settings.size))

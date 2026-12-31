@@ -1,0 +1,214 @@
+extends RefCounted
+
+# CPU perspective renderer for both the live sketch and the exported reference.
+# Ellipsoids intersect the camera ray analytically. Boxes use clipped triangles.
+const Model = preload("res://editor/blocking.gd")
+const PALETTE = ["e3a65c","5eb9b6","b59ad8","dd8270","7aa9dc","a5ba77"]
+const NEAR = 0.045
+var width: int
+var height: int
+var lens: float
+var camera: Transform3D
+var light: Vector3
+var power: float
+var depth := PackedFloat32Array()
+var image: Image
+var local := Transform3D.IDENTITY
+
+func render(state: Dictionary, size := 640) -> Image:
+	width = size
+	height = roundi(size*9.0/16.0)
+	var view: Dictionary = state.view
+	lens = height*0.5/tan(deg_to_rad(view.fov)*0.5)
+	var axes := Basis(Vector3.UP,deg_to_rad(view.orbit))*Basis(Vector3.RIGHT,-deg_to_rad(view.elevation))*Basis(Vector3.BACK,deg_to_rad(view.roll))
+	var aim := Vector3(view.aim_x,view.aim_y,view.aim_z)
+	camera = Transform3D(axes,aim+axes.z*view.distance).inverse()
+	light = Basis(Vector3.UP,deg_to_rad(view.azimuth))*Basis(Vector3.RIGHT,-deg_to_rad(view.altitude))*Vector3.BACK
+	power = view.power
+	image = Image.create_empty(width,height,false,Image.FORMAT_RGB8)
+	depth.resize(width*height)
+	depth.fill(1e6)
+	local = Transform3D.IDENTITY
+	for y in height:
+		var col := Color("242e40").lerp(Color("8795a2"),float(y)/height)
+		image.fill_rect(Rect2i(0,y,width,1),col)
+	setting(state.set_id)
+	for actor in state.actors:
+		local = Transform3D(Basis(Vector3.UP,deg_to_rad(actor.turn)).scaled(Vector3.ONE*(actor.height/1.78)),Vector3(actor.x,0,actor.z))
+		figure(actor)
+	return image
+
+func shade(col: Color, normal: Vector3) -> Color:
+	var brightness := 0.34+0.12*normal.y+maxf(0,normal.dot(light))*power*0.78
+	return (col*brightness+Color(0.035,0.045,0.071)).clamp()
+
+func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDENTITY):
+	var object := local*Transform3D(basis*Basis.from_scale(radii),center)
+	var view := camera*object
+	var p := view.origin
+	var radius := maxf(view.basis.x.length(),maxf(view.basis.y.length(),view.basis.z.length()))
+	if -p.z+radius <= NEAR:
+		return
+	var z := maxf(-p.z,NEAR)
+	var projected := Vector2(p.x,-p.y)*lens/z
+	var extent := (projected.abs()+Vector2.ONE*lens)*radius/maxf(z-radius,NEAR)
+	projected += Vector2(width,height)*0.5
+	var x0 := maxi(0,floori(projected.x-extent.x))
+	var x1 := mini(width,ceili(projected.x+extent.x))
+	var y0 := maxi(0,floori(projected.y-extent.y))
+	var y1 := mini(height,ceili(projected.y+extent.y))
+	if x0 >= x1 or y0 >= y1:
+		return
+	var inv := view.affine_inverse()
+	var o := inv.origin
+	var c := o.length_squared()-1.0
+	var normals := object.basis.inverse().transposed()
+	var dx := inv.basis.x/lens
+	for y in range(y0,y1):
+		var ray := inv.basis*Vector3((x0+0.5-width*0.5)/lens,(height*0.5-y-0.5)/lens,-1)
+		var offset := y*width
+		for x in range(x0,x1):
+			var a := ray.length_squared()
+			var b := o.dot(ray)
+			var det := b*b-a*c
+			if det >= 0:
+				var t := (-b-sqrt(det))/a
+				if t > NEAR and t < depth[offset+x]:
+					depth[offset+x] = t
+					var normal := (normals*(o+ray*t)).normalized()
+					image.set_pixel(x,y,shade(color,normal))
+			ray += dx
+
+func project(p: Vector3) -> Vector3:
+	return Vector3(width*0.5-p.x*lens/p.z,height*0.5+p.y*lens/p.z,-1.0/p.z)
+
+func triangle(a: Vector3,b: Vector3,c: Vector3,col: Color):
+	var u := b-a
+	var v := c-a
+	var det := u.x*v.y-v.x*u.y
+	if absf(det)<0.00001:
+		return
+	var x0 := maxi(0,floori(minf(a.x,minf(b.x,c.x))))
+	var x1 := mini(width,ceili(maxf(a.x,maxf(b.x,c.x))))
+	var y0 := maxi(0,floori(minf(a.y,minf(b.y,c.y))))
+	var y1 := mini(height,ceili(maxf(a.y,maxf(b.y,c.y))))
+	if x0>=x1:
+		return
+	var ds := v.y/det
+	var dt := -u.y/det
+	for y in range(y0,y1):
+		var s := ((x0+0.5-a.x)*v.y-(y+0.5-a.y)*v.x)/det
+		var t := ((y+0.5-a.y)*u.x-(x0+0.5-a.x)*u.y)/det
+		var idx := y*width+x0
+		for x in range(x0,x1):
+			if s >= -0.000001 and t >= -0.000001 and s+t <= 1.000001:
+				var distance := 1.0/maxf(0.000001,a.z+s*u.z+t*v.z)
+				if distance < depth[idx]:
+					depth[idx] = distance
+					image.set_pixel(x,y,col)
+			idx += 1
+			s += ds
+			t += dt
+
+func face(points: Array, col: Color):
+	var clipped := []
+	var last: Vector3 = points[-1]
+	for point: Vector3 in points:
+		if (last.z < -NEAR) != (point.z < -NEAR):
+			clipped.append(project(last.lerp(point,(-NEAR-last.z)/(point.z-last.z))))
+		if point.z < -NEAR:
+			clipped.append(project(point))
+		last = point
+	for i in range(2,clipped.size()):
+		triangle(clipped[0],clipped[i-1],clipped[i],col)
+
+func box(center: Vector3, dimensions: Vector3, color: Color):
+	var tr := camera*local
+	var eye := tr.affine_inverse().origin
+	var half := dimensions*0.5
+	for axis in 3:
+		var normal := Vector3.ZERO
+		normal[axis] = signf(eye[axis]-center[axis])
+		if absf(eye[axis]-center[axis]) <= half[axis]:
+			continue
+		var middle := tr*(center+normal*half[axis])
+		var i := (axis+1)%3
+		var j := (axis+2)%3
+		var u := tr.basis[i]*half[i]
+		var v := tr.basis[j]*half[j]
+		face([middle-u-v,middle+u-v,middle+u+v,middle-u+v],shade(color,(local.basis*normal).normalized()))
+
+func setting(id: int):
+	box(Vector3(0,-0.05,0),Vector3(18,0.1,18),Color("707987"))
+	if id == 1:
+		var wall := Color("b0b3b0")
+		box(Vector3(0,0.45,-1.32),Vector3(7,0.9,0.18),wall)
+		box(Vector3(0,2.95,-1.32),Vector3(7,1.1,0.18),wall)
+		for side in [-1,1]:
+			box(Vector3(side*2.35,1.65,-1.32),Vector3(2.3,1.5,0.18),wall)
+		box(Vector3(0,0.92,-1.2),Vector3(2.7,0.055,0.38),Color("ded9cd"))
+		box(Vector3(0,1.65,-1.32),Vector3(0.055,1.5,0.07),Color("dcd6c8"))
+		for i in range(-6,7):
+			var h := 1.2+0.6*sin(i*3.4)
+			box(Vector3(i*1.1,h/2,-5.7),Vector3(1,h,1),Color("8090a3"))
+	if id == 2:
+		var desk := Color("b2a696")
+		box(Vector3(0,0.73,0.72),Vector3(1.54,0.055,0.68),desk)
+		for x in [-0.69,0.69]:
+			box(Vector3(x,0.35,0.72),Vector3(0.06,0.70,0.6),desk)
+		box(Vector3(0.28,1.08,0.89),Vector3(0.56,0.34,0.046),Color("454c5a"))
+		box(Vector3(0.28,0.85,0.89),Vector3(0.06,0.20,0.06),Color("545a62"))
+
+func limb(a: Vector3,b: Vector3,r: float,col: Color):
+	var axis := (b-a).normalized()
+	var side := axis.cross(Vector3.BACK if absf(axis.z)<0.95 else Vector3.UP).normalized()
+	var orientation := Basis(side,axis,side.cross(axis))
+	ellipsoid((a+b)*0.5,Vector3(r,a.distance_to(b)*0.5+r*0.52,r),col,orientation)
+
+func figure(a: Dictionary):
+	var col := Color(PALETTE[int(a.color)])
+	var joint := col.darkened(0.26)
+	var hip := Model.hip(a)
+	var trunk := Basis(Vector3.RIGHT,deg_to_rad(a.bend))
+	var head := Model.head_axes(a)
+	var skull := Model.head_center(a)
+	ellipsoid(Vector3(0,0.005,0.03),Vector3(0.38,0.009,0.29+absf(a.stride)/100.0),Color("454d5c"))
+	if a.pose == 2:
+		var chair := Color("646b7a")
+		box(Vector3(0,0.398,-0.015),Vector3(0.48,0.052,0.46),chair)
+		box(Vector3(0,0.68,-0.235),Vector3(0.48,0.58,0.044),chair)
+		for x in [-0.195,0.195]:
+			for z in [-0.19,0.17]:
+				box(Vector3(x,0.19,z),Vector3(0.037,0.38,0.037),chair)
+	ellipsoid(hip,Vector3(0.176,0.134,0.119),col)
+	ellipsoid(hip+trunk.y*0.19,Vector3(0.145,0.214,0.099),joint,trunk)
+	ellipsoid(hip+trunk.y*0.373,Vector3(0.213,0.21,0.128),col,trunk)
+	limb(hip+trunk.y*0.50,skull-head.y*0.065,0.066,joint)
+	ellipsoid(skull,Vector3(0.101,0.128,0.111),col,head)
+	ellipsoid(skull+head*Vector3(0,-0.044,0.041),Vector3(0.086,0.082,0.079),col,head)
+	ellipsoid(skull+head*Vector3(0,-0.018,0.119),Vector3(0.018,0.03,0.022),col,head)
+	for sign_side: int in [-1,1]:
+		ellipsoid(skull+head*Vector3(0.099*sign_side,-0.012,0),Vector3(0.013,0.029,0.021),joint,head)
+		ellipsoid(skull+head*Vector3(0.041*sign_side,0.005,0.104),Vector3(0.019,0.005,0.008),joint.darkened(0.43),head)
+		var leg := hip+Vector3(sign_side*0.092,0,0)
+		var foot := Vector3(leg.x,0.10,0)
+		var knee := leg+Vector3.DOWN.rotated(Vector3.RIGHT,-sign_side*deg_to_rad(a.stride))*0.42
+		foot.z = knee.z*2
+		if a.pose == 2:
+			knee = leg+Vector3(0,-0.02,0.42)
+			foot.z = 0.42
+		limb(leg,knee,0.091,col)
+		ellipsoid(knee,Vector3.ONE*0.068,joint)
+		limb(knee,foot,0.067,col)
+		ellipsoid(foot+Vector3(0,-0.042,0.074),Vector3(0.063,0.058,0.145),joint)
+		var shoulder := hip+trunk*Vector3(sign_side*0.207,0.46,0)
+		var prefix := "l" if sign_side==1 else "r"
+		var upper := trunk*Basis(Vector3.BACK,sign_side*deg_to_rad(a[prefix+"a"]))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"s"]))
+		var lower := upper*Basis(Vector3.UP,-sign_side*deg_to_rad(81 if a.pose == 4 else 9))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"e"]))
+		var elbow := shoulder-upper.y*0.302
+		var wrist := elbow-lower.y*0.26
+		ellipsoid(shoulder,Vector3.ONE*0.076,col)
+		limb(shoulder,elbow,0.066,col)
+		ellipsoid(elbow,Vector3.ONE*0.052,joint)
+		limb(elbow,wrist,0.054,col)
+		ellipsoid(wrist-lower.y*0.058,Vector3(0.041,0.088,0.036),col,lower)

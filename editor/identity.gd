@@ -88,6 +88,12 @@ static func valid(book) -> bool:
 				return false
 		seen[look.look_id] = look
 		links[look.look_id+"@"+str(int(look.look_revision))] = look
+	var stages = book.get("stages",{})
+	if not stages is Dictionary:
+		return false
+	for scene in stages:
+		if not scene is String or scene.is_empty() or not preload("res://editor/blocking.gd").valid(stages[scene],links):
+			return false
 	var style_count := 0
 	for style in book.styles:
 		style_count += 1
@@ -231,7 +237,7 @@ func approve(fields: Dictionary, refs: Array, person := "", look_id := "") -> Di
 func transfer(target: String) -> String:
 	if locked:
 		return error
-	if data.looks.is_empty() and data.styles.is_empty():
+	if data.looks.is_empty() and data.styles.is_empty() and data.get("stages",{}).is_empty():
 		return ""
 	var dest := target.path_join("identity")
 	var files := {}
@@ -250,6 +256,8 @@ func transfer(target: String) -> String:
 			return "Отсутствует или изменён файл паспорта " + file.left(12)
 	if DirAccess.make_dir_absolute(dest) != OK:
 		return "Не удалось создать папку паспортов"
+	if files.is_empty() and Storage.write(dest.path_join("book.json"),data):
+		return ""
 	var copied := []
 	var accepted := []
 	for item in data.results:

@@ -38,6 +38,17 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			append_file(job,lines,ref,i+1)
 	for extra in extras:
 		append_file(job,lines,extra,0)
+		if extra.has("figures"):
+			lines.append("Сохрани кадрирование, ракурс, позы и свет композиции. Цвета манекенов служат метками. Внешность и одежду бери из эталонов персонажей.")
+			for figure in extra.figures:
+				if not figure.key:
+					lines.append(figure.color+" — фигура без привязки к портрету.")
+					continue
+				var slot := cast.find_custom(func(role): return role.key == figure.key)
+				if slot < 0:
+					error = "Верните облик для метки «%s» или обновите 3D-постановку" % figure.color
+					return {}
+				lines.append("%s — персонаж №%d." % [figure.color,slot+1])
 	job.prompt = "\n".join(lines)
 	error = ""
 	return job

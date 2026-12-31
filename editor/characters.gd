@@ -329,6 +329,7 @@ func preparation(row):
 	field(left,outfit,"Одежда, причёска и аксессуары")
 	field(left,direction,"Место в кадре, ракурс, поза и эмоция")
 	host.action(left,"Добавить в кадр",add_role)
+	host.action(left,"3D-площадка…",open_blocking)
 	var right = column(row)
 	caption(right,"Состав кадра")
 	listing(right,roles)
@@ -348,6 +349,40 @@ func preparation(row):
 			OS.shell_open(ProjectSettings.globalize_path(output))
 		else:
 			message("Сначала сохраните задание в этой сессии"))
+
+func open_blocking():
+	var stage = preload("res://editor/blocking_dialog.gd").new(self)
+	add_child(stage)
+	stage.popup_centered(Vector2i(992,562))
+	return stage
+
+func clear_stage():
+	for i in range(cast.size()-1,-1,-1):
+		if cast[i].get("from_stage",false):
+			cast.remove_at(i)
+			roles.remove_item(i)
+	for i in range(extras.size()-1,-1,-1):
+		if extras[i].has("figures"):
+			extras.remove_at(i)
+			attachments.remove_item(i)
+
+func receive_stage(ref: Dictionary, state: Dictionary):
+	clear_stage()
+	var model = preload("res://editor/blocking.gd")
+	ref.figures = []
+	for a in state.actors:
+		var color: String = model.COLORS[int(a.color)]
+		ref.figures.append({"color":color,"key":a.key})
+		if not a.key or cast.any(func(role): return role.key == a.key):
+			continue
+		var look: Dictionary = book.find(a.key)
+		cast.append({"key":a.key,"refs":look.refs.duplicate(true),"outfit":"",
+			"direction":"По приложенной 3D-постановке","from_stage":true})
+		var text := label_for(look)+" · 3D"
+		roles.set_item_tooltip(roles.add_item(text),text)
+	extras.append(ref)
+	attachments.add_item("Композиция · 3D-площадка")
+	message("Постановка приложена. Проверьте состав кадра и укажите задачу генерации.")
 
 func fill_picker(i: int):
 	ref_picker.clear()
@@ -380,6 +415,9 @@ func add_extra(path: String):
 func remove_entry(list: ItemList, entries: Array):
 	if list.is_anything_selected():
 		var i := list.get_selected_items()[0]
+		if list == attachments and entries[i].has("figures"):
+			clear_stage()
+			return
 		entries.remove_at(i)
 		list.remove_item(i)
 

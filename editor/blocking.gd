@@ -1,0 +1,150 @@
+extends RefCounted
+
+# Metres, Y up. Camera orbits an aim point. Body angles are local to the parent joint.
+const POSES = ["Стоит","Идёт","Сидит","Указывает","Скрестил руки на груди","У окна"]
+const COLORS = ["Охра","Бирюзовый","Сиреневый","Кирпичный","Синий","Оливковый"]
+const SETS = ["Павильон","Окно","Рабочий стол","Два стула"]
+const MAX_ACTORS = 6
+# [caption, minimum, maximum, step, default]
+const VIEW = {
+	"orbit":["Обход, °",-180,180,1,16],
+	"elevation":["Наклон камеры, °",-90,90,1,7],
+	"roll":["Крен, °",-180,180,1,0],
+	"distance":["Дистанция, м",0.35,12,0.05,3.8],
+	"fov":["Угол обзора, °",6,80,1,34],
+	"aim_x":["Цель X",-4,4,0.01,0],
+	"aim_y":["Цель Y",0,3,0.01,0.95],
+	"aim_z":["Цель Z",-4,4,0.01,0],
+	"azimuth":["Сторона света, °",-180,180,1,-45],
+	"altitude":["Высота света, °",5,90,1,48],
+	"power":["Яркость",0.1,1.6,0.05,1]
+}
+const BODY = {
+	"x":["Влево / вправо",-3,3,0.01,0],
+	"z":["Ближе / дальше",-3,3,0.01,0],
+	"turn":["Поворот, °",-180,180,1,0],
+	"height":["Рост, м",1.3,2.1,0.01,1.78],
+	"bend":["Наклон корпуса, °",-22,55,1,0],
+	"head":["Поворот головы, °",-85,85,1,0],
+	"nod":["Наклон головы, °",-40,50,1,0],
+	"ls":["Левое плечо, °",-55,165,1,5],
+	"le":["Левый локоть, °",0,145,1,12],
+	"la":["Левая рука вбок, °",-40,120,1,6],
+	"rs":["Правое плечо, °",-55,165,1,5],
+	"re":["Правый локоть, °",0,145,1,12],
+	"ra":["Правая рука вбок, °",-40,120,1,6],
+	"stride":["Шаг, °",-38,38,1,0]
+}
+
+static func defaults(schema: Dictionary) -> Dictionary:
+	var values := {}
+	for key in schema:
+		values[key] = schema[key][4]
+	return values
+
+static func actor(index: int) -> Dictionary:
+	var a := defaults(BODY)
+	a.merge({"color":index%COLORS.size(),"pose":0,"key":""})
+	a.x = [0,0.78,-0.78,1.5,-1.5,2.25][index%MAX_ACTORS]
+	return a
+
+static func fresh() -> Dictionary:
+	return {"version":1,"view":defaults(VIEW),"set_id":0,"actors":[actor(0)]}
+
+static func pose(a: Dictionary, id: int):
+	for key in BODY:
+		if key not in ["x","z","turn","height"]:
+			a[key] = BODY[key][4]
+	a.pose = id
+	match id:
+		1: a.merge({"stride":24,"ls":-23,"rs":18,"le":25,"re":23,"bend":5},true)
+		2: a.merge({"ls":20,"rs":20,"le":65,"re":65,"bend":8,"nod":8},true)
+		3: a.merge({"rs":83,"re":8,"ra":13,"head":-18},true)
+		4: a.merge({"ls":18,"rs":12,"le":108,"re":102,"la":2,"ra":1},true)
+		5: a.merge({"bend":11,"head":-32,"ls":18,"le":110,"rs":-10,"re":27,"nod":-4},true)
+
+static func preset(id: int) -> Dictionary:
+	var state := fresh()
+	state.set_id = id
+	var a: Dictionary = state.actors[0]
+	match id:
+		1:
+			pose(a,5)
+			a.turn = 135
+			a.x = -0.25
+			a.z = -0.5
+			state.view.merge({"orbit":-49,"elevation":3,"distance":2.5,"aim_y":1.33,"aim_z":-0.65,"azimuth":145},true)
+		2:
+			pose(a,2)
+			state.view.merge({"orbit":-34,"aim_y":0.86,"distance":3.2,"elevation":12},true)
+		3:
+			var b := actor(1)
+			state.actors.append(b)
+			pose(a,2)
+			pose(b,2)
+			a.x = -0.82
+			a.turn = 71
+			b.x = 0.82
+			b.turn = -71
+			state.view.merge({"orbit":0,"distance":3.5,"aim_y":0.78},true)
+	return state
+
+static func number(value, lower: float, upper: float) -> bool:
+	return (value is float or value is int) and is_finite(float(value)) and value >= lower and value <= upper
+
+static func option(value, total: int) -> bool:
+	return number(value,0,total-1) and value == floor(value)
+
+static func fields(values, schema: Dictionary) -> bool:
+	if not values is Dictionary:
+		return false
+	for key in schema:
+		if not number(values.get(key),schema[key][1],schema[key][2]):
+			return false
+	return true
+
+static func valid(state, links: Dictionary) -> bool:
+	if not state is Dictionary or state.get("version") != 1 or not fields(state.get("view"),VIEW):
+		return false
+	if not option(state.get("set_id"),SETS.size()) or not state.get("actors") is Array or state.actors.size() not in range(1,MAX_ACTORS+1):
+		return false
+	var colors := {}
+	for a in state.actors:
+		if not fields(a,BODY) or not option(a.get("pose"),POSES.size()) or not option(a.get("color"),COLORS.size()):
+			return false
+		if colors.has(int(a.color)):
+			return false
+		colors[int(a.color)] = true
+		if not a.get("key") is String or (a.key and not links.has(a.key)):
+			return false
+	return true
+
+static func head_center(a: Dictionary) -> Vector3:
+	var pelvis := hip(a)
+	var trunk := Basis(Vector3.RIGHT,deg_to_rad(a.bend))
+	return pelvis+trunk*Vector3(0,0.714,0)
+
+static func hip(a: Dictionary) -> Vector3:
+	var y := 0.10+0.84*cos(deg_to_rad(a.stride))
+	if a.pose == 2:
+		y = 0.54
+	return Vector3(0,y,0)
+
+static func head_axes(a: Dictionary) -> Basis:
+	return Basis(Vector3.RIGHT,deg_to_rad(a.bend))*Basis(Vector3.UP,deg_to_rad(a.head))*Basis(Vector3.RIGHT,deg_to_rad(a.nod))
+
+# Lock both projected eye centres even across different heights and head rotations.
+static func focus(state: Dictionary, index: int, eyes := false):
+	var a: Dictionary = state.actors[index]
+	var turn := Basis(Vector3.UP,deg_to_rad(a.turn))
+	var head := turn*head_axes(a)
+	var scale: float = a.height/1.78
+	var center: Vector3 = Vector3(a.x,0,a.z)+turn*head_center(a)*scale
+	if eyes:
+		center += head*Vector3(0,0.005,0.104)*scale
+	var angles := head.get_euler(EULER_ORDER_YXZ)
+	# Keep the lens on the actor's side of the office monitor.
+	var span := 0.87*tan(deg_to_rad(3.5 if eyes else 13.0))
+	state.view.merge({"aim_x":center.x,"aim_y":center.y,"aim_z":center.z,"distance":0.49*scale,
+		"fov":rad_to_deg(2*atan(span/0.49)),"elevation":-rad_to_deg(angles.x),"orbit":rad_to_deg(angles.y),
+		"roll":rad_to_deg(angles.z)},true)

@@ -9,6 +9,7 @@ os.chdir(root)
 # Every engine file and headless suite belongs to at least one focused entry.
 # Labels keep the offline handoff useful even when there is no shell.
 TOPICS = {
+    "blocking": ("3D-площадка", "editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd", "test_blocking test_identity test_projects test_publish"),
     "identity": ("Паспорта и генерация", "editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd", "test_identity test_projects test_publish"),
     "story": ("Ветвление и повторы", "story.gd validate.gd editor/rule.gd tools/trace.gd", "test test_rules test_save test_audit"),
     "graph": ("Карточки и поиск", "editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd", "test_editor test_navigation test_rules test_writer"),
@@ -149,6 +150,7 @@ def index():
 def verify():
     checks = [
         ("test.gd", [], "PASS both routes and restart"),
+        ("test_blocking.gd", [], "PASS blocking workflow"),
         ("test_identity.gd", [], "PASS identity workflow"),
         ("test_save.gd", [], "PASS save replay and types"),
         ("test_editor.gd", [], "PASS editor roundtrip"),

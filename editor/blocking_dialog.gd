@@ -1,0 +1,300 @@
+extends AcceptDialog
+
+const Model = preload("res://editor/blocking.gd")
+const Renderer = preload("res://editor/blocking_render.gd")
+const Brief = preload("res://editor/brief.gd")
+var panel
+var scene: String
+var state: Dictionary
+var selected := 0
+var preview := TextureRect.new()
+var info := Label.new()
+var actor_list := OptionButton.new()
+var binding := OptionButton.new()
+var palette := OptionButton.new()
+var poses := OptionButton.new()
+var sets := OptionButton.new()
+var sliders := {}
+var numbers := {}
+var previous := {}
+var undo: Button
+var pending := false
+var settle := Timer.new()
+var worker := Thread.new()
+var renderer := Renderer.new()
+
+func _init(parent):
+	panel = parent
+	scene = panel.host.doc.selected
+	state = panel.book.data.get("stages",{}).get(scene,Model.fresh()).duplicate(true)
+	title = "3D-площадка   /   "+panel.host.doc.caption(scene)
+	ok_button_text = "Закрыть без сохранения"
+	visibility_changed.connect(func():
+		if not visible:
+			queue_free())
+	var body := VBoxContainer.new()
+	add_child(body)
+	var row = panel.line(body)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var left = panel.column(row,576)
+	var top = panel.line(left)
+	options(top,sets,Model.SETS)
+	panel.host.action(top,"Применить шаблон",func(): apply_set(sets.selected))
+	undo = panel.host.action(top,"Вернуть",restore)
+	preview.custom_minimum_size = Vector2(576,324)
+	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview.mouse_filter = Control.MOUSE_FILTER_STOP
+	preview.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	preview.gui_input.connect(orbit)
+	left.add_child(preview)
+	panel.host.label_at(left,"ЛКМ — поворот камеры    ·    Колесо — приближение")
+	var frame = panel.line(left)
+	panel.host.action(frame,"Общий план",wide)
+	panel.host.action(frame,"Лицо",focus.bind(false))
+	panel.host.action(frame,"Глаза",focus.bind(true))
+	var actors = panel.line(left)
+	panel.menu(actors,actor_list)
+	actor_list.item_selected.connect(select_actor)
+	panel.host.action(actors,"+ Фигура",add_actor)
+	panel.host.action(actors,"Убрать",remove_actor)
+	var right = panel.column(row)
+	var names := ["Без паспорта"]
+	for look in panel.book.data.looks:
+		names.append(panel.label_for(look))
+	options(right,binding,names)
+	binding.item_selected.connect(bind_look)
+	var tabs := TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs.custom_minimum_size.x = 345
+	right.add_child(tabs)
+	var figure = page(tabs,"Фигура")
+	options(figure,palette,Model.COLORS)
+	palette.item_selected.connect(change_color)
+	options(figure,poses,Model.POSES)
+	poses.item_selected.connect(set_pose)
+	var joints = page(tabs,"Суставы")
+	for key in Model.BODY:
+		control(figure if key in ["x","z","height","turn","bend","head","nod"] else joints,key,Model.BODY[key])
+	var camera = page(tabs,"Камера")
+	var light = page(tabs,"Свет")
+	for key in Model.VIEW:
+		control(light if key in ["azimuth","altitude","power"] else camera,key,Model.VIEW[key])
+	var actions = panel.line(body)
+	panel.host.action(actions,"Сохранить постановку",save_stage)
+	panel.host.action(actions,"Экспорт PNG…",choose_folder)
+	panel.host.action(actions,"Сохранить и добавить в задание",send)
+	info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	body.add_child(info)
+	add_child(settle)
+	settle.one_shot = true
+	settle.timeout.connect(func(): pending = true)
+	sync()
+	message("Сохраняется одна постановка на карточку. В задание попадут PNG и привязанные облики.")
+
+func message(value: String):
+	info.text = value
+	info.tooltip_text = value
+
+func options(parent, menu: OptionButton, labels: Array):
+	panel.menu(parent,menu)
+	for text in labels:
+		menu.add_item(text)
+
+func page(tabs, text: String):
+	var scroll := ScrollContainer.new()
+	scroll.name = text
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tabs.add_child(scroll)
+	return panel.column(scroll)
+
+func control(parent, key: String, spec: Array):
+	var row = panel.line(parent)
+	var caption: Label = panel.host.label_at(row,spec[0])
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	numbers[key] = panel.host.label_at(row,"")
+	var slider := HSlider.new()
+	slider.min_value = spec[1]
+	slider.max_value = spec[2]
+	slider.step = spec[3]
+	slider.value_changed.connect(change.bind(key))
+	sliders[key] = slider
+	parent.add_child(slider)
+
+func sync():
+	sets.select(state.set_id)
+	undo.disabled = previous.is_empty()
+	actor_list.clear()
+	for i in state.actors.size():
+		var a: Dictionary = state.actors[i]
+		var name_text: String = panel.book.find(a.key).get("name","Манекен")
+		actor_list.add_item("%d · %s · %s" % [i+1,Model.COLORS[int(a.color)],name_text])
+	actor_list.select(selected)
+	var current: Dictionary = state.actors[selected]
+	binding.select(0)
+	for i in panel.book.data.looks.size():
+		if Brief.key(panel.book.data.looks[i]) == current.key:
+			binding.select(i+1)
+	palette.select(current.color)
+	poses.select(current.pose)
+	sliders.stride.editable = current.pose != 2
+	for key in sliders:
+		var value = state.view[key] if key in Model.VIEW else current[key]
+		sliders[key].set_value_no_signal(value)
+		numbers[key].text = str(snappedf(value,0.01))
+	request_preview()
+
+func change(value: float, key: String):
+	var target: Dictionary = state.view if key in Model.VIEW else state.actors[selected]
+	target[key] = value
+	numbers[key].text = str(snappedf(value,0.01))
+	request_preview()
+
+func orbit(event):
+	var view: Dictionary = state.view
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		view.orbit = wrapf(view.orbit-event.relative.x*0.4,-180,180)
+		view.elevation = clampf(view.elevation+event.relative.y*0.4,-90,90)
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		view.distance = clampf(view.distance*(0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1),0.35,12)
+	else:
+		return
+	sync()
+
+func select_actor(i: int):
+	selected = i
+	sync()
+
+func apply_set(i: int):
+	previous = state
+	state = Model.preset(i)
+	select_actor(0)
+
+func restore():
+	if not previous.is_empty():
+		state = previous
+		previous = {}
+		select_actor(0)
+
+func wide():
+	var original := Model.defaults(Model.VIEW)
+	for key in ["orbit","elevation","roll","fov","distance","aim_x","aim_y","aim_z"]:
+		state.view[key] = original[key]
+	sync()
+
+func focus(eyes: bool):
+	Model.focus(state,selected,eyes)
+	sync()
+
+func add_actor():
+	if state.actors.size() >= Model.MAX_ACTORS:
+		message("В кадре уже шесть фигур")
+		return
+	var colors := []
+	var xs := []
+	for a in state.actors:
+		colors.append(int(a.color))
+		xs.append(a.x)
+	var actor := Model.actor(state.actors.size())
+	for i in Model.MAX_ACTORS:
+		if i not in colors:
+			actor.color = i
+			break
+	for i in Model.MAX_ACTORS:
+		var x = Model.actor(i).x
+		if x not in xs:
+			actor.x = x
+			break
+	state.actors.append(actor)
+	select_actor(state.actors.size()-1)
+
+func remove_actor():
+	if state.actors.size() == 1:
+		message("Оставьте хотя бы одну фигуру")
+		return
+	previous = state.duplicate(true)
+	state.actors.remove_at(selected)
+	select_actor(maxi(0,selected-1))
+
+func bind_look(i: int):
+	state.actors[selected].key = Brief.key(panel.book.data.looks[i-1]) if i else ""
+	sync()
+
+func change_color(i: int):
+	for a in state.actors:
+		if a.color == i:
+			a.color = state.actors[selected].color
+			break
+	state.actors[selected].color = i
+	sync()
+
+func set_pose(i: int):
+	Model.pose(state.actors[selected],i)
+	sync()
+
+# One render at a time. Dragging only replaces the pending snapshot.
+func request_preview():
+	pending = true
+	if is_inside_tree():
+		settle.start(0.18)
+
+func _process(_delta):
+	if worker.is_started():
+		if worker.is_alive():
+			return
+		var image: Image = worker.wait_to_finish()
+		preview.texture = ImageTexture.create_from_image(image)
+	if pending and visible:
+		pending = false
+		var size_px := 640 if settle.is_stopped() else 320
+		var task := renderer.render.bind(state.duplicate(true),size_px)
+		if worker.start(task) != OK:
+			preview.texture = ImageTexture.create_from_image(task.call())
+
+func _exit_tree():
+	if worker.is_started():
+		worker.wait_to_finish()
+
+func save_stage() -> bool:
+	var next: Dictionary = panel.book.data.duplicate(true)
+	next.get_or_add("stages",{})[scene] = state.duplicate(true)
+	if not panel.book.save(next):
+		message(panel.book.error)
+		return false
+	message("Постановка сохранена для этой карточки")
+	return true
+
+func choose_folder():
+	var dialog := FileDialog.new()
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	dialog.title = "Папка для PNG 1280 × 720"
+	dialog.dir_selected.connect(export_png)
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible:
+			dialog.queue_free())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(760,460))
+
+func export_png(folder: String) -> String:
+	var path := folder.path_join("Stage-"+Brief.uid().left(12)+".png")
+	if not DirAccess.dir_exists_absolute(folder) or FileAccess.file_exists(path) or Renderer.new().render(state,1280).save_png(path) != OK:
+		message("Не удалось записать PNG. Выберите другую папку.")
+		return ""
+	message("Кадр сохранён   "+path)
+	return path
+
+func send():
+	if not save_stage():
+		return
+	var path := export_png("user://")
+	if not path:
+		return
+	var ref: Dictionary = panel.book.attach(path,"Композиция")
+	DirAccess.remove_absolute(path)
+	if ref.is_empty():
+		message(panel.book.error)
+		return
+	panel.receive_stage(ref,state)
+	hide()

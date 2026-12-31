@@ -1,5 +1,7 @@
 extends AcceptDialog
 
+const Wardrobe = preload("res://editor/wardrobe.gd")
+const WardrobeDialog = preload("res://editor/wardrobe_dialog.gd")
 const SurfaceMap = preload("res://editor/skin.gd")
 const SurfaceDialog = preload("res://editor/skin_dialog.gd")
 const Brief = preload("res://editor/brief.gd")
@@ -15,6 +17,7 @@ var refs := []
 var face := {}
 var multiview := {}
 var inspect_face: Button
+var inspect_kit: Button
 var inspect_landmarks: Button
 var images := ItemList.new()
 var view := OptionButton.new()
@@ -142,10 +145,10 @@ func picture(parent, node: TextureRect):
 	node.tooltip_text = "Нажмите для просмотра в полном размере"
 	node.gui_input.connect(func(event):
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and node.texture:
-			enlarge(node.texture))
+			enlarge(node.texture,node.get_window()))
 	parent.add_child(node)
 
-func enlarge(texture: Texture2D):
+func enlarge(texture: Texture2D, parent_window = self):
 	var dialog := AcceptDialog.new()
 	dialog.title = "Оригинал · %d × %d" % [texture.get_width(),texture.get_height()]
 	var body := VBoxContainer.new()
@@ -164,7 +167,7 @@ func enlarge(texture: Texture2D):
 	display.custom_minimum_size = texture.get_size()
 	scroll.add_child(display)
 	scale_bar.value_changed.connect(func(value): display.custom_minimum_size = texture.get_size()*value/100.0)
-	add_child(dialog)
+	parent_window.add_child(dialog)
 	dialog.visibility_changed.connect(func():
 		if not dialog.visible:
 			dialog.queue_free())
@@ -179,7 +182,7 @@ func load_image(node: TextureRect, file: String):
 	if img and not img.is_empty():
 		node.texture = ImageTexture.create_from_image(img)
 
-func pick(callback: Callable, directory := false):
+func pick(callback: Callable, directory := false, parent_window = self):
 	var picker := FileDialog.new()
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	if directory:
@@ -190,7 +193,7 @@ func pick(callback: Callable, directory := false):
 		picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		picker.add_filter("*.png, *.jpg, *.jpeg, *.webp","Рисунок")
 		picker.file_selected.connect(callback)
-	add_child(picker)
+	parent_window.add_child(picker)
 	picker.visibility_changed.connect(func():
 		if not picker.visible:
 			picker.queue_free())
@@ -460,6 +463,7 @@ func preparation(row):
 	listing(right,roles)
 	var role_actions = line(right)
 	host.action(role_actions,"Ракурс лица…",open_projection)
+	host.action(role_actions,"Гардероб…",open_wardrobe)
 	host.action(role_actions,"Убрать из кадра",func(): remove_entry(roles,cast))
 	var bar = line(right)
 	menu(bar,extra_view)
@@ -477,6 +481,39 @@ func preparation(row):
 		else:
 			message("Сначала сохраните задание в этой сессии"))
 
+func update_role_label(i: int):
+	var role: Dictionary = cast[i]
+	var text := label_for(book.find(role.key))
+	if role.has("kit"):
+		text += " · "+role.kit.title
+	text += " · "+role.direction+" · "+role.outfit
+	if role.has("turn"):
+		text += " · %d° / %d°" % [role.turn.yaw,role.turn.pitch]
+	elif role.has("view_yaw"):
+		text += " · %+.1f°" % role.view_yaw
+	roles.set_item_text(i,text)
+	roles.set_item_tooltip(i,text)
+
+func open_wardrobe():
+	if cast.is_empty() or (not roles.is_anything_selected() and cast.size() != 1):
+		message("Выберите героя в составе кадра")
+		return null
+	var i: int = roles.get_selected_items()[0] if roles.is_anything_selected() else 0
+	var role: Dictionary = cast[i]
+	var dialog := WardrobeDialog.new(self,role,i+1)
+	dialog.assigned.connect(func(kit,wear):
+		if kit:
+			role.kit = kit
+			role.wear = wear
+		else:
+			role.erase("kit")
+			role.erase("wear")
+		update_role_label(i)
+		message("Комплект применён к роли" if kit else "Привязка снята. Комплект сохранён в гардеробе."))
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(890,510))
+	return dialog
+
 func open_projection():
 	if cast.is_empty() or (not roles.is_anything_selected() and cast.size() != 1):
 		message("Выберите героя в составе кадра")
@@ -491,14 +528,11 @@ func open_projection():
 	var pose: Dictionary = role.get("turn",SurfaceMap.compose(look.face,SurfaceMap.pose(0)))
 	var dialog := SurfaceDialog.new(self,SurfaceDialog.Purpose.GUIDE,look.face,portrait,pose)
 	dialog.applied.connect(func(turn):
-		var label: String = label_for(look)+" · "+role.direction+" · "+role.outfit
 		if turn:
 			role.turn = turn
-			label += " · %d° / %d°" % [turn.yaw,turn.pitch]
 		else:
 			role.erase("turn")
-		roles.set_item_text(i,label)
-		roles.set_item_tooltip(i,label)
+		update_role_label(i)
 		message("Проекция войдёт в задание вместе с оригиналом" if turn else "Проекция убрана"))
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(956,530))
@@ -521,6 +555,10 @@ func clear_stage():
 			attachments.remove_item(i)
 
 func receive_stage(ref: Dictionary, state: Dictionary):
+	var outfits := {}
+	for role in cast:
+		if role.get("from_stage",false) and role.has("kit"):
+			outfits[role.key] = {"kit":role.kit,"wear":role.wear}
 	clear_stage()
 	var model = preload("res://editor/blocking.gd")
 	ref.figures = []
@@ -546,6 +584,9 @@ func receive_stage(ref: Dictionary, state: Dictionary):
 					cast.back().view_yaw = angle.yaw
 					text += " · ракурс %+.1f°" % angle.yaw
 		roles.set_item_tooltip(roles.add_item(text),text)
+		if outfits.has(a.key):
+			cast.back().merge(outfits[a.key])
+			update_role_label(cast.size()-1)
 	extras.append(ref)
 	attachments.add_item("Композиция · 3D-площадка")
 	message("Постановка приложена. Проверьте состав кадра и укажите задачу генерации.")
@@ -658,6 +699,8 @@ func review_page(row):
 	host.action(views,"Совместить",compare).tooltip_text = "Наложение только для близких ракурсов; итоговое решение принимает автор."
 	inspect_face = host.action(views,"Сверить лица…",check_face)
 	inspect_face.disabled = true
+	inspect_kit = host.action(views,"Вещи…",check_kit)
+	inspect_kit.disabled = true
 	original.item_selected.connect(show_reference)
 	role_context.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	right.add_child(role_context)
@@ -683,6 +726,23 @@ func review_page(row):
 	accept_button = host.action(controls,"Принять в библиотеку",request_accept)
 	reject_button = host.action(controls,"Отклонить",decide.bind(false))
 	retry_button = host.action(controls,"Исправление…",func(): pick(retry_job,true))
+
+func check_kit():
+	if inspect_kit.disabled:
+		return null
+	var slot := selected_slot()
+	var item := current_result()
+	var dialog := WardrobeDialog.new(self,current_job().cast[slot-1],slot,item)
+	dialog.reviewed.connect(func():
+		for record in book.data.results:
+			if record.id == item.id:
+				results.set_item_metadata(results.get_selected_items()[0],record)
+				break
+		update_review_controls()
+		message("Проверка вещей сохранена. Ошибки можно передать через «Исправление…»."))
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(914,520))
+	return dialog
 
 func current_job() -> Dictionary:
 	return book.data.jobs[jobs.selected] if jobs.selected >= 0 and jobs.selected < book.data.jobs.size() else {}
@@ -736,6 +796,8 @@ func show_job(i: int):
 			var role: Dictionary = job.cast[slot-1]
 			var look: Dictionary = book.find(role.key)
 			title_text = "%d · %s · %s · %s" % [slot,label_for(look),ref.view,ref.name]
+			if ref.get("reference_role") == Wardrobe.TAG:
+				title_text = "Предмет · "+role.kit.items[int(ref.piece)-1].name+" · "+title_text
 			if ref.get("reference_role") == "surface_projection":
 				title_text = "Проекция кожи · "+title_text
 			if role.get("face") == ref.file:
@@ -834,8 +896,11 @@ func update_review_controls():
 	var total: int = job.get("cast",[]).size()
 	var done := 0
 	var hidden := 0
+	var kits_left := 0
 	var proofs: Dictionary = item.get("checks",{})
 	for n in range(1,total+1):
+		if not Wardrobe.ready(item,n,job.cast[n-1]):
+			kits_left += 1
 		if reviewed_slots.get(n,false):
 			done += 1
 			if proofs.get(str(n),{}).get("status") == "hidden":
@@ -857,15 +922,25 @@ func update_review_controls():
 	var pinned: bool = slot > 0 and job.cast[slot-1].has("face")
 	inspect_face.disabled = not pending or candidate.texture == null or not job.get("cast",[]).any(func(role): return role.has("face"))
 	inspect_landmarks.disabled = item.is_empty() or slot <= 0 or slot > total or not book.landmark_review_available(item.id,slot,selected_review_ref())
+	var has_kit: bool = slot > 0 and job.cast[slot-1].has("kit")
+	inspect_kit.visible = job.get("cast",[]).any(func(role): return role.has("kit"))
+	inspect_kit.disabled = not has_kit or not pending or candidate.texture == null
+	inspect_kit.text = "Вещи ✓" if has_kit and Wardrobe.ready(item,slot,job.cast[slot-1]) else "Вещи…"
+	inspect_kit.tooltip_text = "Выберите эталон героя и сверьте вещи отдельно от лица"
 	role_mark.visible = not pinned
-	role_mark.disabled = pinned or not (pending and slot > 0 and reference.texture != null and candidate.texture != null)
+	role_mark.disabled = pinned or (slot > 0 and review_files[original.selected].get("reference_role") == Wardrobe.TAG) or not (pending and slot > 0 and reference.texture != null and candidate.texture != null)
 	role_mark.set_pressed_no_signal(reviewed_slots.get(slot,false))
 	role_progress.text = "Сверено: %d / %d" % [done,total] if pending else "Выберите вариант на проверке"
 	if pending and hidden > 0:
 		role_progress.text = "Решения: %d / %d · скрыто: %d" % [done,total,hidden]
 	role_progress.tooltip_text = "Отметьте лицо каждого героя отдельно. Скрытое лицо — отдельное решение, не подтверждение сходства. Одежду, позу, свет и композицию оцените самостоятельно."
-	accept_button.disabled = not (pending and total > 0 and done == total and candidate.texture != null)
+	if pending and kits_left:
+		role_progress.text += " · комплекты к сверке: %d" % kits_left
+		role_progress.tooltip_text = "Сверьте одежду и аксессуары каждого героя через «Вещи…»"
+	accept_button.disabled = kits_left > 0 or not (pending and total > 0 and done == total and candidate.texture != null)
 	accept_button.tooltip_text = "Сначала отметьте, что внешность каждого героя сверена. Это ручная проверка, не автоматическая оценка сходства."
+	if kits_left:
+		accept_button.tooltip_text = "Подтвердите каждую вещь через «Вещи…»"
 	reject_button.disabled = not pending
 	retry_button.disabled = job.is_empty()
 
@@ -895,7 +970,7 @@ func next_role():
 	var current := selected_slot()
 	for step in range(1,job.cast.size()+1):
 		var slot: int = (current+step-1) % job.cast.size()+1
-		if reviewed_slots.get(slot,false):
+		if reviewed_slots.get(slot,false) and Wardrobe.ready(current_result(),slot,job.cast[slot-1]):
 			continue
 		for i in review_files.size():
 			if int(review_files[i].slot) == slot and book.intact(review_files[i].file):
@@ -905,7 +980,7 @@ func next_role():
 func request_accept():
 	update_review_controls()
 	if accept_button.disabled:
-		message("Сначала сверьте лицо каждого героя по его собственному эталону.")
+		message(accept_button.tooltip_text)
 		return
 	decide(true)
 
@@ -940,6 +1015,12 @@ func retry_job(parent: String):
 	var job: Dictionary = book.data.jobs[jobs.selected].duplicate(true)
 	job.id = Brief.uid()
 	job.project = host.project_id
+	var fix: String = job.get("wardrobe_correction","")
+	if fix.begins_with(Wardrobe.FIX) and job.prompt.ends_with(fix):
+		job.prompt = job.prompt.trim_suffix(fix)
+	else:
+		fix = ""
+	job.erase("wardrobe_correction")
 	if results.is_anything_selected():
 		var source: Dictionary = results.get_item_metadata(results.get_selected_items()[0])
 		while job.files.size() and job.files[-1].view == "Исправляемый кадр":
@@ -948,8 +1029,12 @@ func retry_job(parent: String):
 		var lines := PackedStringArray([job.prompt])
 		book.append_file(job,lines,{"file":source.file,"view":"Исправляемый кадр"},0)
 		job.prompt = "\n".join(lines)
+		fix = Wardrobe.corrections(source,job)
 	if notes.text.strip_edges():
 		job.prompt += "\nИсправить — "+notes.text.strip_edges()
+	if fix:
+		job.wardrobe_correction = fix
+		job.prompt += fix
 	var path: String = book.export_job(parent,job)
 	if not path:
 		message(book.error)

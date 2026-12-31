@@ -110,6 +110,9 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 		var design: Dictionary = data.styles[style-1]
 		lines.append("Стиль проекта — "+design.text+" (штрих, цвет и фактура, не источник внешности).")
 		append_file(job,lines,{"file":design.file,"view":"Стиль"},0)
+	var kits := {}
+	for kit in data.get("wardrobe",[]):
+		kits[kit.id] = kit
 	var portraits := {}
 	for i in cast.size():
 		error = "Выберите облик и укажите ракурс, позу и место в кадре"
@@ -120,6 +123,9 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			return {}
 		var look := find(role.key)
 		if look.is_empty() or not role.direction.strip_edges():
+			return {}
+		if not Wardrobe.valid_role(role,look,kits):
+			error = "Проверьте владельца комплекта, состав и видимость вещей у героя №%d" % (i+1)
 			return {}
 		var who := "%d. %s · %s (версия %d)" % [i+1,look.name,look.look,look.look_revision]
 		job.cast[i].merge({"character_id":look.character_id,"look_id":look.look_id,
@@ -292,6 +298,15 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 				lines.append("Мимику уточни по листу эмоций; неизменную форму лица бери из основного эталона.")
 			else:
 				lines.append("Нет выбранного листа эмоций; измени мимику, не меняя узнаваемую геометрию лица.")
+		if role.has("kit"):
+			lines.append("Комплект №%d «%s». Сохрани каждую вещь только у этого героя. Стороны указаны по телу владельца независимо от места в кадре. Не зеркаль их. Не меняй глаза и черты лица из-за очков, головного убора или одежды. В вопросах одежды эта опись важнее костюма на портрете. Учитывай перекрытия и границы кадра." % [i+1,role.kit.title])
+			for j in role.kit.items.size():
+				var file := Wardrobe.visible_file(role,j)
+				var filename := ""
+				if file:
+					filename = append_file(job,lines,{"file":file,"view":"Деталь"},i+1,Wardrobe.TAG)
+					job.files.back().piece = j+1
+				lines.append(Wardrobe.instruction(i+1,role,j,filename))
 	for extra in extras:
 		if not extra is Dictionary or extra.get("view") not in VIEWS or not valid_file(extra.get("file")):
 			error = "Проверьте дополнительную иллюстрацию"
@@ -319,6 +334,9 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 				lines.append("%s — персонаж №%d." % [figure.color,slots[0]])
 	lines.append("\nПроверка результата: сравни каждое лицо и возраст с основным эталоном его номера, затем ракурс, позу, одежду и свет; в спорном случае нужен новый вариант.")
 	job.prompt = "\n".join(lines)
+	if not Wardrobe.valid_files(job):
+		error = "Образец из гардероба уже привязан к вещи. Уберите его из остальных вложений и эталонов."
+		return {}
 	error = ""
 	return job
 
@@ -515,6 +533,55 @@ func move_landmark(id: String, slot: int, patch: Dictionary) -> String:
 	next.results.append(item)
 	return item.id if save(next) else ""
 
+func resize_accessory(id: String, slot: int, patch: Dictionary) -> String:
+	error = "Проверьте размер, границы рисунка, непрозрачность и видимость вещи"
+	for parent in data.results:
+		if parent.id != id or parent.state != "pending" or not intact(parent.file):
+			continue
+		var job := job_by_id(parent.job)
+		if slot < 1 or slot > job.cast.size():
+			return ""
+		var role: Dictionary = job.cast[slot-1]
+		var frame := Image.load_from_file(folder.path_join(parent.file))
+		var image := Accessory.render(frame,patch,role)
+		if not image or not kit_intact(role):
+			return ""
+		var ref := save_image(image)
+		if ref.is_empty():
+			return ""
+		var item := {"id":uid(),"job":parent.job,"file":ref.file,"state":"pending","notes":"",
+			"parent":id,"slot":slot,"accessory_patch":patch.duplicate(true)}
+		var next := data.duplicate(true)
+		next.results.append(item)
+		return item.id if save(next) else ""
+	return ""
+
+func kit_intact(role: Dictionary) -> bool:
+	for i in role.kit.items.size():
+		var file := Wardrobe.visible_file(role,i)
+		if file and not intact(file):
+			return false
+	return true
+
+func confirm_kit(id: String, slot: int, decisions: Array) -> bool:
+	var next := data.duplicate(true)
+	error = "Выберите непроверенный вариант и роль с комплектом"
+	for item in next.results:
+		if item.id != id or item.state != "pending":
+			continue
+		var job := job_by_id(item.job)
+		if slot < 1 or slot > job.cast.size():
+			return false
+		var role: Dictionary = job.cast[slot-1]
+		if not role.has("kit"):
+			return false
+		if not intact(item.file) or not kit_intact(role):
+			error = "Изменён кадр или образец вещи. Верните исходники."
+			return false
+		item.get_or_add("wardrobe_checks",{})[str(slot)] = {"frame":item.file,"kit":role.kit.id,"decisions":decisions.duplicate()}
+		return save(next)
+	return false
+
 func review(id: String, accepted: bool, notes: String) -> bool:
 	var next := data.duplicate(true)
 	error = "Выберите непроверенный вариант"
@@ -528,6 +595,9 @@ func review(id: String, accepted: bool, notes: String) -> bool:
 		var job := job_by_id(item.job)
 		for i in job.cast.size():
 			var role: Dictionary = job.cast[i]
+			if role.has("kit") and (not Wardrobe.ready(item,i+1,role) or not kit_intact(role)):
+				error = "Проверьте комплект и образцы героя №%d" % (i+1)
+				return false
 			if not role.has("face"):
 				continue
 			if not item.get("checks",{}).has(str(i+1)):

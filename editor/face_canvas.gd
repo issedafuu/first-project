@@ -7,6 +7,7 @@ var zoom := 1.0
 var shift := Vector2.ZERO
 var drag := -1
 var zone_mode := false
+var measure_mode := false
 var read_only := false
 
 func _init():
@@ -39,6 +40,11 @@ func _draw():
 		return
 	var tr := placement()
 	draw_texture_rect(artwork,Rect2(tr.origin,artwork.get_size()*tr.x.x),false)
+	if measure_mode:
+		for i in range(1,marks.size(),2):
+			var a := tr*Vector2(marks[i-1][0],marks[i-1][1])
+			var b := tr*Vector2(marks[i][0],marks[i][1])
+			draw_line(a,b,Color("65e9db") if i == 1 else Color("ffc458"),1.5,true)
 	if zone_mode and marks.size() > 1:
 		var path := PackedVector2Array()
 		for mark in marks:
@@ -86,7 +92,7 @@ func _gui_input(event):
 			if event.position.distance_to(tr*Vector2(marks[i][0],marks[i][1])) < 9:
 				drag = i
 				return
-		if marks.size() < (4 if zone_mode else 3) and Rect2(Vector2.ZERO,artwork.get_size()).has_point(point):
+		if marks.size() < (4 if zone_mode or measure_mode else 3) and Rect2(Vector2.ZERO,artwork.get_size()).has_point(point):
 			drag = marks.size()
 			marks.append([point.x,point.y])
 			changed.emit()

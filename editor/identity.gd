@@ -2,6 +2,8 @@ extends RefCounted
 
 # Author data is never embedded in a story node. Images are immutable, addressed
 # by content. Only the catalogue is replaced, using the project's backup writer.
+const Accessory = preload("res://editor/accessory_patch.gd")
+const Wardrobe = preload("res://editor/wardrobe.gd")
 const SurfaceMap = preload("res://editor/skin.gd")
 const MarkPatch = preload("res://editor/mark_patch.gd")
 const Face = preload("res://editor/face.gd")
@@ -121,6 +123,18 @@ static func valid(book) -> bool:
 			return false
 		seen[look.look_id] = look
 		links[look.look_id+"@"+str(int(look.look_revision))] = look
+	if not book.get("wardrobe",[]) is Array:
+		return false
+	var kits := {}
+	for kit in book.get("wardrobe",[]):
+		if not kit is Dictionary or kit.size() != 4 or not hex(kit.get("id"),32) or kits.has(kit.id):
+			return false
+		if not hex(kit.get("look_id"),32) or not seen.has(kit.look_id) or not Wardrobe.valid_parts(kit.get("title"),kit.get("items")):
+			return false
+		for part in kit.items:
+			if part.file and not valid_file(part.file):
+				return false
+		kits[kit.id] = kit
 	var stages = book.get("stages",{})
 	if not stages is Dictionary:
 		return false
@@ -148,6 +162,8 @@ static func valid(book) -> bool:
 			if not role.get("outfit") is String or not role.get("direction") is String:
 				return false
 			var look: Dictionary = links[role.key]
+			if not Wardrobe.valid_role(role,look,kits):
+				return false
 			if not float_revision(role.get("look_revision"),book.looks.size()) or role.look_revision != look.look_revision or role.get("character_id") != look.character_id or role.get("look_id") != look.look_id:
 				return false
 			if not role.get("refs") is Array or role.refs.is_empty():
@@ -198,7 +214,7 @@ static func valid(book) -> bool:
 				return false
 			if item.get("name") != "%02d_%02d.%s" % [item.slot,number,item.file.get_extension()]:
 				return false
-			if item.slot and {"file":item.file,"view":item.view} not in job.cast[int(item.slot)-1].refs:
+			if item.slot and item.get("reference_role") != Wardrobe.TAG and {"file":item.file,"view":item.view} not in job.cast[int(item.slot)-1].refs:
 				return false
 		for i in job.cast.size():
 			var role: Dictionary = job.cast[i]
@@ -208,6 +224,8 @@ static func valid(book) -> bool:
 				return false
 			if role.has("face") and not job.files.any(func(f): return f.slot == i+1 and f.file == role.face and f.view == "Лицо"):
 				return false
+		if not Wardrobe.valid_files(job):
+			return false
 		jobs[job.id] = job
 	var results := {}
 	for item in book.results:
@@ -219,7 +237,9 @@ static func valid(book) -> bool:
 			return false
 		if item.get("state") not in ["pending","accepted","rejected"] or not Face.checks_valid(item,jobs[item.job]):
 			return false
-		if (item.has("skin_patch") or item.has("mark_patch")) and not item.has("parent"):
+		if not Wardrobe.checks_valid(item,jobs[item.job]):
+			return false
+		if (item.has("skin_patch") or item.has("mark_patch") or item.has("accessory_patch")) and not item.has("parent"):
 			return false
 		if item.has("parent"):
 			if not item.get("keep_mouth",false) is bool or not item.parent is String or not results.has(item.parent) or results[item.parent].job != item.job:
@@ -229,7 +249,13 @@ static func valid(book) -> bool:
 				return false
 			var role: Dictionary = jobs[item.job].cast[int(slot)-1]
 			var owner: Dictionary = links[role.key]
-			if item.has("mark_patch"):
+			if item.has("accessory_patch"):
+				for conflict in ["mark_patch","skin_patch","marks","size","keep_mouth"]:
+					if item.has(conflict):
+						return false
+				if not Accessory.valid(item.accessory_patch,role):
+					return false
+			elif item.has("mark_patch"):
 				# This is an independent local correction, not a combination of
 				# earlier face/skin transfer metadata. It needs no pinned face.
 				for conflict in ["skin_patch","marks","size","keep_mouth"]:
@@ -261,6 +287,30 @@ static func mark_patch_view(patch, look: Dictionary) -> Dictionary:
 static func float_revision(value, maximum: int) -> bool:
 	return (value is float or value is int) and value >= 0 and value <= maximum and value == floor(value)
 
+func add_kit(code: String, title: String, items: Array) -> Dictionary:
+	var look := find(code)
+	error = "Укажите название комплекта, отдельные названия и постоянные особенности вещей"
+	if look.is_empty() or not Wardrobe.valid_parts(title,items):
+		return {}
+	for part in items:
+		if not part.file:
+			continue
+		if not intact(part.file):
+			error = "Отсутствует рисунок предмета «%s»" % part.name
+			return {}
+		for other in data.looks:
+			if other.get("face",{}).get("crop",{}).get("file") == part.file or other.refs.any(func(ref): return ref.file == part.file and ref.view != "Деталь"):
+				error = "Возьмите отдельный фрагмент вещи без лица и фигуры"
+				return {}
+	for kit in data.get("wardrobe",[]):
+		if kit.look_id == look.look_id and kit.title == title and kit.items == items:
+			error = ""
+			return kit.duplicate(true)
+	var kit := {"id":uid(),"look_id":look.look_id,"title":title,"items":items.duplicate(true)}
+	var next := data.duplicate(true)
+	next.get_or_add("wardrobe",[]).append(kit)
+	return kit if save(next) else {}
+
 func add_style(text: String, path: String) -> bool:
 	if not text.strip_edges():
 		error = "Опишите стиль проекта"
@@ -276,6 +326,9 @@ func add_style(text: String, path: String) -> bool:
 # Editing an approved look means appending another revision, not rewriting the
 # one a previous frame used. Only per-role checks may change before the final decision.
 static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
+	var old_kits: Array = previous.get("wardrobe",[])
+	if next.get("wardrobe",[]).slice(0,old_kits.size()) != old_kits:
+		return false
 	for section in ["looks","styles","jobs"]:
 		if next[section].size() < previous[section].size():
 			return false
@@ -293,9 +346,9 @@ static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 			return false
 		var decided := old.duplicate(true)
 		if item.state == "pending":
-			if not item.has("checks"):
-				return false
-			decided.checks = item.checks
+			for field in ["checks","wardrobe_checks"]:
+				if item.has(field):
+					decided[field] = item[field]
 			if item != decided:
 				return false
 			continue
@@ -304,7 +357,7 @@ static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 		if item != decided:
 			return false
 	for i in range(previous.results.size(),next.results.size()):
-		if next.results[i].state != "pending" or next.results[i].notes != "":
+		if next.results[i].has("wardrobe_checks") or next.results[i].state != "pending" or next.results[i].notes != "":
 			return false
 	return true
 
@@ -312,6 +365,10 @@ static func preserves_history(previous: Dictionary, next: Dictionary) -> bool:
 # and does not prevent an author from appending a replacement look revision.
 func new_files_intact(next: Dictionary) -> bool:
 	var files := {}
+	for i in range(_committed.get("wardrobe",[]).size(),next.get("wardrobe",[]).size()):
+		for part in next.wardrobe[i].items:
+			if part.file:
+				files[part.file] = true
 	for i in range(_committed.looks.size(),next.looks.size()):
 		if next.looks[i].has("face"):
 			files[next.looks[i].face.crop.file] = true
@@ -408,7 +465,14 @@ func new_derivatives_intact(next: Dictionary) -> bool:
 			var look: Dictionary = looks[role.key]
 			if parent.state != "pending":
 				return false
-			if item.has("mark_patch"):
+			if item.has("accessory_patch"):
+				if item.has("checks") or not intact(parent.file) or not intact(item.file):
+					return false
+				var source := Image.load_from_file(folder.path_join(parent.file))
+				var stored := Image.load_from_file(folder.path_join(item.file))
+				if not same_pixels(Accessory.render(source,item.accessory_patch,role),stored):
+					return false
+			elif item.has("mark_patch"):
 				# New copies never inherit a review decision. The history
 				# validator still permits an author to add checks afterwards.
 				if not item.get("checks",{}).is_empty() or not mark_patch_pixels_intact(item,parent,look):
@@ -680,6 +744,10 @@ func transfer(target: String) -> String:
 			files[look.face.crop.file] = true
 		for ref in look.refs:
 			files[ref.file] = true
+	for kit in data.get("wardrobe",[]):
+		for part in kit.items:
+			if part.file:
+				files[part.file] = true
 	for style in data.styles:
 		files[style.file] = true
 	for job in data.jobs:

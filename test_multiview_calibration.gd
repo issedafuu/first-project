@@ -19,12 +19,74 @@ func exact(data: Dictionary) -> void:
 		assert(absf(mark.point[i]-POINT[i]) < 0.00001)
 	assert(C.project(mark.point,30).distance_to(C.project(POINT,30)) < 0.00001)
 
+# Generate a real rotated source coordinate set without using the solver
+# registration to manufacture the expected result.
+func rolled(record: Dictionary, degrees: float) -> Dictionary:
+	var result := record.duplicate(true)
+	result.roll = degrees
+	var mark: Array = record.marks["верх"]
+	var origin := Vector2(mark[0],mark[1])
+	for label in record.marks:
+		var p = record.marks[label]
+		if p != null:
+			var q := origin+(Vector2(p[0],p[1])-origin).rotated(deg_to_rad(degrees))
+			result.marks[label] = [q.x,q.y]
+	return result
+
 func _initialize():
 	var data := {"version":1,"calibration":ANCHORS,"views":[
 		view(-60,100,Vector2(200,100),"a"),view(0,200,Vector2(500,200),"b"),view(60,300,Vector2(250,300),"c")
 	]}
 	exact(data)
 	exact(JSON.parse_string(JSON.stringify(data)))
+	var explicit_zero := data.duplicate(true)
+	explicit_zero.views[0].roll = 0.0
+	assert(C.estimate(explicit_zero) == C.estimate(data))
+	assert(C.view_basis(explicit_zero.views[0],ANCHORS) == C.view_basis(data.views[0],ANCHORS))
+	var mixed := data.duplicate(true)
+	mixed.views[0] = rolled(data.views[0],15)
+	mixed.views[2] = rolled(data.views[2],-24)
+	exact(mixed)
+	exact(JSON.parse_string(JSON.stringify(mixed)))
+	var basis := C.view_basis(mixed.views[0],ANCHORS)
+	assert(absf(basis.scale-100) < 0.0001 and basis.roll == 15)
+	assert(mixed.views[0].marks["низ"][0] < mixed.views[0].marks["верх"][0])
+	assert(mixed.views[2].marks["низ"][0] > mixed.views[2].marks["верх"][0])
+	var p: Array = mixed.views[0].marks["родинка"]
+	var uv := C.normalized_offset(mixed.views[0],ANCHORS,p)
+	assert(uv.distance_to(C.project(POINT,-60)) < 0.00001)
+	assert(C.to_source(basis,uv).distance_to(Vector2(p[0],p[1])) < 0.0001)
+	assert(C.normalized_offset(mixed.views[0],ANCHORS,Vector2(p[0],p[1])) == uv)
+	assert(not C.normalized_offset(mixed.views[0],ANCHORS,null).is_finite())
+	assert(not C.normalized_offset(mixed.views[0],ANCHORS,[-1,0]).is_finite())
+	assert(C.normalized_offset(mixed.views[0],ANCHORS,[999.999999,10]).is_finite())
+	assert(not C.normalized_offset(mixed.views[0],ANCHORS,[1000,10]).is_finite())
+	assert(not C.normalized_offset(mixed.views[0],ANCHORS,[NAN,0]).is_finite())
+	assert(not C.to_source({},uv).is_finite())
+	assert(not C.to_source(basis,Vector2.INF).is_finite())
+	for invalid in [31,-31,true,NAN]:
+		var broken: Dictionary = mixed.views[0].duplicate(true)
+		broken.roll = invalid
+		assert(C.view_basis(broken,ANCHORS).is_empty())
+	var undeclared: Dictionary = mixed.views[0].duplicate(true)
+	undeclared.erase("roll")
+	assert(C.view_basis(undeclared,ANCHORS).is_empty())
+	var wrong: Dictionary = mixed.views[0].duplicate(true)
+	wrong.roll = -15
+	assert(C.view_basis(wrong,ANCHORS).is_empty())
+	assert(not C.normalized_offset(wrong,ANCHORS,p).is_finite())
+	# An explicit roll is not permission to rectify residual anchor shift.
+	var skewed: Dictionary = mixed.views[0].duplicate(true)
+	var lower: Array = skewed.marks["низ"]
+	var skew := Vector2(30,0).rotated(deg_to_rad(15))
+	skewed.marks["низ"] = [lower[0]+skew.x,lower[1]+skew.y]
+	assert(C.view_basis(skewed,ANCHORS).is_empty())
+	var short := rolled(view(25,5,Vector2(200,100),"d"),25)
+	assert(C.view_basis(short,ANCHORS).is_empty())
+	# Hidden anchors cannot be repaired by specifying an angle.
+	var hidden_anchor: Dictionary = mixed.views[0].duplicate(true)
+	hidden_anchor.marks["верх"] = null
+	assert(C.view_basis(hidden_anchor,ANCHORS).is_empty())
 	var reversed := data.duplicate(true)
 	reversed.views.reverse()
 	assert(C.estimate(data) == C.estimate(reversed))

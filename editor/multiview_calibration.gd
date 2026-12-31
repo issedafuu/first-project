@@ -15,9 +15,10 @@ const MAX_RESIDUAL = 0.12
 static func valid_anchors(calibration) -> bool:
 	return calibration is Dictionary and calibration.size() == 2 and Multiview.valid_label(calibration.get("origin")) and Multiview.valid_label(calibration.get("scale")) and calibration.origin != calibration.scale
 
-# A usable view needs the same upper/lower centerline features visible.
-# Too-short baselines amplify pixel errors; tilted or horizontally shifted
-# anchors violate the upright, same-centerline assumption.
+# Only an author-declared rotation in the image plane is corrected.
+# The same visible, independent centerline anchors still need to agree with
+# the upright baseline after unrolling. Never infer roll from either anchor
+# pair or scored landmarks, and never treat it as pitch/perspective correction.
 static func view_basis(record, calibration) -> Dictionary:
 	if not valid_anchors(calibration) or not Multiview.valid_view(record):
 		return {}
@@ -25,13 +26,64 @@ static func view_basis(record, calibration) -> Dictionary:
 	var b = record.marks.get(calibration.scale)
 	if a == null or b == null:
 		return {}
+	var roll: float = record.get("roll",0)
+	var dx: float = b[0]-a[0]
 	var height: float = b[1]-a[1]
-	if height < MIN_BASELINE_PX or absf(b[0]-a[0]) > MAX_ANCHOR_SLOPE*height:
+	if roll != 0.0:
+		var delta := Vector2(dx,height).rotated(-deg_to_rad(roll))
+		dx = delta.x
+		height = delta.y
+	if height < MIN_BASELINE_PX or absf(dx) > MAX_ANCHOR_SLOPE*height:
 		return {}
-	return {"origin":a.duplicate(),"scale":height}
+	var basis := {"origin":a.duplicate(),"scale":height}
+	# Keep legacy callers and persisted diagnostics unchanged at zero roll.
+	if roll != 0.0:
+		basis.roll = roll
+	return basis
 
 static func baseline(record, calibration) -> float:
 	return float(view_basis(record,calibration).get("scale",0.0))
+
+# Source pixels -> normalized upright offsets. Rotation correction moves
+# neither the stored marks nor the original artwork.
+static func offset_in_basis(basis: Dictionary, x: float, y: float) -> Vector2:
+	var delta := Vector2(x-basis.origin[0],y-basis.origin[1])
+	var roll: float = basis.get("roll",0)
+	if roll != 0.0:
+		delta = delta.rotated(-deg_to_rad(roll))
+	return delta/float(basis.scale)
+
+static func normalized_offset(record, calibration, point) -> Vector2:
+	var basis := view_basis(record,calibration)
+	if basis.is_empty():
+		return Vector2.INF
+	var x: float
+	var y: float
+	if point is Vector2:
+		x = point.x
+		y = point.y
+	elif Face.coordinates(point):
+		x = point[0]
+		y = point[1]
+	else:
+		return Vector2.INF
+	# Validate the actual scalar source coordinates before conversion to
+	# Vector2, which can round an interior point onto the raster boundary.
+	if not is_finite(x) or not is_finite(y) or x < 0 or y < 0 or x >= record.size[0] or y >= record.size[1]:
+		return Vector2.INF
+	return offset_in_basis(basis,x,y)
+
+# Inverse registration for an upright normalized prediction on the exact
+# source image. Bounds/visibility are checked by the caller.
+static func to_source(basis: Dictionary, offset: Vector2) -> Vector2:
+	if not Face.coordinates(basis.get("origin")) or not Face.finite(basis.get("scale")) or basis.scale < MIN_BASELINE_PX or not Multiview.valid_roll(basis.get("roll",0)) or not offset.is_finite():
+		return Vector2.INF
+	var delta := offset*float(basis.scale)
+	var roll: float = basis.get("roll",0)
+	if roll != 0.0:
+		delta = delta.rotated(deg_to_rad(roll))
+	var point := delta+Vector2(basis.origin[0],basis.origin[1])
+	return point if point.is_finite() else Vector2.INF
 
 # Signed yaw matches nose direction. Y points down in artwork. The screen
 # coordinates are normalized offsets, not pixel coordinates or visibility.
@@ -131,17 +183,22 @@ static func estimate(data) -> Dictionary:
 	# Deterministic accumulation even if author rearranges the reference list.
 	valid_views.sort_custom(func(a,b): return a.yaw < b.yaw)
 	for record in valid_views:
-		var height := baseline(record,calibration)
-		if height == 0.0 or files[record.ref.file] != 1 or angles[float(record.yaw)] != 1:
+		var basis := view_basis(record,calibration)
+		if basis.is_empty() or files[record.ref.file] != 1 or angles[float(record.yaw)] != 1:
 			report.rejected_views += 1
 			continue
 		report.usable_views += 1
-		var origin: Array = record.marks[calibration.origin]
 		for label in record.marks:
 			if not labels.has(label) or record.marks[label] == null:
 				continue
 			var p: Array = record.marks[label]
-			labels[label].append({"yaw":record.yaw,"u":(p[0]-origin[0])/height,"v":(p[1]-origin[1])/height})
+			if not basis.has("roll"):
+				# Preserve legacy double-precision scalar samples exactly.
+				# A Vector2 conversion could change old scores near thresholds.
+				labels[label].append({"yaw":record.yaw,"u":(p[0]-basis.origin[0])/basis.scale,"v":(p[1]-basis.origin[1])/basis.scale})
+			else:
+				var offset := offset_in_basis(basis,p[0],p[1])
+				labels[label].append({"yaw":record.yaw,"u":offset.x,"v":offset.y})
 	var ordered := labels.keys()
 	ordered.sort()
 	for label in ordered:
@@ -180,7 +237,6 @@ static func holdout(data, target_ref) -> Dictionary:
 	var fit_marks: Dictionary = estimate({"views":training,"calibration":calibration}).marks
 	var labels: Array = target.marks.keys()
 	labels.sort()
-	var origin := Vector2(basis.origin[0],basis.origin[1])
 	var scale: float = basis.scale
 	report.status = "ok"
 	for label in labels:
@@ -196,7 +252,7 @@ static func holdout(data, target_ref) -> Dictionary:
 		entry.observed = mark.duplicate()
 		if fitted.status != "ok":
 			continue
-		var predicted := project(fitted.point,target.yaw)*scale+origin
+		var predicted := to_source(basis,project(fitted.point,target.yaw))
 		if not predicted.is_finite() or not Rect2(0,0,target.size[0],target.size[1]).has_point(predicted):
 			entry.status = "out_of_bounds"
 			continue

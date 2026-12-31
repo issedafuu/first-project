@@ -8,10 +8,16 @@ const MAX_VIEWS = 8
 const MAX_MARKS = 64
 const MAX_LABEL = 80
 const MAX_DELTA = 30.0
+const MAX_ROLL = 30.0
 const Face = preload("res://editor/face.gd")
 
 static func valid_yaw(value) -> bool:
 	return Face.finite(value) and absf(value) <= 90.0
+
+# Explicit in-plane roll, clockwise on screen (positive angles). Missing
+# roll preserves legacy zero-roll semantics; do not infer it from marks.
+static func valid_roll(value) -> bool:
+	return Face.finite(value) and absf(value) <= MAX_ROLL
 
 # Labels are shown verbatim in author packets. Never silently normalize
 # identifiers or let one label create additional lines/control characters.
@@ -25,7 +31,9 @@ static func valid_label(label) -> bool:
 	return true
 
 static func valid_view(record) -> bool:
-	if not record is Dictionary or record.size() != 4 or not valid_yaw(record.get("yaw")):
+	if not record is Dictionary or record.size() != (5 if record.has("roll") else 4) or not valid_yaw(record.get("yaw")):
+		return false
+	if record.has("roll") and not valid_roll(record.roll):
 		return false
 	var ref = record.get("ref")
 	if not ref is Dictionary or ref.size() != 2 or not ref.get("file") is String or ref.file.is_empty() or not ref.get("view") is String or ref.view.is_empty():

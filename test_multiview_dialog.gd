@@ -56,7 +56,13 @@ func run():
 	dialog.register_view()
 	assert(dialog.selected_view().is_empty()) # same yaw prohibited
 	dialog.yaw.value = -75
+	dialog.roll.value = 12.25
 	dialog.register_view()
+	assert(dialog.selected_view().roll == 12.25)
+	dialog.select_reference(0)
+	assert(dialog.roll.value == 0 and not dialog.selected_view().has("roll"))
+	dialog.select_reference(1)
+	assert(dialog.roll.value == 12.25)
 	dialog.mark_name.text = "Родинка на щеке"
 	dialog.save_mark(true)
 	assert(dialog.selected_view().marks.has("Родинка на щеке") and dialog.selected_view().marks["Родинка на щеке"] == null)
@@ -67,12 +73,14 @@ func run():
 	assert(panel.book.data.looks.size()==1)
 	var old: Dictionary = panel.book.data.looks[0]
 	assert(old.multiview.views.size()==2)
+	assert(not old.multiview.views[0].has("roll") and old.multiview.views[1].roll == 12.25)
 	panel.fields.keep.text = "Новая версия описания"
 	panel.approve()
 	assert(panel.book.data.looks[1].multiview == old.multiview)
 	panel.images.select(1)
 	dialog = panel.edit_multiview()
 	await process_frame
+	assert(dialog.roll.value == 12.25)
 	dialog.remove_view()
 	dialog.hide() # cancel draft changes
 	await process_frame

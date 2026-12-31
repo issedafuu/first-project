@@ -99,8 +99,50 @@ func run():
 	assert(dialog.canvas.holdout_marks["Родинка"]==entry and dialog.draft==before and FileAccess.get_sha256(source)==digest)
 	dialog.yaw.value=10
 	assert(dialog.canvas.holdout_marks.is_empty() and dialog.hint.text.contains("запишите изменённый угол"))
-	dialog.yaw.value=0
-	assert(dialog.canvas.holdout_marks.size()==1)
+	dialog.select_reference(1)
+	assert(dialog.reference_picker.selected == 0 and dialog.yaw.value == 10)
+	assert(dialog.status.text.contains("перед сменой рисунка"))
+	dialog.apply()
+	assert(dialog.visible and panel.multiview.is_empty())
+	dialog.reset_angles()
+	assert(dialog.yaw.value == 0 and dialog.canvas.holdout_marks.size()==1)
+	# Explicitly declared roll is independent of observed offsets. Changing
+	# it does not rotate pixels, marks, or the stored source of the overlay.
+	dialog.roll.value = 15
+	assert(dialog.canvas.holdout_marks.is_empty() and dialog.draft==before)
+	dialog.select_reference(1)
+	assert(dialog.reference_picker.selected == 0 and dialog.roll.value == 15)
+	dialog.apply()
+	assert(dialog.visible and panel.multiview.is_empty())
+	dialog.register_view()
+	assert(dialog.selected_view().roll == 15 and dialog.selected_view().marks == before.views[0].marks)
+	assert(FileAccess.get_sha256(source)==digest)
+	dialog.select_reference(1)
+	assert(dialog.roll.value == 0)
+	dialog.select_reference(0)
+	assert(dialog.roll.value == 15)
+	var origin := Vector2(80,40)
+	for label in before.views[0].marks:
+		var p = before.views[0].marks[label]
+		if p != null:
+			mark(dialog,label,origin+(Vector2(p[0],p[1])-origin).rotated(deg_to_rad(15)))
+	assert(dialog.canvas.holdout_marks.has("Родинка"))
+	var rolled: Dictionary = dialog.canvas.holdout_marks["Родинка"]
+	var expected := origin+Vector2(20,28).rotated(deg_to_rad(15))
+	assert(Vector2(rolled.predicted[0],rolled.predicted[1]).distance_to(expected)<0.2)
+	assert(absf(rolled.error-0.15)<0.004)
+	# Do not infer the missing roll from the anchors: an upright declaration
+	# with tilted anchors must be rejected, with a specific explanation.
+	dialog.roll.value = 0
+	dialog.register_view()
+	assert(not dialog.selected_view().has("roll") and dialog.canvas.holdout_marks.is_empty())
+	assert(dialog.calibration_text().contains("допустимого после заданного наклона"))
+	for label in before.views[0].marks:
+		var p = before.views[0].marks[label]
+		if p != null:
+			mark(dialog,label,Vector2(p[0],p[1]))
+	assert(dialog.canvas.holdout_marks.size()==1 and dialog.draft==before)
+	assert(FileAccess.get_sha256(source)==digest)
 	# An edit to the observed target must update only its error, not prediction.
 	select_label(dialog,"Родинка")
 	dialog.set_point(Vector2(116,68))
@@ -123,6 +165,8 @@ func run():
 	dialog.refresh_overlay()
 	assert(dialog.canvas.holdout_marks.is_empty() and dialog.hint.text.contains("неверен его размер"))
 	assert(dialog.calibration_text().contains("Оценка недоступна"))
+	dialog.apply()
+	assert(dialog.visible and panel.multiview.is_empty() and dialog.status.text.contains("Размер исходника"))
 	dialog.draft.views[1].size = [160,160]
 	dialog.refresh_overlay()
 	assert(dialog.canvas.holdout_marks.size()==1)

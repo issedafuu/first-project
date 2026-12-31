@@ -18,16 +18,19 @@ func clean(folder: String):
 		clean(folder.path_join(name))
 	assert(DirAccess.remove_absolute(folder) == OK)
 
-func draw_fixture(path: String, n: int, origin: Vector2, scale: float, yaw: float) -> Dictionary:
+func draw_fixture(path: String, n: int, origin: Vector2, scale: float, yaw: float, roll := 0.0) -> Dictionary:
 	# Neutral synthetic geometry with per-view scale and translation. No real
 	# facial images and no claim that this estimates anatomical likeness.
 	var image := Image.create_empty(400,400,false,Image.FORMAT_RGBA8)
 	image.fill(Color(0.3+n*0.1,0.3+n*0.1,0.3+n*0.1))
 	var a := deg_to_rad(yaw)
-	var pixel := origin + scale*Vector2(KNOWN.x*cos(a)+KNOWN.z*sin(a),KNOWN.y)
+	var angle := deg_to_rad(roll)
+	var pixel := origin + (scale*Vector2(KNOWN.x*cos(a)+KNOWN.z*sin(a),KNOWN.y)).rotated(angle)
+	var lower := origin + Vector2(0,scale).rotated(angle)
+	var lower_alt := origin + Vector2(0,2*scale).rotated(angle)
 	image.fill_rect(Rect2i(Vector2i(pixel),Vector2i(3,3)),Color.BLACK)
 	assert(image.save_png(path) == OK)
-	return {"origin":[origin.x,origin.y],"lower":[origin.x,origin.y+scale],"lower_alt":[origin.x,origin.y+2*scale],
+	return {"origin":[origin.x,origin.y],"lower":[lower.x,lower.y],"lower_alt":[lower_alt.x,lower_alt.y],
 		"freckle":[pixel.x,pixel.y]}
 
 func solved(report: Dictionary, expected: Vector3):
@@ -61,7 +64,8 @@ func withheld(data: Dictionary, expected_error: float) -> Array:
 	var shifted: Dictionary = reports[1].marks.check_mark
 	assert(shifted.status == "ok" and shifted.samples == 2)
 	assert(absf(shifted.error-expected_error) < 0.0001)
-	assert(absf(shifted.observed[0]-shifted.predicted[0]-5.0) < 0.001)
+	var displacement := Vector2(shifted.observed[0]-shifted.predicted[0],shifted.observed[1]-shifted.predicted[1])
+	assert(displacement.distance_to(Vector2(5,0).rotated(deg_to_rad(data.views[1].get("roll",0.0)))) < 0.001)
 	assert(reports[0].marks.scar.status == "insufficient" and not reports[0].marks.scar.has("predicted"))
 	assert(reports[1].marks.scar.status == "hidden" and not reports[1].marks.scar.has("predicted") and not reports[1].marks.scar.has("error"))
 	assert(not reports[2].marks.has("scar"))
@@ -114,20 +118,53 @@ func run():
 	var later := Calibration.estimate(second.multiview)
 	solved(later,KNOWN/2.0)
 	assert(Calibration.estimate(book.find(book.key(first)).multiview) == baseline)
+	# Real source pixels at known clockwise and counter-clockwise rolls, not
+	# values inferred by minimizing the error of the measured mark. A third
+	# revision contains new exact bytes, retaining legacy records unchanged.
+	var rolled := revised.duplicate(true)
+	var rolled_refs := refs.duplicate(true)
+	for i in 2:
+		var old: Dictionary = revised.views[i]
+		var roll: float = [14.0,-18.0][i]
+		var scale: float = [80.0,100.0][i]
+		var origin := Vector2(150+i*9,70+i*5)
+		var path := temp+"/rolled-%d.png" % i
+		var marks := draw_fixture(path,i,origin,scale,old.yaw,roll)
+		var displacement := Vector2(5.0 if i == 1 else 0.0,4.0*scale/100.0).rotated(deg_to_rad(roll))
+		marks["check_mark"] = [marks.freckle[0]+displacement.x,marks.freckle[1]+displacement.y]
+		if i == 0:
+			var scar := origin+Vector2(-10,20).rotated(deg_to_rad(roll))
+			marks["scar"] = [scar.x,scar.y]
+		else:
+			marks["scar"] = null
+		var ref := book.attach(path,old.ref.view)
+		assert(not ref.is_empty() and ref.file != old.ref.file)
+		rolled_refs[i] = ref
+		rolled.views[i] = {"ref":ref,"yaw":old.yaw,"roll":roll,"size":[400,400],"marks":marks}
+	# A declared zero on a record with hidden anchors stays a declaration,
+	# while the absent key in the unrotated old third view stays absent.
+	rolled.views[3]["roll"] = 0.0
+	var third := book.approve(fields,rolled_refs,first.character_id,first.look_id,{},rolled)
+	assert(not third.is_empty() and third.look_revision == 3 and third.multiview == rolled)
+	solved(Calibration.estimate(third.multiview),KNOWN/2.0)
+	assert(book.find(book.key(first)).multiview == data and book.find(book.key(second)).multiview == revised)
+	assert(not book.find(book.key(first)).multiview.views[0].has("roll"))
 	var exact_index := FileAccess.get_file_as_bytes(book.index)
 	withheld(first.multiview,0.05)
 	withheld(second.multiview,0.025)
+	withheld(third.multiview,0.025)
 	# Use the persisted revision as the deterministic baseline of the exchange;
 	# JSON round-trip may round the unsaved in-memory float coordinates.
 	var before: Dictionary = Projects.Storage.read(book.index)
 	var first_diagnostics := withheld(before.looks[0].multiview,0.05)
 	var second_diagnostics := withheld(before.looks[1].multiview,0.025)
+	var third_diagnostics := withheld(before.looks[2].multiview,0.025)
 	assert(FileAccess.get_file_as_bytes(book.index) == exact_index)
 	assert(book.find(book.key(first)).multiview == data and book.find(book.key(second)).multiview == revised)
 	# Include an accepted runtime frame, then hand the editable project to
 	# a new author and recompute from the preserved exact observations.
-	var job := book.build(id,"start","Fixture frame",[{ "key":book.key(second),"direction":"Анфас","outfit":"","view_yaw":0,"refs":[refs[1]]}])
-	assert(not job.is_empty() and book.export_job(temp,job) != "")
+	var job := book.build(id,"start","Fixture frame",[{ "key":book.key(third),"direction":"Анфас","outfit":"","view_yaw":0,"refs":[rolled_refs[1]]}])
+	assert(not job.is_empty() and job.cast[0].multiview_reference == rolled.views[1] and book.export_job(temp,job) != "")
 	draw_fixture(temp+"/candidate.png",4,Vector2(190,90),90,15)
 	var result := book.submit(job.id,temp+"/candidate.png")
 	assert(result != "" and book.review(result,true,"Neutral test acceptance"))
@@ -138,11 +175,18 @@ func run():
 	var other := projects.receive(handoff.path_join("project.json"))
 	assert(other != "" and other != id)
 	var restored := Brief.new(projects.folder_for(other))
-	for ref in refs:
+	for ref in refs+rolled_refs:
 		assert(restored.intact(ref.file))
 		assert(FileAccess.get_file_as_bytes(book.folder.path_join(ref.file)) == FileAccess.get_file_as_bytes(restored.folder.path_join(ref.file)))
 	var old_data: Dictionary = restored.find(book.key(first)).multiview
 	var new_data: Dictionary = restored.find(book.key(second)).multiview
+	var rolled_data: Dictionary = restored.find(book.key(third)).multiview
+	assert(rolled_data.views[0].roll == 14.0 and rolled_data.views[1].roll == -18.0)
+	assert(not rolled_data.views[2].has("roll") and rolled_data.views[3].has("roll") and rolled_data.views[3].roll == 0.0)
+	for old_view in old_data.views+new_data.views:
+		assert(not old_view.has("roll"))
+	assert(rolled_data.views[0].ref == rolled_refs[0] and rolled_data.views[1].ref == rolled_refs[1])
+	assert(restored.data.jobs.back().cast[0].multiview_reference == rolled_data.views[1])
 	assert(old_data.calibration.scale == "lower" and new_data.calibration.scale == "lower_alt")
 	assert(old_data.views[1].marks.has("scar") and old_data.views[1].marks["scar"] == null)
 	assert(not old_data.views[2].marks.has("scar") and old_data.views[3].marks.scar != null)
@@ -150,13 +194,15 @@ func run():
 	var copied_later := Calibration.estimate(new_data)
 	solved(copied_baseline,KNOWN)
 	solved(copied_later,KNOWN/2.0)
+	solved(Calibration.estimate(rolled_data),KNOWN/2.0)
 	var saved: Dictionary = Projects.Storage.read(book.index)
-	assert(old_data == saved.looks[0].multiview and new_data == saved.looks[1].multiview)
+	assert(old_data == saved.looks[0].multiview and new_data == saved.looks[1].multiview and rolled_data == saved.looks[2].multiview)
 	assert(copied_baseline == Calibration.estimate(saved.looks[0].multiview))
 	assert(copied_later == Calibration.estimate(saved.looks[1].multiview))
 	var copied_index := FileAccess.get_file_as_bytes(restored.index)
 	assert(withheld(old_data,0.05) == first_diagnostics)
 	assert(withheld(new_data,0.025) == second_diagnostics)
+	assert(withheld(rolled_data,0.025) == third_diagnostics)
 	assert(FileAccess.get_file_as_bytes(restored.index) == copied_index)
 	assert(restored.data == saved)
 	var publisher := Publisher.new()
@@ -175,7 +221,7 @@ func run():
 	assert(not FileAccess.get_file_as_string(novel.path_join("story.json")).contains("lower_alt"))
 	for json in ["project.json","story.json"]:
 		var runtime_text := FileAccess.get_file_as_string(novel.path_join(json))
-		for author_only in ["check_mark","holdout","predicted","author_identity"]:
+		for author_only in ["check_mark","holdout","predicted","author_identity","\"roll\""]:
 			assert(not runtime_text.contains(author_only))
 	clean(temp)
 	print("PASS calibration author exchange")

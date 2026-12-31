@@ -40,6 +40,38 @@ func _initialize():
 	assert(data.views[0].marks.has("Шрам"))
 	assert(M.normalized_marks(data.views[0]) == M.normalized_marks(data.views[1]))
 	assert(M.normalized_marks(data.views[1])["Родинка"] == [0.2,0.5])
+	# Roll is an optional, explicit property of the exact source view. It
+	# does not alter source coordinates or the signed-yaw selection. Legacy
+	# records stay unmodified and explicit zero survives serialization.
+	for angle in [-30, -12.5, 0, 0.0, 12.5, 30]:
+		var rolled := data.duplicate(true)
+		rolled.views[1].roll = angle
+		assert(M.valid_roll(angle) and M.valid(rolled,refs))
+		assert(M.valid(JSON.parse_string(JSON.stringify(rolled)),refs))
+		var nearest := M.nearest(rolled,-45)
+		assert(nearest == rolled.views[1] and nearest.has("roll"))
+		assert(M.normalized_marks(nearest) == M.normalized_marks(data.views[1]))
+		nearest.roll = 1.0
+		assert(rolled.views[1].roll == angle)
+		assert(not rolled.views[0].has("roll"))
+		assert(M.nearest(rolled,45) == data.views[2])
+	for bad_roll in [true,false,null,"0",NAN,INF,-INF,-30.01,30.01]:
+		var rolled := data.duplicate(true)
+		rolled.views[1].roll = bad_roll
+		assert(not M.valid_roll(bad_roll) and not M.valid(rolled,refs))
+		assert(M.nearest(rolled,0).is_empty())
+	var extra := data.duplicate(true)
+	extra.views[0].tilt = 0
+	assert(not M.valid(extra,refs))
+	extra.views[0].roll = 0
+	assert(not M.valid(extra,refs))
+	# Unknown fields cannot replace mandatory keys even at the correct size.
+	for field in ["yaw","ref","size","marks"]:
+		var broken_roll := data.duplicate(true)
+		broken_roll.views[0].roll = 5
+		broken_roll.views[0].erase(field)
+		broken_roll.views[0].tilt = 5
+		assert(not M.valid(broken_roll,refs))
 	var empty := data.duplicate(true)
 	empty.views[0].marks = {}
 	assert(M.valid(empty,refs))

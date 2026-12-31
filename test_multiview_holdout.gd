@@ -14,6 +14,20 @@ func mark(report: Dictionary) -> Dictionary:
 	assert(not report.marks.has("верх") and not report.marks.has("низ"))
 	return report.marks["родинка"]
 
+# Generate a real rotated source coordinate set without using the solver
+# registration to manufacture the expected result.
+func rolled(record: Dictionary, degrees: float) -> Dictionary:
+	var result := record.duplicate(true)
+	result.roll = degrees
+	var mark: Array = record.marks["верх"]
+	var origin := Vector2(mark[0],mark[1])
+	for label in record.marks:
+		var p = record.marks[label]
+		if p != null:
+			var q := origin+(Vector2(p[0],p[1])-origin).rotated(deg_to_rad(degrees))
+			result.marks[label] = [q.x,q.y]
+	return result
+
 func _initialize():
 	var data := {"version":1,"calibration":ANCHORS,"views":[
 		view(-60,100,Vector2(200,100),"a"),view(0,200,Vector2(500,200),"b"),view(60,300,Vector2(250,300),"c")
@@ -24,6 +38,27 @@ func _initialize():
 	assert(exact.status == "ok" and exact.samples == 2 and exact.error < 0.00001)
 	assert(exact.observed == data.views[2].marks["родинка"])
 	assert(data == frozen)
+	var mixed := data.duplicate(true)
+	mixed.views[0] = rolled(data.views[0],19)
+	mixed.views[2] = rolled(data.views[2],-24)
+	var rolled_frozen := mixed.duplicate(true)
+	var scored_roll := mark(C.holdout(mixed,target))
+	assert(scored_roll.status == "ok" and scored_roll.error < 0.00001)
+	assert(scored_roll.observed == mixed.views[2].marks["родинка"])
+	assert(mixed == rolled_frozen)
+	var rolled_outlier := mixed.duplicate(true)
+	rolled_outlier.views[2].marks["родинка"][0] += 60
+	var changed := mark(C.holdout(rolled_outlier,target))
+	assert(changed.predicted == scored_roll.predicted and absf(changed.error-0.2) < 0.00001)
+	var roll_hidden := mixed.duplicate(true)
+	roll_hidden.views[2].marks["родинка"] = null
+	var ignored := mark(C.holdout(roll_hidden,target))
+	assert(ignored.status == "hidden" and not ignored.has("predicted") and not ignored.has("error"))
+	var wrong := mixed.duplicate(true)
+	wrong.views[2].roll = 24
+	assert(C.holdout(wrong,target).status == "unavailable")
+	mixed.views[2].erase("roll")
+	assert(C.holdout(mixed,target).status == "unavailable")
 	# The result is deterministic after reordering and JSON decoding.
 	var reordered := data.duplicate(true)
 	reordered.views.reverse()

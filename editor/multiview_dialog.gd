@@ -86,6 +86,8 @@ var draft := {}
 var refs := []
 var reference_picker := OptionButton.new()
 var yaw := SpinBox.new()
+var roll := SpinBox.new()
+var active_ref := -1
 var mark_list := ItemList.new()
 var mark_name := LineEdit.new()
 var x := SpinBox.new()
@@ -114,14 +116,26 @@ func _init(owner, selected_ref: int):
 	add_child(body)
 	var bar = panel.line(body)
 	panel.menu(bar,reference_picker)
-	panel.caption(bar,"Нос по экрану: − влево, + вправо")
-	yaw.min_value = -90
-	yaw.max_value = 90
-	yaw.step = 0.5
-	yaw.suffix = "°"
-	bar.add_child(yaw)
 	register_button = panel.host.action(bar,"Записать ракурс",register_view)
 	remove_button = panel.host.action(bar,"Убрать ракурс",remove_view)
+	var angles = panel.line(body)
+	panel.caption(angles,"Нос: − влево, + вправо")
+	yaw.min_value = -90
+	yaw.max_value = 90
+	yaw.step = 0
+	yaw.custom_arrow_step = 0.5
+	yaw.suffix = "°"
+	yaw.tooltip_text = "Поворот лица влево или вправо по экрану. Не наклон рисунка."
+	angles.add_child(yaw)
+	panel.caption(angles,"Наклон: + по часовой")
+	roll.min_value = -30
+	roll.max_value = 30
+	roll.step = 0
+	roll.custom_arrow_step = 0.5
+	roll.suffix = "°"
+	roll.tooltip_text = "Наклон лица в плоскости рисунка, + по часовой стрелке. Укажите его независимо от меток. Это не наклон вперёд/назад и не исправление перспективы."
+	angles.add_child(roll)
+	panel.host.action(angles,"Сброс углов",reset_angles)
 	panel.host.label_at(body,"Одинаковые названия меток в разных ракурсах. Скрытую точку отмечайте явно, без координат.")
 	var row = panel.line(body)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -161,15 +175,14 @@ func _init(owner, selected_ref: int):
 	holdout_toggle.tooltip_text = "Исключить выбранный ракурс из расчёта меток и сравнить прогноз с отмеченными координатами."
 	final_actions.add_child(holdout_toggle)
 	holdout_toggle.toggled.connect(func(_enabled): refresh_overlay())
-	yaw.value_changed.connect(func(_value):
-		if holdout_toggle.button_pressed:
-			refresh_overlay())
+	yaw.value_changed.connect(func(_value): angles_changed())
+	roll.value_changed.connect(func(_value): angles_changed())
 	focus_entered.connect(func():
 		if holdout_toggle.button_pressed:
 			refresh_overlay())
 	apply_button = panel.host.action(final_actions,"Сохранить в черновике облика",apply)
 	apply_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reference_picker.item_selected.connect(select_reference)
+	reference_picker.item_selected.connect(func(index): select_reference(index))
 	fill_refs(selected_ref)
 	visibility_changed.connect(func():
 		if not visible:
@@ -186,7 +199,25 @@ func view_for(ref: Dictionary) -> Dictionary:
 	return {}
 
 func selected_view() -> Dictionary:
-	return view_for(refs[reference_picker.selected]) if reference_picker.selected >= 0 else {}
+	return view_for(refs[active_ref]) if active_ref >= 0 and active_ref < refs.size() else {}
+
+func angles_pending() -> bool:
+	var item := selected_view()
+	return float(item.get("yaw",0)) != yaw.value or float(item.get("roll",0)) != roll.value
+
+func angles_changed():
+	if angles_pending():
+		inform("Углы изменены. Запишите ракурс или сбросьте углы.")
+	else:
+		inform("Углы совпадают с записанными значениями.")
+	refresh_overlay()
+
+func reset_angles():
+	var item := selected_view()
+	yaw.set_value_no_signal(item.get("yaw",0))
+	roll.set_value_no_signal(item.get("roll",0))
+	inform("Углы сброшены к записанным значениям.")
+	refresh_overlay()
 
 func fill_refs(index: int):
 	reference_picker.clear()
@@ -195,11 +226,18 @@ func fill_refs(index: int):
 		var label: String = ref.view+" · "+ref.file.left(8)
 		if not item.is_empty():
 			label = "%+.1f° · " % item.yaw + label
+			if float(item.get("roll",0)) != 0.0:
+				label = "Наклон %+.1f° · " % item.roll + label
 		reference_picker.add_item(label)
 	if refs.size():
-		select_reference(clampi(index,0,refs.size()-1))
+		select_reference(clampi(index,0,refs.size()-1),true)
 
-func select_reference(index: int):
+func select_reference(index: int, force := false):
+	if not force and active_ref >= 0 and angles_pending():
+		reference_picker.select(active_ref)
+		inform("Запишите ракурс или сбросьте углы перед сменой рисунка.")
+		return
+	active_ref = index
 	reference_picker.select(index)
 	var ref: Dictionary = refs[index]
 	image = Image.load_from_file(panel.book.folder.path_join(ref.file)) if panel.book.intact(ref.file) else null
@@ -208,10 +246,11 @@ func select_reference(index: int):
 	canvas.show_image(image)
 	var item := selected_view()
 	yaw.set_value_no_signal(item.get("yaw",0))
+	roll.set_value_no_signal(item.get("roll",0))
 	if image:
 		x.max_value = image.get_width()-1
 		y.max_value = image.get_height()-1
-	inform("Выберите угол, затем запишите ракурс." if image else "Точный исходник отсутствует или изменён.")
+	inform("Выберите поворот и независимый наклон, затем запишите ракурс." if image else "Точный исходник отсутствует или изменён.")
 	refresh_marks()
 
 func refresh_marks():
@@ -245,8 +284,8 @@ func refresh_overlay():
 	if enabled:
 		if item.is_empty() or image == null:
 			summary = "Проверка недоступна: нужен записанный ракурс и точный исходник."
-		elif not is_equal_approx(float(item.yaw),yaw.value):
-			summary = "Проверка недоступна: сначала запишите изменённый угол."
+		elif angles_pending():
+			summary = "Проверка недоступна: сначала запишите изменённый угол или сбросьте углы."
 		elif not draft.has("calibration"):
 			summary = "Проверка недоступна: выберите две метки базы в «Калибровка…»."
 		elif not Multiview.valid(draft,refs) or not panel.book.multiview_images_intact(draft):
@@ -254,7 +293,7 @@ func refresh_overlay():
 		else:
 			var report: Dictionary = MultiviewCalibration.holdout(draft,item.ref)
 			if report.get("status") != "ok":
-				summary = "Проверка недоступна: проверьте видимость и положение двух меток базы."
+				summary = "Проверка недоступна: база скрыта, коротка или не вертикальна после заданного наклона."
 			else:
 				rows = report.get("marks",{})
 				for label in rows:
@@ -264,7 +303,7 @@ func refresh_overlay():
 				summary = "Без этого ракурса: %d прогнозов · круг — факт, крест — прогноз · ошибка / база." % canvas.holdout_marks.size()
 				if canvas.holdout_marks.is_empty():
 					summary = "Нет оцениваемых меток: см. причины в списке. Нужны другие ракурсы."
-		detail = summary + "\nБирюзовый круг — наблюдение, розовый крест — прогноз.\nВыбранный ракурс исключён из расчёта; его база нужна только для регистрации.\nЭто геометрическая проверка, не оценка узнаваемости."
+		detail = summary + "\nБирюзовый круг — наблюдение, розовый крест — прогноз.\nВыбранный ракурс исключён из расчёта; его база нужна только для регистрации.\nНаклон задаётся независимо; поворот в плоскости не исправляет перспективу или мимику.\nЭто геометрическая проверка, не оценка узнаваемости."
 	for i in mark_list.item_count:
 		var label: String = mark_list.get_item_metadata(i)
 		var mark = item.marks[label]
@@ -292,14 +331,25 @@ func refresh_overlay():
 	hint.tooltip_text = detail
 
 func register_view():
-	if image == null or reference_picker.selected < 0:
+	if image == null or active_ref < 0:
 		return
-	var ref: Dictionary = refs[reference_picker.selected]
+	var ref: Dictionary = refs[active_ref]
+	if not panel.book.intact(ref.file):
+		inform("Точный исходник отсутствует или изменён.")
+		return
+	if not Multiview.valid_roll(roll.value):
+		inform("Наклон допустим только от −30° до +30°.")
+		return
 	var current := selected_view()
+	if not current.is_empty() and current.size != [image.get_width(),image.get_height()]:
+		inform("Размер исходника не совпадает с записанным ракурсом. Верните точный рисунок или удалите ракурс.")
+		return
 	var updated := draft.duplicate(true)
 	if updated.is_empty():
 		updated = {"version":1,"views":[]}
 	var entry := {"ref":ref.duplicate(true),"yaw":yaw.value,"size":[image.get_width(),image.get_height()],"marks":current.get("marks",{}).duplicate(true)}
+	if roll.value != 0.0:
+		entry.roll = roll.value
 	if current.is_empty():
 		updated.views.append(entry)
 	else:
@@ -311,7 +361,7 @@ func register_view():
 		inform("Нельзя повторять угол или исходный файл. Допустимо не более восьми ракурсов.")
 		return
 	draft = updated
-	fill_refs(reference_picker.selected)
+	fill_refs(active_ref)
 	inform("Ракурс записан. Теперь разметьте видимые или скрытые точки.")
 
 func remove_view():
@@ -324,7 +374,7 @@ func remove_view():
 		inform("Удаление уберёт последнюю метку базы. Сначала измените или явно удалите калибровку.")
 		return
 	draft = {} if updated.views.is_empty() else updated
-	fill_refs(reference_picker.selected)
+	fill_refs(active_ref)
 	inform("Ракурс удалён из черновика. Старые утверждённые версии не изменятся.")
 
 func new_mark():
@@ -394,9 +444,8 @@ func delete_mark():
 	refresh_marks()
 
 func apply():
-	var current := selected_view()
-	if not current.is_empty() and not is_equal_approx(float(current.yaw),yaw.value):
-		inform("Угол изменён. Нажмите «Записать ракурс» перед сохранением.")
+	if angles_pending():
+		inform("Углы изменены. Нажмите «Записать ракурс» или сбросьте углы перед сохранением.")
 		return
 	if not draft.is_empty() and not Multiview.valid(draft,refs):
 		inform("Проверьте ракурсы перед сохранением.")
@@ -405,6 +454,9 @@ func apply():
 		if item.ref not in panel.refs or not panel.book.intact(item.ref.file):
 			inform("Верните точный исходник или удалите его ракурс из черновика.")
 			return
+	if not draft.is_empty() and not panel.book.multiview_images_intact(draft):
+		inform("Размер исходника не совпадает с записанным ракурсом. Верните точный рисунок.")
+		return
 	panel.multiview = draft.duplicate(true)
 	panel.draw_refs()
 	panel.message("Многовидовой эталон в черновике. Утвердите новую версию облика.")
@@ -449,6 +501,8 @@ func remove_calibration():
 	inform("Калибровка удалена из черновика. Старые утверждённые версии сохранены.")
 
 func calibration_text() -> String:
+	if angles_pending():
+		return "Сначала запишите изменённые углы или сбросьте их."
 	if not draft.has("calibration"):
 		return "База не выбрана. Запишите верхнюю и нижнюю метки, чтобы получить диагностическую оценку."
 	# Report derived only from currently annotated and intact author sources.
@@ -459,7 +513,15 @@ func calibration_text() -> String:
 	var lines := PackedStringArray(["База: %s → %s" % [draft.calibration.origin,draft.calibration.scale],
 		"Пригодных ракурсов: %d · отвергнуто: %d" % [report.get("usable_views",0),report.get("rejected_views",0)],
 		"RMS по всем использованным ракурсам и X/Y/Z — в единицах длины базы; это грубая модель, не оценка узнаваемости.",
-		"Скрытые и неразмеченные точки не считаются наблюдениями и не дорисовываются.",""])
+		"Скрытые и неразмеченные точки не считаются наблюдениями и не дорисовываются.",
+		"Заданный автором наклон в плоскости учитывается до проверки вертикальности базы. Это не поправка перспективы или мимики."])
+	for item in draft.views:
+		if MultiviewCalibration.view_basis(item,draft.calibration).is_empty():
+			var reason := "база короче 12 px или отклоняется от вертикали больше допустимого после заданного наклона"
+			if item.marks.get(draft.calibration.origin) == null or item.marks.get(draft.calibration.scale) == null:
+				reason = "нет двух видимых опорных меток"
+			lines.append("Ракурс %+.1f°, наклон %+.1f°: %s." % [item.yaw,float(item.get("roll",0)),reason])
+	lines.append("")
 	var marks: Dictionary = report.get("marks",{})
 	var labels := marks.keys()
 	labels.sort()

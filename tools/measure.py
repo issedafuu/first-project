@@ -22,6 +22,7 @@ def measure(godot, folder):
         raise RuntimeError("Unexpected node growth or extra texture")
     return {
         "start_ms": data["start_ms"], "create_ms": data["create_ms"], "train_ms": data["cold_ms"][1],
+        "cut_tick_p95_ms": data["cut_tick_p95_ms"],
         "cut_p50_ms": data["cut_p50_ms"], "cut_p95_ms": data["cut_p95_ms"],
         "peak_bytes": data["peak_bytes"], "nodes": data["end"][0],
         "layers_p50_ms": data["layers"]["p50_ms"], "layers_p95_ms": data["layers"]["p95_ms"],

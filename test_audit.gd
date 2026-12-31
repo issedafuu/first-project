@@ -37,6 +37,33 @@ func run():
 	assert(unlock.route(unlock.endings[0]) == ["go","back","go","exit"])
 	assert(Audit.new({}).invalid != "")
 	assert(Audit.state_key("a",{"x":true,"y":1}) == Audit.state_key("a",{"y":1,"x":true}))
+	# The direct visit has four failed conditions. The counter route only
+	# misses the upper bound; an equal but longer detour must not replace it.
+	var gates := {"start":{"text":"A","choices":[
+		{"id":"direct","label":"A","to":"gate","set":{"stamp":false,"line":"B","visits":1,"late":4}},
+		{"id":"near","label":"B","to":"hall","set":{"stamp":true,"line":"A","visits":1,"late":4}},
+		{"id":"detour","label":"C","to":"delay","set":{"stamp":true,"line":"A","visits":3,"late":4}}]},
+		"hall":{"text":"H","choices":[{"id":"arrive","label":"H","to":"gate","counter":{"visits":{"by":1,"min":0,"max":5}}}]},
+		"delay":{"text":"D","choices":[{"id":"via","label":"D","to":"hall"}]},
+		"gate":{"text":"G","choices":[{"id":"open","label":"Вход","to":"end","if":{"stamp":true},
+			"unless":{"line":"B"},"at_least":{"visits":2},"below":{"late":4}}]},
+		"end":{"text":"E"},"island":{"text":"I","choices":[{"id":"also","label":"Обход","to":"end"}]},
+		"alone":{"text":"N"}}
+	# All predicates must agree on absence; threshold boundary is inclusive
+	# for at_least and exclusive for below. No numeric weighting is used.
+	for rule in [["if",false,true,false],["unless",false,false,true],
+		["at_least",2,true,false],["below",2,false,true]]:
+		var other: Variant = true if typeof(rule[1]) == TYPE_BOOL else 1
+		assert(not Audit.Story.condition_matches(rule[0],"v",rule[1],{}))
+		assert(Audit.Story.condition_matches(rule[0],"v",rule[1],{"v":rule[1]}) == rule[2])
+		assert(Audit.Story.condition_matches(rule[0],"v",rule[1],{"v":other}) == rule[3])
+	var probe := Audit.new(gates)
+	var witness: Dictionary = probe.findings.filter(func(e): return e.kind == "disabled" and e.node == "gate")[0]
+	if probe.route(witness.state) != ["near","arrive"]:
+		printerr("Wrong witness for mixed rules: ",probe.route(witness.state))
+		quit(1)
+		return
+	assert(not Audit.new(gates,2).findings.any(func(e): return e.kind == "disabled" or e.kind == "unreachable"))
 	var editor = preload("res://editor/editor.tscn").instantiate()
 	editor.path = "user://audit-test-%s.json" % Time.get_ticks_usec()
 	root.add_child(editor)
@@ -55,6 +82,93 @@ func run():
 	report = editor.get_child(-1)
 	report.jump.pressed.emit()
 	assert(editor.doc.selected == "train")
+	editor.doc.replace(gates)
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	for i in report.records.size():
+		var rec = report.records[i]
+		report.show_record(i)
+		if rec.kind == "disabled" and rec.node == "gate":
+			assert(report.detail.text.contains("late < 4") and not report.detail.text.contains("stamp ="))
+			assert(not report.detail.text.contains("line ≠") and not report.detail.text.contains("visits ≥"))
+		elif rec.kind == "unreachable" and rec.node == "end":
+			assert(report.detail.text.contains("gate / «Вход»") and report.detail.text.contains("ответ закрыт"))
+			assert(report.detail.text.contains("island / «Обход»") and report.detail.text.contains("исходная сцена недостижима"))
+		elif rec.kind == "unreachable" and rec.node == "alone":
+			assert(report.detail.text.contains("Нет входящих переходов"))
+	for i in report.records.size():
+		if report.records[i].kind == "disabled" and report.records[i].node == "gate":
+			report.show_record(i)
+			report.play_btn.pressed.emit()
+			break
+	assert(editor.player.story.current == "gate" and editor.player.story.flags.visits == 2)
+	editor.close_preview()
+	# A missing value on this route is different from conditions that no value
+	# can satisfy. Read the diagnosis in the actual editor's report.
+	var fixture := {"start":{"text":"A","choices":[
+		{"id":"range","label":"Диапазон","to":"end","at_least":{"n":3},"below":{"n":3}},
+		{"id":"opposite","label":"Флаг","to":"end","if":{"ok":false},"unless":{"ok":false}},
+		{"id":"equal_lower","label":"Число","to":"end","if":{"n":2.5},"at_least":{"n":3}},
+		{"id":"equal_upper","label":"Число","to":"end","if":{"n":3},"below":{"n":3}},
+		{"id":"flag_ok","label":"Другой флаг","to":"end","if":{"ok":false},"unless":{"ok":true}},
+		{"id":"other_range","label":"Обратный интервал","to":"end","at_least":{"n":4},"below":{"n":3}},
+		{"id":"possible","label":"Условие","to":"end","at_least":{"n":2.5},"below":{"n":3},"unless":{"n":2.5}},
+		{"id":"different","label":"Условие","to":"end","at_least":{"n":3},"below":{"m":3}},
+		{"id":"compatible","label":"Условие","to":"end","if":{"n":3},"at_least":{"n":3},"below":{"n":4}},
+		{"id":"pass","label":"Без условий","to":"end"}]},"end":{"text":"E"}}
+	var expected := {"range":["n ≥ 3","n < 3"], "opposite":["ok = false","ok ≠ false"],
+		"equal_lower":["n = 2.5","n ≥ 3"],"equal_upper":["n = 3","n < 3"],"other_range":["n ≥ 4","n < 3"]}
+	editor.doc.replace(fixture)
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	var checked := 0
+	for i in report.records.size():
+		var rec: Dictionary = report.records[i]
+		if rec.kind != "disabled":
+			continue
+		report.show_record(i)
+		var message: String = report.detail.text
+		var hint := "Несовместимые условия: "
+		if message.contains(hint) != expected.has(rec.choice):
+			printerr("Incorrect conflict diagnosis for ",rec.choice,": ",message)
+			quit(1)
+			return
+		if expected.has(rec.choice):
+			var line: String = message.split(hint, true, 1)[1].split("\n")[0]
+			for predicate in expected[rec.choice]:
+				assert(line.contains(predicate))
+		assert(message.contains("не задано"))
+		checked += 1
+	assert(checked == 9 and editor.doc.nodes == fixture)
+	var incomplete := Audit.new(fixture,1)
+	assert(incomplete.truncated and not incomplete.findings.any(func(f): return f.kind == "disabled"))
+	report.hide()
+	await process_frame
+	# A fan-in with dead source cards before a reachable gate must still
+	# show the actionable entry within the five displayed examples.
+	var fan := {"start":{"text":"S","choices":[{"id":"go","label":"Go","to":"gate"}]}}
+	for n in range(6):
+		fan["orphan%d" % n] = {"text":"O","choices":[{"id":"side","label":"Side","to":"target"}]}
+	fan["gate"] = {"text":"G","choices":[{"id":"lock","label":"Gate","to":"target","if":{"ready":true}}]}
+	fan["target"] = {"text":"T"}
+	editor.doc.replace(fan)
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	var selected_target := false
+	for i in report.records.size():
+		if report.records[i].kind == "unreachable" and report.records[i].node == "target":
+			report.show_record(i)
+			var rows: PackedStringArray = report.detail.text.split("\n")
+			if rows.size() != 7 or not rows[1].begins_with("gate /") or not rows[-1].ends_with("2."):
+				printerr("FAIL: the reachable gate is buried in a truncated incoming-links report: ",rows)
+				quit(1)
+				return
+			assert(rows[2].begins_with("orphan0 /") and rows[5].begins_with("orphan3 /"))
+			selected_target = true
+	assert(selected_target and editor.doc.nodes == fan)
 	editor.queue_free()
 	await process_frame
 	await process_frame

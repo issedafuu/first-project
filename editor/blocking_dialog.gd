@@ -3,6 +3,11 @@ extends AcceptDialog
 const Model = preload("res://editor/blocking.gd")
 const Renderer = preload("res://editor/blocking_render.gd")
 const Brief = preload("res://editor/brief.gd")
+const FRAMING_KEYS = ["orbit","elevation","roll","fov","distance","aim_x","aim_y","aim_z"]
+var master_view := {}
+var return_view_button: Button
+var eye_button: Button
+var following_eyes := false
 var panel
 var scene: String
 var state: Dictionary
@@ -56,9 +61,13 @@ func _init(parent):
 	var frame = panel.line(left)
 	panel.host.action(frame,"Общий план",wide)
 	panel.host.action(frame,"Лицо",focus.bind(false))
-	panel.host.action(frame,"Глаза",focus.bind(true))
+	eye_button = panel.host.action(frame,"Глаза",toggle_eyes)
+	eye_button.toggle_mode = true
+	eye_button.tooltip_text = "Совместить глаза и удерживать их в кадре при правке фигуры. Нажмите ещё раз или измените камеру, чтобы отпустить."
 	panel.host.action(frame,"¾",face_angle.bind(45.0))
 	panel.host.action(frame,"Профиль",face_angle.bind(90.0))
+	return_view_button = panel.host.action(frame,"Вернуть ракурс",return_view)
+	return_view_button.tooltip_text = "Восстановить камеру, которая была до первого крупного плана"
 	var actors = panel.line(left)
 	panel.menu(actors,actor_list)
 	actor_list.item_selected.connect(select_actor)
@@ -135,8 +144,10 @@ func control(parent, key: String, spec: Array):
 	parent.add_child(slider)
 
 func sync():
+	eye_button.set_pressed_no_signal(following_eyes)
 	sets.select(state.set_id)
 	undo.disabled = previous.is_empty()
+	return_view_button.disabled = master_view.is_empty()
 	actor_list.clear()
 	for i in state.actors.size():
 		var a: Dictionary = state.actors[i]
@@ -162,6 +173,13 @@ func change(value: float, key: String):
 	if key in Model.FACE:
 		target = target.get_or_add("face",Model.defaults(Model.FACE))
 	target[key] = value
+	if key in FRAMING_KEYS:
+		following_eyes = false
+		eye_button.set_pressed_no_signal(false)
+	elif following_eyes and (key in Model.FACE or key in ["height","x","z","turn","bend","head","nod","stride"]):
+		refresh_eyes()
+		sync()
+		return
 	numbers[key].text = str(snappedf(value,0.01))
 	request_preview()
 
@@ -174,13 +192,16 @@ func orbit(event):
 		view.distance = clampf(view.distance*(0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1),0.35,12)
 	else:
 		return
+	following_eyes = false
 	sync()
 
 func select_actor(i: int):
+	following_eyes = false
 	selected = i
 	sync()
 
 func apply_set(i: int):
+	master_view.clear()
 	previous = state
 	state = Model.preset(i)
 	select_actor(0)
@@ -206,6 +227,7 @@ func choose_stage():
 func copy_stage(id: String):
 	if not saved_scenes().has(id):
 		return
+	master_view.clear()
 	previous = state
 	state = panel.book.data.stages[id].duplicate(true)
 	select_actor(0)
@@ -213,26 +235,56 @@ func copy_stage(id: String):
 
 func restore():
 	if not previous.is_empty():
+		master_view.clear()
 		state = previous
 		previous = {}
 		select_actor(0)
 
 func wide():
+	following_eyes = false
+	master_view.clear()
 	var original := Model.defaults(Model.VIEW)
-	for key in ["orbit","elevation","roll","fov","distance","aim_x","aim_y","aim_z"]:
+	for key in FRAMING_KEYS:
 		state.view[key] = original[key]
 	sync()
 
+func return_view():
+	if not master_view.is_empty():
+		following_eyes = false
+		state.view.merge(master_view,true)
+		master_view.clear()
+		sync()
+
+func toggle_eyes():
+	if eye_button.button_pressed:
+		focus(true)
+	else:
+		following_eyes = false
+
+func refresh_eyes():
+	if following_eyes:
+		Model.focus(state,selected,true)
+
+func remember_view():
+	if master_view.is_empty():
+		for key in FRAMING_KEYS:
+			master_view[key] = state.view[key]
+
 func focus(eyes: bool):
+	remember_view()
+	following_eyes = eyes
 	Model.focus(state,selected,eyes)
 	sync()
 
 func face_angle(angle: float):
+	remember_view()
+	following_eyes = false
 	Model.focus(state,selected,false,angle)
 	sync()
 
 func reset_face():
 	state.actors[selected].erase("face")
+	refresh_eyes()
 	sync()
 
 # Reuse only from exactly the same approved look revision. In case of
@@ -251,6 +303,7 @@ func reuse_face() -> bool:
 		message("Нет сохранённой формы этого облика" if variants.is_empty() else "Найдены разные формы этого облика; возьмите копию нужной карточки")
 		return false
 	current.face = variants[0].duplicate(true)
+	refresh_eyes()
 	sync()
 	message("Форма скопирована из сохранённой фигуры того же облика")
 	return true
@@ -292,6 +345,7 @@ func bind_look(i: int):
 		current.erase("face")
 		message("Облик изменён: форма манекена сброшена")
 	current.key = next
+	refresh_eyes()
 	sync()
 
 func change_color(i: int):
@@ -304,6 +358,7 @@ func change_color(i: int):
 
 func set_pose(i: int):
 	Model.pose(state.actors[selected],i)
+	refresh_eyes()
 	sync()
 
 # One render at a time. Dragging only replaces the pending snapshot.

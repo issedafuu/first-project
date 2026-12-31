@@ -11,10 +11,10 @@ func run():
 	for dir in ["art","audio"]:
 		assert(DirAccess.make_dir_recursive_absolute(temp+"/"+dir) == OK)
 	var actor := {"asset":"a.png","animation":{"columns":2,"rows":1,"count":2,"fps":5}}
-	var nodes := {"start":{"text":"A","shot":{"back":"a.png","actors":[actor]},
+	var nodes := {"start":{"title":"Старая пристань","text":"A","shot":{"back":"a.png","actors":[actor]},
 		"audio":{"bed":{"clip":"a.wav"},"cues":[{"clip":"a.wav","at":1}]},
 		"choices":[{"id":"go","label":"A","to":"b"}]},
-		"b":{"text":"B","shot":{"front":"a.png"},"audio":{"music":{"clip":"a.wav"}}}}
+		"b":{"title":"Утренний поезд","text":"B","shot":{"front":"a.png"},"audio":{"music":{"clip":"a.wav"}}}}
 	var doc := Document.new(nodes)
 	doc.selected = "b"
 	assert(Media.inventory(nodes,temp).size() == 2)
@@ -50,6 +50,22 @@ func run():
 	await process_frame
 	assert(dialog.size.x <= 1070 and dialog.size.y < 580)
 	assert(dialog.files.item_count == 5 and dialog.current.ref == "art/a.png")
+	# Drive the same signal as typing in the real library window.
+	for search_case in [
+		["  ПРИСТ   PnG ",["art/a.png"]], ["wav поезд",["audio/a.wav"]],
+		["пристань поезд",[]], ["  NeW   ",["art/new.png","audio/new.wav"]], ["",[]]]:
+		dialog.query.text = search_case[0]
+		dialog.query.text_changed.emit(dialog.query.text)
+		if search_case[0] != "":
+			var refs := []
+			for i in dialog.files.item_count:
+				refs.append(dialog.files.get_item_metadata(i).ref)
+			if refs != search_case[1]:
+				push_error("Search %s: expected %s, got %s" % [search_case[0],search_case[1],refs])
+				quit(1)
+				return
+		else:
+			assert(dialog.files.item_count == 5)
 	dialog.group.select(3)
 	dialog.filter()
 	assert(dialog.files.item_count == 2 and dialog.scenes.item_count == 2)
@@ -65,6 +81,13 @@ func run():
 	dialog.select(1)
 	dialog.toggle()
 	assert(dialog.audio.playing and dialog.listen.visible)
+	var same_stream = dialog.audio.stream
+	dialog.query.text = "wav"
+	dialog.query.text_changed.emit(dialog.query.text)
+	if dialog.current.ref != "audio/new.wav" or not dialog.audio.playing or dialog.audio.stream != same_stream or dialog.files.get_selected_items() != PackedInt32Array([1]):
+		push_error("Refining the search switched the selected playing sound")
+		quit(1)
+		return
 	dialog.query.text = "a.wav"
 	dialog.filter()
 	assert(not dialog.audio.playing and dialog.files.item_count == 1)

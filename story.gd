@@ -10,28 +10,25 @@ func _init(data: Dictionary):
 
 const Schema = preload("res://validate.gd")
 
+# Shared by the reader and the editor's explanations. An unset flag never
+# passes a comparison, including "unless".
+static func condition_matches(field: String, key: String, target: Variant, values: Dictionary) -> bool:
+	if not values.has(key):
+		return false
+	match field:
+		"if": return values[key] == target
+		"unless": return values[key] != target
+		"at_least": return values[key] >= target
+		"below": return values[key] < target
+	return false
+
 static func allowed(edge: Dictionary, values: Dictionary) -> bool:
 	for field in Schema.CONDITIONS:
 		if not edge.has(field):
 			continue
 		for key in edge[field]:
-			if not values.has(key):
+			if not condition_matches(field,key,edge[field][key],values):
 				return false
-			var target = edge[field][key]
-			var current_value = values[key]
-			match field:
-				"if":
-					if current_value != target:
-						return false
-				"unless":
-					if current_value == target:
-						return false
-				"at_least":
-					if current_value < target:
-						return false
-				"below":
-					if current_value >= target:
-						return false
 	return true
 
 static func apply_actions(values: Dictionary, edge: Dictionary):

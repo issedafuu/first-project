@@ -12,6 +12,7 @@ const Titles = {
 signal applied
 var document
 var index: int
+var adding_rule: bool
 var form := VBoxContainer.new()
 var operation := OptionButton.new()
 var variable := LineEdit.new()
@@ -28,6 +29,7 @@ var types := {}
 func _init(doc, edge: int, field: String, key: String, value: Variant):
 	document = doc
 	index = edge
+	adding_rule = field.is_empty()
 	title = "Правило перехода"
 	ok_button_text = "Применить"
 	cancel_button_text = "Отмена"
@@ -130,6 +132,9 @@ func commit():
 		result = input.text
 	var key := variable.text.strip_edges()
 	var edge: Dictionary = document.nodes[document.selected].choices[index]
+	if adding_rule and edge.get(field,{}).has(key):
+		error.text = "У перехода уже есть такое правило для «%s». Чтобы изменить его, нажмите на строку правила." % key
+		return
 	if field in ["counter","set"] and edge.get("counter" if field == "set" else "set",{}).has(key):
 		error.text = "Оставьте одно действие для этой переменной на переходе"
 		return

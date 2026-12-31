@@ -47,6 +47,7 @@ func _init(initial: Dictionary, base := "user://"):
 	animation_button = add_button("Анимация слоя…",true)
 	animation_button.pressed.connect(edit_animation)
 	add_button("Свет и переход…",true).pressed.connect(edit_look)
+	add_button("Ключи камеры…",true).pressed.connect(edit_keys)
 	rebuild()
 
 func button(row, text: String, fn: Callable):
@@ -227,6 +228,9 @@ func camera_controls():
 		field.max_value = Picture.Ranges[key][1]
 		field.step = .5 if key == "seconds" else .01
 		field.value = user.get(key, Picture.Defaults[key])
+		field.editable = not user.has("camera")
+		if not field.editable:
+			field.tooltip_text = "Используются ключевые кадры камеры"
 		field.value_changed.connect(change_camera.bind(key))
 		timeline.add_child(field)
 	for key in ["life","reveal"]:
@@ -284,4 +288,23 @@ func edit_look():
 		rebuild())
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(956,422))
+	return dialog
+
+func edit_keys():
+	stop_preview()
+	if picture.items.is_empty():
+		status.text = "Сначала добавьте рисунок"
+		return
+	var dialog = preload("res://editor/camera_keys.gd").new(shot,picture.folder)
+	dialog.applied.connect(func(keys):
+		var motion: Dictionary = shot.get_or_add("motion",{})
+		if keys:
+			motion.camera = keys
+		else:
+			motion.erase("camera")
+			if motion.is_empty():
+				shot.erase("motion")
+		rebuild())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(956,458))
 	return dialog

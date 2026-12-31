@@ -13,6 +13,7 @@ var effects := HBoxContainer.new()
 var transport := HBoxContainer.new()
 var list := OptionButton.new()
 var at := SpinBox.new()
+var bridge := CheckBox.new()
 var clock := Label.new()
 var status := Label.new()
 var play_btn := Button.new()
@@ -101,6 +102,10 @@ func _init(node: Dictionary, base := "user://"):
 			move_marker(ruler.selected,value))
 	effects.add_child(at)
 	asset_row(effects,"cue")
+	bridge.text = "Через стык"
+	bridge.tooltip_text = "Уже начавшийся звук может доиграть на следующей карточке. Проверяйте переход в сюжетном просмотре."
+	bridge.toggled.connect(toggle_bridge)
+	effects.add_child(bridge)
 	button(effects,"Слушать",listen)
 	button(effects,"Убрать",remove_cue)
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -290,9 +295,22 @@ func refresh_list(index: int):
 		update_cue_label(i)
 	select(index)
 
+func toggle_bridge(enabled: bool):
+	if ruler.selected < 0:
+		return
+	var cue := item("cue")
+	if enabled:
+		cue.bridge = true
+	else:
+		cue.erase("bridge")
+	update_cue_label(ruler.selected)
+	ruler.queue_redraw()
+
 func select(index: int):
 	ruler.selected = index
 	at.editable = index >= 0
+	bridge.disabled = index < 0
+	bridge.set_pressed_no_signal(item("cue").get("bridge",false))
 	list.select(index)
 	list.tooltip_text = ruler.cue_label(index) if index >= 0 else ""
 	refresh_picker("cue")

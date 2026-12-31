@@ -21,11 +21,16 @@ func release(player: AudioStreamPlayer):
 	remove_child(player)
 	player.queue_free()
 
-func clear_events():
+func clear_events(advancing := false):
+	# A bridge carries only an already playing sound across one story cut.
+	# Nothing scheduled in the old scene may fire in the new one.
 	pending.clear()
-	for player in events:
+	for player in events.duplicate():
+		if advancing and player.get_meta("bridge",false) and (player.playing or player.stream_paused):
+			player.remove_meta("bridge")
+			continue
+		events.erase(player)
 		release(player)
-	events.clear()
 
 func reset():
 	clear_events()
@@ -67,8 +72,8 @@ func mix(voice: Dictionary, delta: float):
 	voice.gain = lerpf(voice.start,target,t)
 	voice.player.volume_linear = 0.0 if muted else voice.gain * HEADROOM
 
-func enter(config: Dictionary, restored := false):
-	clear_events()
+func enter(config: Dictionary, restored := false, advancing := false):
+	clear_events(advancing and not restored)
 	missing.clear()
 	time = 0
 	var fade: float = config.get("fade",.8)
@@ -124,6 +129,8 @@ func trigger(item: Dictionary):
 	if events.size() >= 8:
 		release(events.pop_front())
 	events.append(player)
+	if item.get("bridge",false):
+		player.set_meta("bridge",true)
 	player.set_meta("gain",item.get("gain",.65))
 	player.volume_linear = 0.0 if muted else player.get_meta("gain")*HEADROOM
 

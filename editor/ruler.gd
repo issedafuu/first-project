@@ -59,7 +59,10 @@ func cue_label(i: int, compact := false) -> String:
 	var name_text: String = Lib.EFFECTS.get(clip,clip)
 	if compact and name_text.length() > 36:
 		name_text = name_text.left(33) + "…"
-	return "№ %d · %.2f с · %s" % [i+1,cues[i].at,name_text]
+	var flag := ""
+	if cues[i].get("bridge",false):
+		flag = " ↗" if compact else " · доигрывает на следующей карточке"
+	return "№ %d%s · %.2f с · %s" % [i+1,flag,cues[i].at,name_text]
 
 func _get_tooltip(pos: Vector2) -> String:
 	var cue := cue_at(pos)

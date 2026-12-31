@@ -5,6 +5,49 @@ const Lib = preload("res://sound/library.gd")
 func _initialize():
 	call_deferred("run")
 
+func bridge_test(stage):
+	var mix = stage.mixer
+	var cues := [{"at":0.0,"clip":"buzz","bridge":true,"gain":0.52},
+		{"at":0.1,"clip":"cloth"},{"at":5.0,"clip":"buzz","bridge":true}]
+	stage.data = {
+		"start":{"text":"A","audio":{"cues":cues},"choices":[{"id":"go","label":"A","to":"cut"}]},
+		"cut":{"text":"B","audio":{"cues":[{"at":0.0,"clip":"cloth"}]},"choices":[{"id":"go","label":"B","to":"end"}]},
+		"end":{"text":"C"}}
+	stage.restart()
+	mix._process(.12)
+	assert(mix.events.size()==2 and mix.pending.size()==1)
+	var ringing = mix.events[0]
+	var other = mix.events[1]
+	stage.advance(0)
+	assert(mix.events.size()==2 and mix.events[0]==ringing and ringing.playing)
+	assert(not other.is_inside_tree() and mix.pending.is_empty())
+	assert(not ringing.has_meta("bridge") and cues[0].bridge)
+	mix.pause_all(true)
+	assert(ringing.stream_paused)
+	mix.pause_all(false)
+	mix.silence(true)
+	assert(ringing.volume_linear < .0001)
+	mix.silence(false)
+	assert(is_equal_approx(ringing.volume_linear,.52*mix.HEADROOM))
+	stage.advance(0,true)
+	assert(mix.events.is_empty() and not ringing.is_inside_tree())
+	stage.restart()
+	stage.quick_save()
+	stage.advance(0)
+	stage.quick_load()
+	assert(mix.events.is_empty() and mix.pending.is_empty())
+	stage.restart()
+	var first = mix.events[0]
+	stage.restart()
+	assert(mix.events.size()==1 and mix.events[0]!=first and not first.is_inside_tree())
+	mix.enter({},true,true)
+	assert(mix.events.is_empty())
+	mix.enter({"cues":cues})
+	mix.audition({},0.0)
+	assert(mix.events.is_empty() and mix.pending.is_empty())
+	assert(Lib.check({"cues":[{"clip":"buzz","at":0.0,"bridge":1}]}) != "")
+	assert(Lib.check({"bed":{"clip":"wind","bridge":true}}) != "")
+
 func run():
 	var cap := AudioEffectCapture.new()
 	AudioServer.add_bus_effect(0,cap)
@@ -87,6 +130,7 @@ func run():
 	mix.enter({"music":{"clip":id,"gain":.25},"fade":0})
 	assert(music == mix.channels.music.player and mix.channels.music.gain == .25)
 	mix.reset()
+	bridge_test(stage)
 	for path in [source,Lib.FOLDER + id,Lib.FOLDER + second,stage.slot]:
 		assert(DirAccess.remove_absolute(path) == OK)
 	stage.queue_free()

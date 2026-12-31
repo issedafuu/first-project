@@ -1,6 +1,7 @@
 extends AcceptDialog
 
 const SurfaceMap = preload("res://editor/skin.gd")
+const Spots = preload("res://editor/spot_alignment.gd")
 const Canvas = preload("res://editor/face_canvas.gd")
 signal applied(settings: Dictionary)
 signal copied(id: String)
@@ -25,6 +26,7 @@ var redraw := Timer.new()
 var zone_key := ""
 var show_patch := false
 var anchor_marks := {}
+var spot_button: Button
 
 func _init(host_panel, operation: int, anchor: Dictionary, source: Image, initial: Dictionary, pair := {}):
 	panel = host_panel
@@ -79,6 +81,9 @@ func _init(host_panel, operation: int, anchor: Dictionary, source: Image, initia
 		var suggest_button: Button = panel.host.action(lower,"По меткам лица",suggest_zone)
 		suggest_button.disabled = not SurfaceMap.Face.valid_marks(anchor_marks) or absf(turn.yaw)>55
 		suggest_button.tooltip_text = "Для поворота до 55° укажите оба зрачка и подбородок при сверке лица."
+		spot_button = panel.host.action(lower,"По родинкам",suggest_zone.bind(true))
+		spot_button.disabled = suggest_button.disabled
+		spot_button.tooltip_text = "Уточнить рамку по 2–6 видимым тёмным точкам на обоих рисунках. Нужны оба зрачка и подбородок. Это подгонка, а не оценка сходства."
 		panel.host.label_at(lower,"Сила переноса")
 		strength = HSlider.new()
 		strength.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -151,16 +156,24 @@ func switch_zone(index: int):
 		right.show_image(portrait,zones[zone_key])
 	change_points()
 
-func suggest_zone():
+func suggest_zone(by_spots := false):
 	var proposal := SurfaceMap.suggest(portrait,face,turn,zones[zone_key],anchor_marks)
 	if proposal.is_empty():
 		inform("Подсказка ненадёжна: скрытая/неполная фактура или сильное отличие меток. Сверьте участок и, если виден, разметьте вручную.")
 		return
+	var message := "Приблизительные границы по ракурсу задания. Сверьте все углы и откройте пробу."
+	if by_spots:
+		var fit := Spots.match(portrait,zones[zone_key],target,proposal)
+		if fit.is_empty():
+			inform("Нет однозначной группы точек. Рамка сохранена как была. Проверьте участок вручную.")
+			return
+		proposal = fit.quad
+		message = "Сдвиг по %d точкам на %d, %d пикс. Сверьте рамку. Совпадение точек после подгонки не оценивает сходство." % [fit.count,fit.shift.x,fit.shift.y]
 	left.marks = proposal
 	left.drag = -1
 	left.queue_redraw()
 	change_points()
-	inform("Приблизительные границы по ракурсу задания. Сверьте все углы и откройте пробу.")
+	inform(message)
 
 func erase_zone():
 	left.marks.clear()

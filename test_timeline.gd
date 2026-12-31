@@ -26,6 +26,7 @@ func run():
 	print(timeline.size, " ", timeline.ruler.size)
 	assert(timeline.size.x <= 1070 and timeline.size.y <= 610)
 	assert(timeline.ruler.cues.size() == 0)
+	assert(timeline.bridge.disabled)
 	timeline.assign_clip("rails","air")
 	timeline.numbers.delay.value = 2.0
 	timeline.numbers.seconds.value = 4.0
@@ -40,10 +41,15 @@ func run():
 		quit(1)
 		return
 	assert(ruler._get_tooltip(Vector2(ruler.xpos(1.0),109)) == timeline.list.get_item_text(0))
+	assert(not timeline.bridge.disabled and not timeline.bridge.button_pressed)
+	timeline.bridge.button_pressed = true
+	assert(ruler.cues[0].bridge and timeline.list.get_item_text(0).contains("↗"))
+	assert(ruler._get_tooltip(Vector2(ruler.xpos(1.0),109)).contains("следующей карточке"))
 	var original = timeline.audio.duplicate(true)
 	timeline.seek(0.5)
 	timeline.add_cue()
 	assert(timeline.list.get_item_text(1) == "№ 2 · 0.50 с · Шорох ткани")
+	assert(not timeline.bridge.button_pressed and not ruler.cues[1].has("bridge"))
 	timeline.assign_clip("imported.wav","cue")
 	assert(timeline.list.get_item_text(1) == "№ 2 · 0.50 с · imported.wav")
 	var long_name := "field-recording-with-several-takes-and-a-very-long-title.wav"
@@ -60,7 +66,10 @@ func run():
 	ruler.begin_drag(overlap)
 	assert(ruler.selected == 1)
 	timeline.remove_cue()
-	assert(timeline.audio == original and ruler.selected == 0)
+	assert(timeline.audio == original and ruler.selected == 0 and timeline.bridge.button_pressed)
+	timeline.bridge.button_pressed = false
+	assert(not ruler.cues[0].has("bridge"))
+	original.cues[0].erase("bridge")
 	assert(ruler._get_tooltip(overlap) == timeline.list.get_item_text(0))
 	assert(timeline.size.x <= 1070)
 	# Route keys through the actual editor timeline window, not directly to the control.
@@ -138,6 +147,7 @@ func run():
 	timeline.seek(2.6)
 	timeline.toggle()
 	assert(timeline.mix.events.is_empty() and timeline.mix.pending.is_empty())
+	timeline.bridge.button_pressed = true
 	timeline.commit()
 	timeline.hide()
 	assert(timeline.mix.get_child_count() == 0)
@@ -148,6 +158,7 @@ func run():
 	editor.save_doc()
 	editor.blank()
 	editor.open_doc()
+	assert(editor.doc.nodes.start.audio.cues[0].bridge)
 	editor.play("start")
 	var preview = editor.player
 	preview.picture.set_process(false)
@@ -159,6 +170,9 @@ func run():
 	assert(preview.picture.zoom == zoom and preview.picture.offset == offset)
 	assert(preview.mixer.channels.bed.gain == gain and preview.mixer.events.size() == 1)
 	assert(preview.mixer.channels.has("air"))
+	var sound = preview.mixer.events[0]
+	preview.advance(0)
+	assert(sound in preview.mixer.events and sound.playing)
 	editor.close_preview()
 	editor.blank()
 	editor.open_timeline()
@@ -166,6 +180,7 @@ func run():
 	empty.seek(.5)
 	empty.add_cue()
 	empty.remove_cue()
+	assert(empty.bridge.disabled and not empty.bridge.button_pressed)
 	empty.commit()
 	assert(not editor.doc.nodes.start.has("audio"))
 	empty.hide()

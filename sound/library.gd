@@ -16,6 +16,8 @@ static func range_ok(value: Variant, limit: float) -> bool:
 static func valid_clip(item: Variant, track: String) -> bool:
 	if not item is Dictionary or not item.get("clip") is String or not range_ok(item.get("gain",.65),1):
 		return false
+	if item.has("bridge") and (track != "cue" or not item.bridge is bool):
+		return false
 	if item.has("curve") and (track == "cue" or not valid_curve(item.curve)):
 		return false
 	if path_ok(item.clip):

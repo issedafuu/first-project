@@ -216,6 +216,11 @@ func run():
 	await process_frame
 	patch.suggest_zone()
 	assert(patch.left.marks.size() == 4)
+	var initial_quad: Array = patch.left.marks.duplicate(true)
+	assert(not patch.spot_button.disabled)
+	patch.spot_button.pressed.emit()
+	assert(patch.left.marks == initial_quad and patch.status.text.contains("Нет однозначной"))
+	assert(panel.current_result().id == parent.id)
 	patch.erase_zone()
 	await draw_marks(patch.left,TARGET)
 	assert(not patch.apply_button.disabled)

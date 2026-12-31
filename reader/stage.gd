@@ -75,7 +75,7 @@ signal page_changed
 func refresh(advancing := false, restored := false):
 	if not advancing:
 		automatic_path.clear()
-	mixer.enter(story.nodes[story.current].get("audio",{}),restored)
+	mixer.enter(story.nodes[story.current].get("audio",{}),restored,advancing)
 	for item in box.get_children():
 		box.remove_child(item)
 		item.queue_free()

@@ -169,6 +169,50 @@ func run():
 			assert(rows[2].begins_with("orphan0 /") and rows[5].begins_with("orphan3 /"))
 			selected_target = true
 	assert(selected_target and editor.doc.nodes == fan)
+	report.hide()
+	await process_frame
+	# Reproduce a closed cycle through Studio, with the same scene ID on both
+	# sides of the first action but a different flag. A disabled first answer
+	# must not shift the displayed ID; a longer live detour is not the example.
+	var loop_nodes := {"start":{"text":"S","choices":[{"id":"enter","label":"Войти","to":"hub","set":{"phase":false}}]},
+		"hub":{"text":"H","choices":[
+			{"id":"sealed","label":"Закрыто","to":"end","if":{"key":true}},
+			{"id":"long","label":"Обойти","to":"side","if":{"phase":false}},
+			{"id":"flip","label":"Переключить","to":"hub","if":{"phase":false},"set":{"phase":true}},
+			{"id":"undo","label":"Вернуть","to":"hub","if":{"phase":true},"set":{"phase":false}}]},
+		"side":{"text":"B","choices":[{"id":"via","label":"Дальше","to":"far"}]},
+		"far":{"text":"C","choices":[{"id":"back","label":"Назад","to":"hub"}]},
+		"end":{"text":"E"}}
+	editor.doc.replace(loop_nodes)
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	var tested_loop := false
+	for i in report.records.size():
+		var rec: Dictionary = report.records[i]
+		if rec.kind != "loop":
+			continue
+		report.show_record(i)
+		var shown: String = report.detail.text
+		if not shown.contains("«Переключить» [flip]") or not shown.contains("«Вернуть» [undo]"):
+			printerr("FAIL: report has no executable repeat for the trapped state: ",shown)
+			quit(1)
+			return
+		assert(shown.find("[flip]") < shown.find("[undo]"))
+		assert(not shown.contains("[long]") and not shown.contains("[sealed]"))
+		report.play_btn.pressed.emit()
+		var player_story = editor.player.story
+		var before := Audit.state_key(player_story.current, player_story.flags)
+		assert(player_story.choose_id("flip") and Audit.state_key(player_story.current, player_story.flags) != before)
+		assert(player_story.choose_id("undo") and Audit.state_key(player_story.current, player_story.flags) == before)
+		editor.close_preview()
+		tested_loop = true
+		break
+	assert(tested_loop and editor.doc.nodes == loop_nodes)
+	var only := {"start":{"text":"S","choices":[{"id":"stay","label":"Остаться","to":"start"}]}}
+	var one := Audit.new(only)
+	assert(one.loop_example(0).size() == 1 and one.loop_example(0)[0].id == "stay")
+	assert(partial.loop_example(0).is_empty() and good.loop_example(0).is_empty())
 	editor.queue_free()
 	await process_frame
 	await process_frame

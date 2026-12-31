@@ -97,6 +97,11 @@ func show_record(i: int):
 						text += "\nНесовместимые условия: " + pair
 		if entry.kind == "loop":
 			text += "\nВнутри цикла состояний %d. Добавьте доступный выход." % entry.size
+			var steps_inside := PackedStringArray()
+			for edge in audit.loop_example(state):
+				steps_inside.append("«%s» [%s] → %s" % [edge.label,edge.id,edge.to])
+			text += "\nКратчайший повтор (возврат к тем же значениям): " + "   /   ".join(steps_inside)
+
 	detail.text = text
 
 

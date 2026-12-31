@@ -91,6 +91,7 @@ func run():
 		report.show_record(i)
 		if rec.kind == "disabled" and rec.node == "gate":
 			assert(report.detail.text.contains("late < 4") and not report.detail.text.contains("stamp ="))
+			assert(report.detail.text.contains("late: не задано → 4 · start / «B» [near]"))
 			assert(not report.detail.text.contains("line ≠") and not report.detail.text.contains("visits ≥"))
 		elif rec.kind == "unreachable" and rec.node == "end":
 			assert(report.detail.text.contains("gate / «Вход»") and report.detail.text.contains("ответ закрыт"))
@@ -169,6 +170,81 @@ func run():
 			assert(rows[2].begins_with("orphan0 /") and rows[5].begins_with("orphan3 /"))
 			selected_target = true
 	assert(selected_target and editor.doc.nodes == fan)
+	report.hide()
+	await process_frame
+	# Reproduce a closed cycle through Studio, with the same scene ID on both
+	# sides of the first action but a different flag. A disabled first answer
+	# must not shift the displayed ID; a longer live detour is not the example.
+	var loop_nodes := {"start":{"text":"S","choices":[{"id":"enter","label":"Войти","to":"hub","set":{"phase":false}}]},
+		"hub":{"text":"H","choices":[
+			{"id":"sealed","label":"Закрыто","to":"end","if":{"key":true}},
+			{"id":"long","label":"Обойти","to":"side","if":{"phase":false}},
+			{"id":"flip","label":"Переключить","to":"hub","if":{"phase":false},"set":{"phase":true}},
+			{"id":"undo","label":"Вернуть","to":"hub","if":{"phase":true},"set":{"phase":false}}]},
+		"side":{"text":"B","choices":[{"id":"via","label":"Дальше","to":"far"}]},
+		"far":{"text":"C","choices":[{"id":"back","label":"Назад","to":"hub"}]},
+		"end":{"text":"E"}}
+	editor.doc.replace(loop_nodes)
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	var tested_loop := false
+	for i in report.records.size():
+		var rec: Dictionary = report.records[i]
+		if rec.kind != "loop":
+			continue
+		report.show_record(i)
+		var shown: String = report.detail.text
+		if not shown.contains("«Переключить» [flip]") or not shown.contains("«Вернуть» [undo]"):
+			printerr("FAIL: report has no executable repeat for the trapped state: ",shown)
+			quit(1)
+			return
+		assert(shown.find("[flip]") < shown.find("[undo]"))
+		assert(not shown.contains("[long]") and not shown.contains("[sealed]"))
+		report.play_btn.pressed.emit()
+		var player_story = editor.player.story
+		var before := Audit.state_key(player_story.current, player_story.flags)
+		assert(player_story.choose_id("flip") and Audit.state_key(player_story.current, player_story.flags) != before)
+		assert(player_story.choose_id("undo") and Audit.state_key(player_story.current, player_story.flags) == before)
+		editor.close_preview()
+		tested_loop = true
+		break
+	assert(tested_loop and editor.doc.nodes == loop_nodes)
+	var only := {"start":{"text":"S","choices":[{"id":"stay","label":"Остаться","to":"start"}]}}
+	var one := Audit.new(only)
+	assert(one.loop_example(0).size() == 1 and one.loop_example(0)[0].id == "stay")
+	assert(partial.loop_example(0).is_empty() and good.loop_example(0).is_empty())
+	# The shared gate's shortest witness contains two no-op writes; neither
+	# caused the failed conditions. A state on the other branch is not a witness.
+	var provenance := {"start":{"text":"S","choices":[
+		{"id":"take","label":"Взять","to":"hall","set":{"n":1,"ready":true}},
+		{"id":"side","label":"В сторону","to":"away","set":{"missing":true}}]},
+		"hall":{"text":"H","choices":[{"id":"turn","label":"Повернуть","to":"later",
+			"set":{"ready":false},"counter":{"n":{"by":5,"min":0,"max":3}}}]},
+		"later":{"text":"L","choices":[{"id":"again","label":"Повторить","to":"gate",
+			"set":{"ready":false},"counter":{"n":{"by":1,"min":0,"max":3}}}]},
+		"gate":{"text":"G","choices":[{"id":"locked","label":"Вход","to":"away",
+			"if":{"ready":true,"missing":true},"below":{"n":3}}]},"away":{"text":"A"}}
+	editor.doc.replace(provenance)
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	var inspected := 0
+	for i in report.records.size():
+		var rec: Dictionary = report.records[i]
+		if rec.node != "gate" or rec.kind not in ["blocked","disabled"]:
+			continue
+		report.show_record(i)
+		var message: String = report.detail.text
+		if not message.contains("ready: true → false") or not message.contains("n: 1 → 3"):
+			printerr("Missing last change on the reported path: ",message)
+			quit(1)
+			return
+		assert(message.count("hall / «Повернуть» [turn]") == 2)
+		assert(not message.contains("[again]") and not message.contains("[side]"))
+		assert(message.contains("missing: не задавалась на этом пути"))
+		inspected += 1
+	assert(inspected == 2 and editor.doc.nodes == provenance)
 	editor.queue_free()
 	await process_frame
 	await process_frame

@@ -13,6 +13,9 @@ var asset_root := "user://"
 var projects = preload("res://editor/projects.gd").new()
 var project_id := ""
 var project_title := "Общий черновик"
+const Recovery = preload("res://editor/recovery.gd")
+var recovery := Recovery.new()
+var recovery_timer := Timer.new()
 var recovered := false
 var legacy_path: String
 var project_button: Button
@@ -49,6 +52,10 @@ func _ready():
 	add_theme_constant_override("separation", 10)
 	add_child(bar)
 	legacy_path = path
+	recovery_timer.wait_time = 5
+	recovery_timer.timeout.connect(checkpoint)
+	add_child(recovery_timer)
+	recovery_timer.start()
 	project_button = action(bar, "Проекты", show_projects)
 	project_button.modulate = Gold
 	set_title(project_title)
@@ -92,11 +99,20 @@ func _ready():
 			if not problem:
 				return
 			report(problem)
-	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".bak"):
+	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".bak") or FileAccess.file_exists(path+".pending") or FileAccess.file_exists(path+".pending.bak"):
 		var problem := switch_project("")
 		if problem:
 			recovered = true
 			report(problem + " Используйте «Сохранить текущий как…».")
+
+	if not recovery.path:
+		recovery.attach(path,doc)
+
+func checkpoint():
+	if recovered:
+		return
+	if not recovery.checkpoint(doc):
+		report("Не удалось записать копию для восстановления. Сохраните проект.")
 
 func set_title(value: String):
 	project_title = value
@@ -122,15 +138,29 @@ func switch_project(id: String) -> String:
 		base = projects.folder_for(id)
 		next_path = base.path_join("story.json")
 	var note := "Проект открыт"
+	var unavailable := ""
 	if id != "" or FileAccess.file_exists(next_path) or FileAccess.file_exists(next_path+".bak"):
 		var problem: String = candidate.open_from(next_path)
 		if problem:
 			if candidate.open_from(next_path+".bak"):
-				return problem + ". Проверьте файл проекта."
+				unavailable = problem + ". Проверьте файл проекта."
+				candidate.nodes = {}
 			candidate.saved = {}
 			note = "Открыта резервная копия. Сохраните её как новый проект."
-	recovered = candidate.saved.is_empty()
 	candidate.past.clear()
+	var next_recovery := Recovery.new()
+	var restored := next_recovery.attach(next_path,candidate)
+	if unavailable:
+		if not restored:
+			return unavailable
+		candidate.past.clear()
+		note = "Сценарий повреждён. Правки восстановлены. Сохраните как новый проект."
+	elif restored:
+		note = restored
+	recovered = candidate.saved.is_empty() or next_recovery.conflict
+	if recovery.path != next_path:
+		recovery.discard()
+	recovery = next_recovery
 	doc = candidate
 	path = next_path
 	asset_root = base
@@ -325,7 +355,12 @@ func save_doc():
 	if recovered:
 		report("Чтобы сохранить резервную копию, выберите «Проекты» → «Сохранить текущий как…»")
 		return
+	if recovery.changed_on_disk():
+		report("Файл изменён извне. Используйте «Перечитать» или сохраните как новый проект.")
+		return
 	var error: String = doc.save_to(path)
+	if not error:
+		recovery.synced(doc)
 	report(error if error else "Черновик сохранён на этом компьютере")
 
 func open_doc():
@@ -334,6 +369,7 @@ func open_doc():
 		report(error)
 	else:
 		recovered = false
+		recovery.synced(doc)
 		draw_all("Черновик открыт")
 
 func play_selected():
@@ -436,6 +472,8 @@ func leave(quit_app := false):
 	prompt.popup_centered()
 
 func finish(quit_app: bool):
+	recovery_timer.stop()
+	recovery.discard()
 	if quit_app:
 		get_tree().quit()
 	else:

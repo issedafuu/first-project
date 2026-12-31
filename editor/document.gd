@@ -9,6 +9,7 @@ var past := []
 var future := []
 var group := ""
 var saved := {}
+var revision := 0
 
 func _init(data: Dictionary):
 	nodes = data.duplicate(true)
@@ -18,6 +19,7 @@ func _snapshot() -> Array:
 	return [nodes.duplicate(true), selected]
 
 func _begin(key := ""):
+	revision += 1
 	if key != "" and group == key:
 		return
 	group = key
@@ -32,6 +34,7 @@ func undo(redo := false):
 	var target := past if redo else future
 	if source.is_empty():
 		return
+	revision += 1
 	target.push_back(_snapshot())
 	var prior: Array = source.pop_back()
 	nodes = prior[0]
@@ -113,8 +116,7 @@ func save_to(path: String) -> String:
 	saved = nodes.duplicate(true)
 	return ""
 
-func open_from(path: String) -> String:
-	var data = Storage.read(path)
+static func problem(data: Variant) -> String:
 	if not data is Dictionary:
 		return "Нет читаемого черновика"
 	var error := Schema.check(data)
@@ -127,6 +129,13 @@ func open_from(path: String) -> String:
 		for coord in pos:
 			if Schema.value_type(coord) != "number":
 				return "Ошибка координат " + id
+	return ""
+
+func open_from(path: String) -> String:
+	var data = Storage.read(path)
+	var error := problem(data)
+	if error:
+		return error
 	replace(data)
 	saved = nodes.duplicate(true)
 	return ""

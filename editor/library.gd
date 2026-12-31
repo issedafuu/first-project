@@ -32,7 +32,7 @@ func _init(host):
 	add_child(body)
 	var top := HBoxContainer.new()
 	body.add_child(top)
-	query.placeholder_text = "Название файла или сцены"
+	query.placeholder_text = "Слова из имени файла и сцены"
 	query.clear_button_enabled = true
 	query.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	query.text_changed.connect(func(_value): filter())
@@ -87,17 +87,39 @@ func refresh():
 	assets = Media.inventory(editor.doc.nodes,editor.asset_root)
 	filter(previous)
 
+# Words may span the filename and one scene caption, but not unrelated scenes.
+func matches_query(item: Dictionary, words: PackedStringArray) -> bool:
+	var name: String = item.file.to_lower()
+	var remaining := PackedStringArray()
+	for word in words:
+		if not name.contains(word):
+			remaining.append(word)
+	if remaining.is_empty():
+		return true
+	for id in item.scenes:
+		var caption: String = editor.doc.caption(id).to_lower()
+		var matches := true
+		for word in remaining:
+			if not caption.contains(word):
+				matches = false
+				break
+		if matches:
+			return true
+	return false
+
 func filter(previous := ""):
+	if previous.is_empty():
+		previous = current.get("ref","")
 	files.clear()
 	var index_to_select := 0
-	var text := query.text.strip_edges().to_lower()
+	var words := query.text.to_lower().replace("\t"," ").split(" ",false)
 	var missing := 0
 	for item in assets:
 		if item.missing:
 			missing += 1
 		if not [true,item.kind == "art",item.kind == "audio",item.missing,item.scenes.is_empty()][group.selected]:
 			continue
-		if text and not item.file.to_lower().contains(text) and not item.scenes.any(func(id): return editor.doc.caption(id).to_lower().contains(text)):
+		if not matches_query(item,words):
 			continue
 		var prefix := "Нет файла" if item.missing else "Рисунок" if item.kind == "art" else "Звук"
 		var index := files.add_item("%s   ·   %s" % [prefix,item.file])

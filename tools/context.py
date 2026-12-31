@@ -18,7 +18,7 @@ TOPICS = {
     "motion": ("Анимация и свет", "visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd", "test_frames test_light test_camera"),
     "timeline": ("Шкала и звук", "editor/timeline.gd editor/ruler.gd sound/mixer.gd sound/library.gd", "test_audio test_timeline test_frames"),
     "release": ("Выпуск", "editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd", "test_standalone test_publish"),
-    "perf": ("Профиль", "tools/measure.py tools/bench.gd tools/context.py", "test_camera test_frames"),
+    "perf": ("Профиль", "tools/measure.py tools/bench.gd tools/texture_bench.gd tools/context.py", "test_camera test_frames test_textures"),
 }
 
 parser = argparse.ArgumentParser()
@@ -155,6 +155,7 @@ def verify():
         ("test_standalone.gd", [], "PASS standalone player"),
         ("test_publish.gd", [], "PASS publish standalone"),
         ("test_frames.gd", [], "PASS frame animation"),
+        ("test_textures.gd", [], "PASS texture budget"),
         ("test_light.gd", [], "PASS light and transitions"),
         ("test_rules.gd", [], "PASS delayed rules"),
         ("test_navigation.gd", [], "PASS graph navigation"),

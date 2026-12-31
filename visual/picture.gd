@@ -6,7 +6,21 @@ var light: LightLayer
 const Frames = preload("res://visual/frames.gd")
 const Roles = ["back","actors","front"]
 const Folder = "user://art/"
-var folder := Folder
+# Only the player opts into retaining inactive images. Each stage has its own budget.
+var retained := {}
+var stamps := {}
+var retained_bytes := 0
+var reuse_limit := 0:
+	set(value):
+		reuse_limit = maxi(value,0)
+		trim_textures()
+var folder := Folder:
+	set(value):
+		if folder != value:
+			clear_retained()
+			cache.clear()
+			stamps.clear()
+			folder = value
 var items := []
 var issues := []
 var cache := {}
@@ -120,9 +134,15 @@ func present(shot: Dictionary, animate := true, advancing := false):
 				add_art(actor.asset, actor)
 		elif shot.has(role):
 			add_art(shot[role], {})
+	var active := layers()
 	for id in cache.keys():
-		if not id in layers():
+		if id not in active:
+			if reuse_limit and not active.is_empty():
+				retain(id,cache[id])
 			cache.erase(id)
+			stamps.erase(id)
+	if active.is_empty():
+		clear_retained()
 	visible = not items.is_empty()
 	if visible and not shot.get("light",{}).is_empty():
 		light = LightLayer.new(shot.light)
@@ -139,7 +159,51 @@ func present(shot: Dictionary, animate := true, advancing := false):
 	mouse_filter = Control.MOUSE_FILTER_STOP if fx else Control.MOUSE_FILTER_IGNORE
 	arrange()
 
+func clear_retained():
+	retained.clear()
+	retained_bytes = 0
+
+func trim_textures():
+	while retained_bytes > reuse_limit or retained.size() > 24:
+		var oldest = retained.keys()[0]
+		retained_bytes -= retained[oldest].bytes
+		retained.erase(oldest)
+
+func retain(id: String, texture: Texture2D):
+	var bytes := texture.get_width()*texture.get_height()*4
+	if bytes > reuse_limit:
+		return
+	retained[id] = {"texture":texture,"bytes":bytes,"stamp":stamps.get(id,[])}
+	retained_bytes += bytes
+	trim_textures()
+
+func file_stamp(id: String) -> Array:
+	if id in Art.Presets:
+		return []
+	var path := folder + id
+	var file := FileAccess.open(path,FileAccess.READ)
+	if not file:
+		return [-1]
+	var length := file.get_length()
+	file.close()
+	return [length,FileAccess.get_modified_time(path)]
+
+func _notification(what):
+	if what == NOTIFICATION_OS_MEMORY_WARNING:
+		clear_retained()
+
 func add_art(id: String, placement: Dictionary):
+	if reuse_limit:
+		var stamp := file_stamp(id)
+		if stamps.get(id) != stamp:
+			cache.erase(id)
+		if retained.has(id):
+			var old: Dictionary = retained[id]
+			retained.erase(id)
+			retained_bytes -= old.bytes
+			if old.stamp == stamp:
+				cache[id] = old.texture
+		stamps[id] = stamp
 	if not cache.has(id):
 		var image: Image
 		if id in Art.Presets:
@@ -149,6 +213,7 @@ func add_art(id: String, placement: Dictionary):
 			image = Image.load_from_file(folder + id)
 		if image == null or image.is_empty():
 			issues.append(id)
+			stamps.erase(id)
 			return
 		cache[id] = ImageTexture.create_from_image(image)
 	var animation: Dictionary = placement.get("animation",{})

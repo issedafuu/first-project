@@ -1,7 +1,7 @@
-# T7 · библиотека в редакторе
-«Библиотека» внизу редактора. Фильтры, поиск, просмотр изображения и звука, пакетный импорт, переход к сцене и замена по проекту. test_media.gd проверяет действия и отсутствие утечек при закрытии.
-Далее T8 — повторное использование текстур с ограничением памяти, затем T9 — восстановление. Windows GUI и E13 открыты.
-PASS Linux headless · bb503026f7aff861
+# T8 · кеш повторных переходов
+reader/stage.gd включает для Picture до 16 МиБ неактивных текстур. Изоляция, вытеснение, удаление и сигнал нехватки памяти покрыты test_textures.gd. Замеры docs/T5.md.
+Далее T9 — восстановление правок. Пересобрать Studio после T7–T9. Windows GUI и E13 открыты.
+PASS Linux headless · add2ed1fb062d7ff
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 story · Ветвление и повторы — story.gd validate.gd editor/rule.gd tools/trace.gd → test test_rules test_save test_audit
 graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd → test_editor test_navigation test_rules
@@ -12,6 +12,6 @@ shot · Постановка — visual/art.gd visual/picture.gd visual/dialogue
 motion · Анимация и свет — visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd → test_frames test_light test_camera
 timeline · Шкала и звук — editor/timeline.gd editor/ruler.gd sound/mixer.gd sound/library.gd → test_audio test_timeline test_frames
 release · Выпуск — editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd → test_standalone test_publish
-perf · Профиль — tools/measure.py tools/bench.gd tools/context.py → test_camera test_frames
+perf · Профиль — tools/measure.py tools/bench.gd tools/texture_bench.gd tools/context.py → test_camera test_frames test_textures
 План MASTER_PLAN.md · авторы docs/AUTHORS.md · замеры docs/T5.md
-18 тестов Godot + аудит и 2 пути. Поиск также по ID в demo.json.
+19 тестов Godot + аудит и 2 пути. Поиск также по ID в demo.json.

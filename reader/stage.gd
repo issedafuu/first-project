@@ -31,6 +31,7 @@ func _ready():
 	profile = Profile.new(slot)
 	autosave = autosave or get_tree().current_scene == self
 	add_child(mixer)
+	picture.reuse_limit = 16*1024*1024
 	picture.custom_minimum_size.y = 325
 	picture.size_flags_vertical = SIZE_EXPAND_FILL
 	add_child(picture)

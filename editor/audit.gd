@@ -55,14 +55,40 @@ func _init(data: Dictionary, limit := DEFAULT_LIMIT, stop_at := ""):
 		cursor += 1
 	if stop_at != "":
 		return
+	# Group BFS indices once; witnesses are compared only within their scene.
+	var variants := {}
+	for i in states.size():
+		variants.get_or_add(states[i].id, []).append(i)
 	for id in nodes:
 		if not reached.has(id):
 			findings.append({"kind":"unreachable","node":id,"state":-1})
 			continue
 		for edge in nodes[id].get("choices",[]):
 			if not used.get(id,{}).has(edge.id):
-				findings.append({"kind":"disabled","node":id,"state":reached[id],"choice":edge.id})
+				var witness := closest_witness(variants[id],edge["if"])
+				findings.append({"kind":"disabled","node":id,"state":witness,"choice":edge.id})
 	closed_cycles()
+
+# Called only after exhaustive exploration for a choice that never opened.
+# Each mismatching or absent flag counts once. BFS order breaks ties by
+# shortest route; stop at one since a zero-mismatch state would enable it.
+func closest_witness(variants: Array, required: Dictionary) -> int:
+	var best: int = variants[0]
+	var best_score := required.size() + 1
+	for i in variants:
+		var flags: Dictionary = states[i].flags
+		var score := 0
+		for key in required:
+			if not flags.has(key) or flags[key] != required[key]:
+				score += 1
+				if score >= best_score:
+					break
+		if score < best_score:
+			best = i
+			best_score = score
+			if score == 1:
+				break
+	return best
 
 static func state_key(id: String, flags: Dictionary) -> String:
 	return JSON.stringify([id,flags],"",true,true)

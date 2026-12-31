@@ -97,7 +97,7 @@ func _init(node: Dictionary, base := "user://"):
 	button(effects,"Убрать",remove_cue)
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	body.add_child(status)
-	status.text = "Щёлкните на шкале и добавьте звук. Метки можно перетаскивать."
+	status.text = "Щёлкните на шкале или выберите её клавишей Tab. ← →: 0,05 с; с Shift: 1 с. Метки можно перетаскивать."
 	update_length()
 	refresh_list(0 if ruler.cues.size() else -1)
 	seek(0)

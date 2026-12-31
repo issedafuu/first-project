@@ -16,6 +16,7 @@ var autosave := false
 var automatic_path := {}
 var menu
 var reading_time := 0.0
+var reveal_progress := 0.0
 var line: Label
 var scroll: ScrollContainer
 var restore_motion := false
@@ -183,13 +184,21 @@ func fit_dialogue():
 		var available := size.y - (picture.custom_minimum_size.y+4 if picture.visible else 0.0)
 		scroll.custom_minimum_size.y = minf(box.get_combined_minimum_size().y, maxf(120,available))
 
-func apply_reading():
+func apply_reading(previous: Dictionary = {}):
 	ReaderMenu.style_line(line,profile.settings)
-	line.visible_characters = 0 if profile.settings.speed > 0 else -1
-	reading_time = 0
+	if previous.is_empty():
+		# A fresh page starts its own reveal and auto-advance clocks.
+		reveal_progress = 0.0
+		reading_time = 0.0
+		line.visible_characters = 0 if profile.settings.speed > 0 else -1
+	else:
+		if profile.settings.speed == 0:
+			line.visible_characters = -1
+		if profile.settings.auto and not previous.auto:
+			reading_time = 0.0
 	if profile.settings.still:
 		picture.skip()
-	set_process(profile.settings.speed > 0 or auto_allowed())
+	set_process(line.visible_characters >= 0 or auto_allowed())
 
 func auto_allowed() -> bool:
 	var node = story.nodes[story.current]
@@ -202,7 +211,8 @@ func _process(delta):
 	var count := line.get_total_character_count()
 	var speed: float = profile.settings.speed
 	if speed > 0 and line.visible_characters >= 0:
-		line.visible_characters = int(reading_time*speed)
+		reveal_progress += delta*speed
+		line.visible_characters = int(reveal_progress)
 		if line.visible_characters < count:
 			return
 		line.visible_characters = -1

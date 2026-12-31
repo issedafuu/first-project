@@ -7,6 +7,25 @@ var bounds := Vector2.ZERO
 var atmosphere := false
 var foreground: Sprite2D
 var preset := ""
+var station_air: Node2D
+
+# Backlit dust belongs to the platform, not the lens. Parent its canvas to
+# the painted backdrop: it inherits the shot transform and draws beneath
+# the actor and canopy. Lamp bloom, cup steam and the reveal remain on top.
+func attach_station_air(backdrop: Sprite2D):
+	station_air = Node2D.new()
+	station_air.name = "StationAir"
+	var area := backdrop.get_rect()
+	station_air.position = area.position
+	backdrop.add_child(station_air)
+	station_air.draw.connect(func(): draw_motes(station_air, area.size))
+
+func redraw_frame():
+	if station_air:
+		station_air.visible = atmosphere
+		if atmosphere:
+			station_air.queue_redraw()
+	queue_redraw()
 
 func _draw():
 	if atmosphere:
@@ -18,15 +37,19 @@ func _draw():
 		draw_paint()
 
 func draw_air():
-	for i in 37:
-		var t := seconds * (.14 + (i % 5)*.02) + i * 7.1
-		var point := Vector2(fposmod(i*.618 + t*.035,1), fposmod(i*.377-t*.055,1))
-		point.y += sin(t*1.7)*.016
-		draw_circle(bounds*point, .55 + (i%4)*.36, Color(1,.87,.63,.24+.19*sin(t*3)), true, -1, true)
+	if not station_air:
+		draw_motes(self,bounds)
 	if preset == "canopy":
 		var center := foreground.transform * Vector2(491,-77)
 		for j in 16:
 			draw_circle(center, foreground.scale.x*(27+j*3), Color(1,.64,.32,(.024+.004*sin(seconds*2.7))*(1.0-j/16.0)))
+
+func draw_motes(canvas: Node2D, extent: Vector2):
+	for i in 37:
+		var t := seconds * (.14 + (i % 5)*.02) + i * 7.1
+		var point := Vector2(fposmod(i*.618 + t*.035,1), fposmod(i*.377-t*.055,1))
+		point.y += sin(t*1.7)*.016
+		canvas.draw_circle(extent*point, .55 + (i%4)*.36, Color(1,.87,.63,.24+.19*sin(t*3)), true, -1, true)
 
 func draw_steam():
 	for strand in 3:

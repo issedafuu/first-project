@@ -6,6 +6,15 @@ const Schema = preload("res://validate.gd")
 func _initialize():
 	call_deferred("run")
 
+func tap(window: Window, key: Key, shift := false):
+	var input := InputEventKey.new()
+	input.keycode = key
+	input.shift_pressed = shift
+	input.pressed = true
+	window.push_input(input)
+	input.pressed = false
+	window.push_input(input)
+
 func run():
 	var editor = preload("res://editor/editor.tscn").instantiate()
 	editor.path = "user://timeline-%s.json" % Time.get_ticks_usec()
@@ -25,6 +34,34 @@ func run():
 	timeline.assign_clip("buzz","cue")
 	timeline.gains.cue.value = 53
 	var ruler = timeline.ruler
+	# Route keys through the actual editor timeline window, not directly to the control.
+	if ruler.focus_mode != Control.FOCUS_ALL:
+		printerr("FAIL timeline cannot receive keyboard focus")
+		quit(1)
+		return
+	timeline.play_btn.grab_focus()
+	for _i in range(48):
+		tap(timeline, KEY_TAB)
+		if timeline.gui_get_focus_owner() == ruler:
+			break
+	assert(timeline.gui_get_focus_owner() == ruler)
+	timeline.toggle()
+	assert(timeline.running)
+	tap(timeline, KEY_RIGHT)
+	assert(not timeline.running and is_equal_approx(ruler.cursor, 1.05))
+	tap(timeline, KEY_LEFT, true)
+	assert(is_equal_approx(ruler.cursor, .05))
+	tap(timeline, KEY_HOME)
+	tap(timeline, KEY_LEFT)
+	assert(ruler.cursor == 0)
+	tap(timeline, KEY_END)
+	tap(timeline, KEY_RIGHT, true)
+	assert(ruler.cursor == ruler.duration)
+	assert(ruler.selected == 0 and ruler.cues[0].at == 1.0)
+	timeline.play_btn.grab_focus()
+	tap(timeline, KEY_HOME)
+	assert(ruler.cursor == ruler.duration)
+	timeline.seek(1.0)
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true

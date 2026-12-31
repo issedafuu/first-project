@@ -111,6 +111,8 @@ func present(shot: Dictionary, animate := true, advancing := false):
 		if shot.has("front") and items.back().id == shot.front:
 			fx.foreground = items.back().sprite
 			fx.preset = shot.front
+		if motion.get("life",false) and background in ["station","empty"] and items[0].id == background and fx.preset != "window":
+			fx.attach_station_air(items[0].sprite)
 		set_process(true)
 	mouse_filter = Control.MOUSE_FILTER_STOP if fx else Control.MOUSE_FILTER_IGNORE
 	arrange()
@@ -165,7 +167,7 @@ func arrange():
 		fx.seconds = life_time
 		fx.reveal = minf(elapsed/1.1,1.0) if motion.get("reveal",false) else 1.0
 		fx.atmosphere = motion.get("life",false) and not stopped
-		fx.queue_redraw()
+		fx.redraw_frame()
 
 func _process(delta):
 	if not is_visible_in_tree() or not fx or stopped:

@@ -18,6 +18,8 @@ static func check(nodes: Dictionary) -> String:
 			return "%s: invalid text" % id
 		if n.has("speaker") and not n.speaker is String:
 			return "%s: invalid speaker" % id
+		if not n.get("continue",false) is bool:
+			return "%s: invalid continuation" % id
 		var issue := preload("res://visual/picture.gd").check(n.get("shot", {}))
 		if issue != "":
 			return "%s: %s" % [id,issue]

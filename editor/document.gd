@@ -92,6 +92,7 @@ func link(target: String, index := -1):
 	var i := 1
 	while edges.any(func(e): return e.id == "option_%d" % i):
 		i += 1
+	node.erase("continue")
 	edges.append({"id":"option_%d" % i, "label":"Далее", "to":target})
 	node.choices = edges
 
@@ -99,6 +100,7 @@ func unlink(index: int):
 	_begin()
 	var node: Dictionary = nodes[selected]
 	node.choices.remove_at(index)
+	node.erase("continue")
 	if node.choices.is_empty():
 		node.erase("choices")
 
@@ -202,3 +204,10 @@ func apply_timeline(audio: Dictionary, shot: Dictionary):
 		node.audio = audio.duplicate(true)
 	if not shot.is_empty():
 		node.shot = shot.duplicate(true)
+
+func set_continue(enabled: bool):
+	_begin()
+	if enabled:
+		nodes[selected]["continue"] = true
+	else:
+		nodes[selected].erase("continue")

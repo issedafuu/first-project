@@ -10,13 +10,34 @@ var picture := preload("res://visual/picture.gd").new()
 
 var mixer := preload("res://sound/mixer.gd").new()
 
+const Profile = preload("res://reader/profile.gd")
+const ReaderMenu = preload("res://reader/menu.gd")
+var profile
+var autosave := false
+var menu
+var reading_time := 0.0
+var line: Label
+var scroll: ScrollContainer
+var restore_motion := false
+
 func _ready():
+	profile = Profile.new(slot)
+	autosave = autosave or get_tree().current_scene == self
 	add_child(mixer)
 	picture.custom_minimum_size.y = 325
 	picture.size_flags_vertical = SIZE_EXPAND_FILL
 	add_child(picture)
 	alignment = BoxContainer.ALIGNMENT_CENTER
-	add_child(box)
+	if slot.is_empty():
+		add_child(box)
+	else:
+		scroll = ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		box.size_flags_horizontal = SIZE_EXPAND_FILL
+		scroll.add_child(box)
+		add_child(scroll)
+		box.minimum_size_changed.connect(fit_dialogue)
+		resized.connect(fit_dialogue)
 	if story == null:
 		restart()
 	else:
@@ -48,9 +69,10 @@ func refresh(advancing := false, restored := false):
 		chapter.text = "Нет звука: " + str(mixer.missing[0]).left(32)
 	chapter.modulate = Color("eabf85")
 	box.add_child(chapter)
-	var line := Label.new()
+	line = Label.new()
+	line.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.add_theme_font_size_override("font_size", 23)
+	ReaderMenu.style_line(line,profile.settings)
 	line.text = story.nodes[story.current].text
 	if story.nodes[story.current].has("speaker"):
 		line.text = story.nodes[story.current].speaker + "\n" + line.text
@@ -66,12 +88,13 @@ func refresh(advancing := false, restored := false):
 	if not slot.is_empty():
 		var row := HBoxContainer.new()
 		box.add_child(row)
-		for entry in [["F5   Сохранить", quick_save], ["F9   Загрузить", quick_load]]:
+		for entry in [["Меню",open_menu],["История",open_menu.bind(1)],["F5   Сохранить", quick_save], ["F9   Загрузить", quick_load]]:
 			var control := Button.new()
 			control.text = entry[0]
 			control.pressed.connect(entry[1])
 			row.add_child(control)
 		notice = Label.new()
+		notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		notice.size_flags_horizontal = SIZE_EXPAND_FILL
 		row.add_child(notice)
 		var sound := Button.new()
@@ -84,6 +107,9 @@ func refresh(advancing := false, restored := false):
 		edit.text = "Редактор"
 		edit.pressed.connect(open_editor)
 		row.add_child(edit)
+		fit_dialogue()
+		scroll.set_deferred("scroll_vertical",0)
+	apply_reading()
 	page_changed.emit()
 
 func button(title: String, action: Callable):
@@ -109,6 +135,8 @@ func button(title: String, action: Callable):
 func advance(index: int):
 	if story.choose(index):
 		refresh(true)
+		if autosave and not slot.is_empty() and not profile.write_slot(0,"После выбора",story):
+			notice.text = "Автозапись не удалась"
 
 const Storage = preload("res://storage.gd")
 var slot := "user://perron.save"
@@ -118,21 +146,79 @@ func quick_save():
 	notice.text = "Сохранено" if Storage.write(slot, story.snapshot()) else "Не удалось записать файл"
 
 func quick_load():
-	if story.restore(Storage.read(slot)):
-		mixer.reset()
-		refresh(false,true)
-		picture.skip()
-		notice.text = "Загружено"
-	elif story.restore(Storage.read(slot + ".bak")):
-		mixer.reset()
-		refresh(false,true)
-		picture.skip()
-		notice.text = "Загружена предыдущая копия"
-	else:
+	if not load_path(slot):
 		notice.text = "Нет подходящего сохранения"
 
+func load_path(path: String) -> bool:
+	if slot.is_empty() or path.is_empty():
+		return false
+	for suffix in ["",".bak"]:
+		if story.restore(Storage.read(path+suffix)):
+			mixer.reset()
+			mixer.pause_all(false)
+			refresh(false,true)
+			picture.skip()
+			restore_motion = false
+			notice.text = "Загружено" if suffix == "" else "Загружена предыдущая копия"
+			return true
+	return false
+
+func fit_dialogue():
+	if scroll:
+		var available := size.y - (picture.custom_minimum_size.y+4 if picture.visible else 0.0)
+		scroll.custom_minimum_size.y = minf(box.get_combined_minimum_size().y, maxf(120,available))
+
+func apply_reading():
+	ReaderMenu.style_line(line,profile.settings)
+	line.visible_characters = 0 if profile.settings.speed > 0 else -1
+	reading_time = 0
+	if profile.settings.still:
+		picture.skip()
+	set_process(profile.settings.speed > 0 or auto_allowed())
+
+func auto_allowed() -> bool:
+	var node = story.nodes[story.current]
+	return profile.settings.auto and node.get("continue",false) and node.get("choices",[]).size() == 1 and story.options().size() == 1
+
+func _process(delta):
+	if not is_visible_in_tree() or menu or not line:
+		return
+	reading_time += delta
+	var count := line.get_total_character_count()
+	var speed: float = profile.settings.speed
+	if speed > 0 and line.visible_characters >= 0:
+		line.visible_characters = int(reading_time*speed)
+		if line.visible_characters < count:
+			return
+		line.visible_characters = -1
+	if not auto_allowed():
+		set_process(false)
+	elif reading_time >= 2.0 + count/minf(15.0,speed if speed > 0 else 15.0):
+		advance(0)
+
+func open_menu(page := 0):
+	if menu or slot.is_empty():
+		return
+	mixer.pause_all(true)
+	restore_motion = picture.is_processing()
+	picture.set_process(false)
+	menu = ReaderMenu.new(self,page)
+	add_child(menu)
+	menu.popup_centered(Vector2i(890,540))
+
+func close_menu():
+	menu = null
+	mixer.pause_all(false)
+	picture.set_process(restore_motion and not picture.stopped)
+	box.get_child(2).grab_focus()
+
+func _input(event):
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and is_visible_in_tree() and not menu and line and line.visible_characters >= 0:
+		line.visible_characters = -1
+		get_viewport().set_input_as_handled()
+
 func _unhandled_key_input(event):
-	if not is_visible_in_tree() or not story or not event.pressed or event.echo:
+	if menu or not is_visible_in_tree() or not story or not event.pressed or event.echo:
 		return
 	if event.keycode == KEY_K and picture.fx:
 		picture.skip()
@@ -141,9 +227,14 @@ func _unhandled_key_input(event):
 	if slot.is_empty():
 		return
 	match event.keycode:
+		KEY_ESCAPE: open_menu()
+		KEY_H: open_menu(1)
 		KEY_F5: quick_save()
 		KEY_F9: quick_load()
-		_: return
+		_:
+			if event.keycode < KEY_1 or event.keycode > KEY_9:
+				return
+			advance(event.keycode-KEY_1)
 	get_viewport().set_input_as_handled()
 
 func open_editor(draft_path := "user://draft.json"):

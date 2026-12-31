@@ -86,6 +86,7 @@ def verify():
         ("test_camera.gd", [], "PASS camera and replay"),
         ("test_audio.gd", [], "PASS audio transitions"),
         ("test_timeline.gd", [], "PASS timeline parity"),
+        ("test_reader.gd", [], "PASS reader slots history preferences"),
         ("tools/trace.gd", ["go_pocket","go_train","go_left"], "left"),
         ("tools/trace.gd", ["go_bench","go_train","go_right"], "right")
     ]:

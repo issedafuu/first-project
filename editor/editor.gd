@@ -156,6 +156,14 @@ func inspect_scene():
 	action(pane, "Постановка кадра", compose)
 	action(pane, "Звук и время", open_timeline)
 	var edges: Array = node.get("choices", [])
+	if edges.size() == 1:
+		var automatic := CheckBox.new()
+		automatic.text = "Разрешить автопереход"
+		automatic.button_pressed = node.get("continue",false)
+		automatic.toggled.connect(func(on):
+			doc.set_continue(on)
+			report())
+		pane.add_child(automatic)
 	label_at(pane, "ПЕРЕХОДЫ   /   %d" % edges.size()).modulate = Gold
 	for i in edges.size():
 		var edge = edges[i]

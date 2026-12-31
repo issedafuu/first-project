@@ -36,6 +36,8 @@ func run():
 		stage.box.get_child(2).pressed.emit()
 		assert(stage.story.current == "start")
 	stage.queue_free()
-	await create_timer(.24).timeout
+	await process_frame
+	await process_frame
+	await create_timer(.35).timeout
 	print("PASS both routes and restart")
 	quit()

@@ -154,6 +154,7 @@ func inspect_scene():
 			update(line.text, "text", -1))
 	action(pane, "▶   Играть отсюда", play_selected)
 	action(pane, "Постановка кадра", compose)
+	action(pane, "Звук и время", open_timeline)
 	var edges: Array = node.get("choices", [])
 	label_at(pane, "ПЕРЕХОДЫ   /   %d" % edges.size()).modulate = Gold
 	for i in edges.size():
@@ -385,3 +386,11 @@ func compose():
 		doc.apply_shot(shot)
 		report("Кадр применён. Сохраните черновик, чтобы оставить изменения."))
 	dialog.popup_centered(Vector2i(1010,535))
+
+func open_timeline():
+	var dialog = preload("res://editor/timeline.gd").new(doc.nodes[doc.selected])
+	add_child(dialog)
+	dialog.applied.connect(func(audio,shot):
+		doc.apply_timeline(audio,shot)
+		report("Шкала применена. Сохраните черновик, чтобы оставить изменения."))
+	dialog.popup_centered(Vector2i(1024,555))

@@ -96,8 +96,15 @@ func enter(config: Dictionary, restored := false):
 			reuse = {"clip":id,"player":player,"gain":0.0}
 		channels[track] = reuse
 		ramp(reuse,gain,fade)
+	if fade == 0:
+		for voice in outgoing.values():
+			release(voice.player)
+		outgoing.clear()
 	if not restored:
 		pending = config.get("cues",[]).duplicate(true)
+		for cue in pending:
+			if Library.path_ok(cue.clip) and not FileAccess.file_exists(Library.FOLDER+cue.clip) and not missing.has(cue.clip):
+				missing.append(cue.clip)
 		pending.sort_custom(func(a,b): return a.at < b.at)
 	set_process(true)
 	_process(0.0)
@@ -147,3 +154,19 @@ func _process(delta):
 			mix(voice,delta)
 			busy = true
 	set_process(busy)
+
+# Start a single-node audition at a chosen point. Earlier cues stay silent.
+func audition(config: Dictionary, at: float):
+	reset()
+	pause_all(false)
+	enter(config,true)
+	for voice in channels.values():
+		var length: float = voice.player.stream.get_length()
+		if length > 0 and at > 0:
+			voice.player.seek(fmod(at,length))
+	for item in config.get("cues",[]):
+		if item.at >= at or is_equal_approx(item.at,at):
+			pending.append(item)
+	pending.sort_custom(func(a,b): return a.at < b.at)
+	_process(at)
+	set_process(false)

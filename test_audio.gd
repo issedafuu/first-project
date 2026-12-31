@@ -75,8 +75,23 @@ func run():
 	assert(mix.missing.size() == 1 and mix.channels.is_empty())
 	for bad in [null,{"fade":-1},{"music":{"clip":"../file.ogg"}},{"bed":{"clip":"buzz"}},{"cues":[{"clip":"buzz","at":-1}]}]:
 		assert(Lib.check(bad) != "")
-	assert(DirAccess.remove_absolute(stage.slot) == OK)
+	var source = stage.slot + ".wav"
+	assert(Lib.synthesize("wind").save_to_wav(source) == OK)
+	var id = Lib.import_file(source)
+	var second = Lib.import_file(source)
+	assert(id != "" and second != "" and second != id)
+	var config := {"music":{"clip":id},"bed":{"clip":"wind"},"air":{"clip":"rails"}}
+	mix.enter(config)
+	var music = mix.channels.music.player
+	assert(music.stream.loop_end > 0 and mix.channels.size() == 3)
+	mix.enter({"music":{"clip":id,"gain":.25},"fade":0})
+	assert(music == mix.channels.music.player and mix.channels.music.gain == .25)
+	mix.reset()
+	for path in [source,Lib.FOLDER + id,Lib.FOLDER + second,stage.slot]:
+		assert(DirAccess.remove_absolute(path) == OK)
 	stage.queue_free()
-	await create_timer(.24).timeout
+	await process_frame
+	await process_frame
+	await create_timer(.35).timeout
 	print("PASS audio transitions")
 	quit()

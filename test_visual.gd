@@ -28,6 +28,8 @@ func run():
 	assert(view.layers().is_empty() and not view.visible)
 	assert(DirAccess.remove_absolute(stage.slot) == OK)
 	stage.queue_free()
-	await create_timer(.24).timeout
+	await process_frame
+	await process_frame
+	await create_timer(.35).timeout
 	print("PASS visual stage")
 	quit()

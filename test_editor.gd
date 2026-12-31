@@ -112,6 +112,8 @@ func run():
 	assert(stage.visible and stage.story.snapshot() == copy)
 	assert(auto_accept_quit)
 	stage.queue_free()
-	await create_timer(.24).timeout
+	await process_frame
+	await process_frame
+	await create_timer(.35).timeout
 	print("PASS editor roundtrip")
 	quit()

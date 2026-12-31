@@ -39,13 +39,15 @@ def signature():
 
 
 def index():
-    for p in inputs():
+    for p in sorted(inputs(), key=lambda path: path.name.startswith("test_")):
         if p.suffix != ".gd":
             continue
         src = p.read_text(encoding="utf8")
         funcs = [f"{m[1]}@{i}" for i, line in enumerate(src.splitlines(), 1)
                  if (m := re.match(r"(?:static )?func (\w+)", line))]
         deps = sorted(set(re.findall(r'res://([^"]+)"', src)))
+        if not q and p.name.startswith("test_"):
+            continue
         if not q and len(funcs) > 10:
             funcs = [f"{len(funcs)} функций (поиск по имени файла)"]
         row = f"{p.as_posix()} " + " ".join(funcs)
@@ -58,9 +60,18 @@ def index():
                     row = f"{p.as_posix()} " + " ".join(matches)
             yield row
     nodes = json.loads(Path("demo.json").read_text(encoding="utf8"))
+    if not q:
+        yield f"demo.json — {len(nodes)} узлов. Поиск по ID сцены или перехода."
+        yield "Тесты: " + ", ".join(sorted(p.stem for p in root.glob("test*.gd")))
+        return
     for name, node in nodes.items():
         edges = [e["id"] + "→" + e["to"] for e in node.get("choices", [])]
         row = "demo.json " + name + " " + (", ".join(edges) or "END")
+        audio = node.get("audio", {})
+        tracks = [key + "=" + audio[key]["clip"] for key in ("music","bed","air") if key in audio]
+        tracks += [f"{c['clip']}@{c['at']}s" for c in audio.get("cues", [])]
+        if tracks:
+            row += " / " + ", ".join(tracks)
         if q in row.casefold():
             yield row
 
@@ -74,6 +85,7 @@ def verify():
         ("test_composer.gd", [], "PASS shot composer"),
         ("test_camera.gd", [], "PASS camera and replay"),
         ("test_audio.gd", [], "PASS audio transitions"),
+        ("test_timeline.gd", [], "PASS timeline parity"),
         ("tools/trace.gd", ["go_pocket","go_train","go_left"], "left"),
         ("tools/trace.gd", ["go_bench","go_train","go_right"], "right")
     ]:
@@ -81,7 +93,7 @@ def verify():
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 encoding="utf8", timeout=20)
         log = result.stdout.strip()
-        if result.returncode or "ERROR:" in log or expected not in log:
+        if result.returncode or "ERROR:" in log or "leaked at exit" in log or expected not in log:
             sys.exit(log[-1200:] or "Godot failed")
         if route:
             state = json.loads(log.splitlines()[-1])

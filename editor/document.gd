@@ -190,3 +190,15 @@ func apply_shot(shot: Dictionary):
 		nodes[selected].erase("shot")
 	else:
 		nodes[selected].shot = shot.duplicate(true)
+
+func apply_timeline(audio: Dictionary, shot: Dictionary):
+	var node: Dictionary = nodes[selected]
+	if node.get("audio",{}) == audio and node.get("shot",{}) == shot:
+		return
+	_begin()
+	if audio.is_empty():
+		node.erase("audio")
+	else:
+		node.audio = audio.duplicate(true)
+	if not shot.is_empty():
+		node.shot = shot.duplicate(true)

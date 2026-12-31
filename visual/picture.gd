@@ -17,7 +17,7 @@ var location := []
 var fx: Node2D
 var stopped := false
 const Defaults = {"zoom":1.0, "pan":0.0, "seconds":5.0, "life":false, "reveal":false}
-const Ranges = {"zoom":[1.0,1.65], "pan":[-1.0,1.0], "seconds":[1.0,15.0]}
+const Ranges = {"delay":[0.0,45.0],"zoom":[1.0,1.65], "pan":[-1.0,1.0], "seconds":[1.0,15.0]}
 
 static func legal(id: Variant, role: String) -> bool:
 	if not id is String or id.is_empty():
@@ -138,7 +138,7 @@ func target_zoom() -> float:
 func arrange():
 	if size.x <= 0 or size.y <= 0:
 		return
-	var u := smoothstep(0.0, float(motion.get("seconds",5)), elapsed)
+	var u := smoothstep(0.0, float(motion.get("seconds",5)), elapsed - motion.get("delay",0))
 	var target := target_zoom()
 	var pan: float = motion.get("pan",0)
 	zoom = lerpf(start_zoom,target,u)
@@ -170,13 +170,13 @@ func _process(delta):
 		return
 	life_time += delta
 	elapsed += delta
-	if not motion.get("life",false) and elapsed >= maxf(1.1, motion.get("seconds",5)):
+	if not motion.get("life",false) and elapsed >= maxf(1.1, motion.get("seconds",5)+motion.get("delay",0)):
 		set_process(false)
 	arrange()
 
 func skip():
 	if fx and not stopped:
-		elapsed = maxf(elapsed, maxf(1.1, motion.get("seconds",5)))
+		elapsed = maxf(elapsed, maxf(1.1, motion.get("seconds",5)+motion.get("delay",0)))
 		stopped = true
 		set_process(false)
 		arrange()

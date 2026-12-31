@@ -33,6 +33,8 @@ func _ready():
 			return
 		slot = path.path_join("check.save")
 	profile = Profile.new(slot)
+	# Restore before refresh() starts any track or zero-time cue.
+	mixer.silence(profile.settings.get("muted",false))
 	autosave = autosave or get_tree().current_scene == self
 	add_child(mixer)
 	picture.reuse_limit = 16*1024*1024
@@ -120,7 +122,11 @@ func refresh(advancing := false, restored := false):
 		sound.text = "Включить звук" if mixer.muted else "Без звука"
 		sound.pressed.connect(func():
 			mixer.silence(not mixer.muted)
-			sound.text = "Включить звук" if mixer.muted else "Без звука")
+			sound.text = "Включить звук" if mixer.muted else "Без звука"
+			var updated: Dictionary = profile.settings.duplicate()
+			updated.muted = mixer.muted
+			if not profile.configure(updated):
+				notice.text = "Настройка звука изменена только до выхода")
 		row.add_child(sound)
 		add_tools(row)
 		fit_dialogue()

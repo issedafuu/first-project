@@ -17,7 +17,7 @@ func _init(base: String):
 			break
 
 static func valid(prefs: Variant) -> bool:
-	if not prefs is Dictionary:
+	if not prefs is Dictionary or not prefs.get("muted",false) is bool:
 		return false
 	for key in ["size","speed","spacing"]:
 		if typeof(prefs.get(key)) not in [TYPE_INT, TYPE_FLOAT]:

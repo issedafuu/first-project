@@ -42,7 +42,7 @@ func _init(data: Dictionary, limit := DEFAULT_LIMIT, stop_at := ""):
 				truncated = true
 				return
 			var flags: Dictionary = state.flags.duplicate()
-			flags.merge(edge.get("set",{}),true)
+			Story.apply_actions(flags,edge)
 			var key := state_key(edge.to,flags)
 			if not index.has(key) and states.size() >= maxi(1,limit):
 				truncated = true

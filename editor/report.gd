@@ -83,7 +83,12 @@ func show_record(i: int):
 		if entry.kind == "blocked" or entry.kind == "disabled":
 			for edge in audit.nodes[entry.node].choices:
 				if not entry.has("choice") or entry.choice == edge.id:
-					text += "\n«%s» требует %s" % [edge.label,JSON.stringify(edge.get("if",{}))]
+					var rules := PackedStringArray()
+					for field in audit.Schema.CONDITIONS:
+						for key in edge.get(field,{}):
+							var actual := str(session.flags[key]) if session.flags.has(key) else "не задано"
+							rules.append("%s %s %s (сейчас %s)" % [key,audit.Schema.CONDITIONS[field],str(edge[field][key]),actual])
+					text += "\n«%s» требует %s" % [edge.label,", ".join(rules)]
 		if entry.kind == "loop":
 			text += "\nВнутри цикла состояний %d. Добавьте доступный выход." % entry.size
 	detail.text = text

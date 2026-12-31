@@ -114,6 +114,7 @@ def verify():
         ("test_publish.gd", [], "PASS publish standalone"),
         ("test_frames.gd", [], "PASS frame animation"),
         ("test_light.gd", [], "PASS light and transitions"),
+        ("test_rules.gd", [], "PASS delayed rules"),
         ("test_visual.gd", [], "PASS visual stage"),
         ("test_composer.gd", [], "PASS shot composer"),
         ("test_camera.gd", [], "PASS camera and replay"),

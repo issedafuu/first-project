@@ -8,15 +8,42 @@ var history: Array = []
 func _init(data: Dictionary):
 	nodes = data
 
+const Schema = preload("res://validate.gd")
+
+static func allowed(edge: Dictionary, values: Dictionary) -> bool:
+	for field in Schema.CONDITIONS:
+		if not edge.has(field):
+			continue
+		for key in edge[field]:
+			if not values.has(key):
+				return false
+			var target = edge[field][key]
+			var current_value = values[key]
+			match field:
+				"if":
+					if current_value != target:
+						return false
+				"unless":
+					if current_value == target:
+						return false
+				"at_least":
+					if current_value < target:
+						return false
+				"below":
+					if current_value >= target:
+						return false
+	return true
+
+static func apply_actions(values: Dictionary, edge: Dictionary):
+	values.merge(edge.get("set",{}),true)
+	for key in edge.get("counter",{}):
+		var change: Dictionary = edge.counter[key]
+		values[key] = clampf(float(values.get(key,0))+change.by,change.min,change.max)
+
 func options() -> Array:
 	var result := []
 	for edge in nodes[current].get("choices", []):
-		var allowed := true
-		for key in edge.get("if", {}):
-			if not flags.has(key) or flags[key] != edge["if"][key]:
-				allowed = false
-				break
-		if allowed:
+		if allowed(edge,flags):
 			result.append(edge)
 	return result
 
@@ -28,7 +55,7 @@ func choose(index: int) -> bool:
 	if not nodes.has(edge.to):
 		return false
 	history.append({"from":current, "choice":edge.id, "to":edge.to})
-	flags.merge(edge.get("set", {}), true)
+	apply_actions(flags,edge)
 	current = edge.to
 	return true
 

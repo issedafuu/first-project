@@ -1,5 +1,24 @@
 extends RefCounted
 
+const RULES = ["if","set","unless","at_least","below","counter"]
+const CONDITIONS = {"if":"=", "unless":"≠", "at_least":"≥", "below":"<"}
+
+static func rule_type(field: String, value: Variant) -> String:
+	if field == "counter":
+		if not value is Dictionary or value.size() != 3:
+			return ""
+		for key in ["by","min","max"]:
+			var n = value.get(key)
+			if value_type(n) != "number" or absf(n) > 1000000 or floor(n) != n:
+				return ""
+		if value.by == 0 or value.min >= value.max:
+			return ""
+		return "number"
+	var kind := value_type(value)
+	if field in ["at_least","below"] and kind != "number":
+		return ""
+	return kind
+
 static func check(nodes: Dictionary) -> String:
 	if not nodes.has("start"):
 		return "missing start"
@@ -44,11 +63,13 @@ static func check(nodes: Dictionary) -> String:
 			seen[e.id] = true
 			if not nodes.has(e.to):
 				return location + ": missing target " + e.to
-			for field in ["if", "set"]:
+			for field in RULES:
 				if not e.get(field, {}) is Dictionary:
 					return location + ": invalid " + field
 				for key in e.get(field, {}):
-					var kind := value_type(e[field][key])
+					if field == "counter" and e.get("set",{}).has(key):
+						return location + ": conflicting actions " + str(key)
+					var kind := rule_type(field,e[field][key])
 					if not key is String or key.strip_edges().is_empty() or kind == "":
 						return location + ": invalid value " + str(key)
 					if not strict and not types.has(key):

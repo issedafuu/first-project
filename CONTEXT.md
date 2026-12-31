@@ -1,12 +1,12 @@
-# T3 · постановка света и переходов
-«Постановка кадра» → «Свет и переход…» — размещение на рисунке, настройка и совместная проба. test_light.gd проверяет действия редактора, математику камеры и состояние при перемотке. Рендер окна не проверен.
-Далее T4 — граф и условия. Studio нужно пересобрать после изменений. Windows GUI и E13 открыты.
-PASS Linux headless · 3277cf49ce23e83b
+# T4 · отложенные последствия
+story.gd и editor/audit.gd разделяют проверку условий и применение действий. Поддержаны unless, at_least, below, ограниченный counter. test_rules.gd — два пути, повторы, сохранения и проверка типов.
+Далее подключить новые правила к диалогу редактора. Studio T3 (74 и 45 записей PCK) прошла обе проверки Linux до T4. Windows GUI и E13 открыты.
+PASS Linux headless · 1f3a0db6499d249d
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd _init@5 verify_release@10 add_tools@13 open_editor@19 → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/stage.gd
 storage.gd write@4 read@28
-story.gd _init@8 options@11 choose@23 status@35 summary@40 choose_id@46 snapshot@53 restore@57 → validate.gd
-validate.gd check@3 value_type@60 → sound/library.gd, visual/picture.gd
+story.gd _init@8 allowed@13 apply_actions@37 options@43 choose@50 status@62 summary@67 choose_id@73 snapshot@80 restore@84 → validate.gd
+validate.gd rule_type@6 check@22 value_type@81 → sound/library.gd, visual/picture.gd
 editor/animation.gd _init@16 _ready@95 refresh@98 show_frame@122 pause@129 toggle@133 _process@142 → visual/frames.gd
 editor/audit.gd _init@21 state_key@67 intern@70 closed_cycles@83 route@128 replay@136 summary@145 → story.gd, validate.gd
 editor/catalog.gd 16 функций (поиск по имени файла) → editor/publisher.gd

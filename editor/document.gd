@@ -137,8 +137,8 @@ func preview(target: String):
 	return scan.replay(scan.reached.get(target,-1))
 
 func set_rule(index: int, field: String, key: String, value: Variant) -> String:
-	var kind := Schema.value_type(value)
-	if key.strip_edges() == "" or kind == "" or field not in ["if","set"]:
+	var kind := Schema.rule_type(field,value)
+	if key.strip_edges() == "" or kind == "" or field not in Schema.RULES:
 		return "Проверьте имя и значение"
 	var edge: Dictionary = nodes[selected].choices[index]
 	var types: Dictionary = nodes.start.get("vars", {})

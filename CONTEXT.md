@@ -1,7 +1,10 @@
 # T12 · быстрый ввод диалога
 «+ Реплики после сцены» создаёт до 64 карточек с предпросмотром и тремя вариантами переноса постановки. test_writer.gd проверяет разбор, сохранение веток, автоматические переходы и единую отмену.
 Далее повторное использование постановки между существующими сценами и непрерывность анимации, затем T13. Windows GUI и E13 открыты.
-PASS Linux headless · d51987ee73fbdcf0
+
+## Review · пыль перрона и пар чашки
+На T12 слой пыли следует за фоном под Левом, навесом и светом, включая вертикальную панораму T11. Толщина струек пара масштабируется вместе с чашкой; при исходном масштабе рисунок не меняется. Регрессия: test_camera.gd. Windows GUI не проверен.
+PASS Linux headless · 335832a2b6c4ba16
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 story · Ветвление и повторы — story.gd validate.gd editor/rule.gd tools/trace.gd → test test_rules test_save test_audit
 graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd → test_editor test_navigation test_rules test_writer

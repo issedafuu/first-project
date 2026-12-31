@@ -48,12 +48,7 @@ func publish(parent: String, projects, id: String, nodes: Dictionary) -> String:
 	# Do not ship unreachable drafts, positions, history or arbitrary node metadata.
 	var published := {}
 	for scene in audit.reached:
-		var node: Dictionary = nodes[scene]
-		var copy := {}
-		for key in ["text","speaker","shot","audio","vars","continue","choices"]:
-			if node.has(key):
-				copy[key] = node[key]
-		published[scene] = copy
+		published[scene] = runtime_node(nodes[scene])
 	# Keep targets of disabled choices valid. Require author to resolve orphaned content.
 	if published.size() != nodes.size():
 		error = "Есть недостижимые сцены. Проверьте сюжет перед выпуском."
@@ -86,3 +81,41 @@ func remove_staging(staging: String, novel: String, nodes: Dictionary):
 	DirAccess.remove_absolute(novel.path_join("project.json"))
 	Projects.new().discard_new(novel,Projects.references(nodes))
 	DirAccess.remove_absolute(staging)
+
+# The story schema deliberately tolerates additional fields inside e.g. actors,
+# camera keys, choices and sound tracks. A release must omit these author-only
+# annotations even when they are nested in otherwise playable structures.
+static func pick(source: Dictionary, keys: Array) -> Dictionary:
+	var result := {}
+	for key in keys:
+		if source.has(key):
+			result[key] = source[key]
+	return result
+
+static func runtime_node(node: Dictionary) -> Dictionary:
+	var result := pick(node,["text","speaker","shot","audio","vars","continue","choices"]).duplicate(true)
+	if result.has("shot"):
+		var shot: Dictionary = result.shot
+		if shot.has("actors"):
+			var actors := []
+			for item in shot.actors:
+				var actor := pick(item,["asset","x","y","height","flip","animation"])
+				if actor.has("animation"):
+					actor.animation = pick(actor.animation,["columns","rows","count","fps","mode","delay"])
+				actors.append(actor)
+			shot.actors = actors
+		if shot.get("motion",{}).has("camera"):
+			shot.motion.camera = shot.motion.camera.map(func(key): return pick(key,["at","zoom","x","y","ease"]))
+	if result.has("audio"):
+		var audio: Dictionary = result.audio
+		for track in Projects.Audio.TRACKS:
+			if audio.has(track):
+				var item := pick(audio[track],["clip","gain","curve"])
+				if item.has("curve"):
+					item.curve = item.curve.map(func(key): return pick(key,["at","gain"]))
+				audio[track] = item
+		if audio.has("cues"):
+			audio.cues = audio.cues.map(func(item): return pick(item,["clip","gain","at"]))
+	if result.has("choices"):
+		result.choices = result.choices.map(func(edge): return pick(edge,["id","label","to"]+Projects.Document.Schema.RULES))
+	return result

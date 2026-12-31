@@ -4,6 +4,7 @@ const Storage = preload("res://storage.gd")
 const Document = preload("res://editor/document.gd")
 const Audio = preload("res://sound/library.gd")
 const Picture = preload("res://visual/picture.gd")
+const Identity = preload("res://editor/identity.gd")
 const ROOT = "user://projects"
 const VERSION = 1
 var root: String
@@ -76,6 +77,36 @@ static func references(nodes: Dictionary) -> Dictionary:
 		result.get_or_add(binding.ref,{})[binding.scene] = true
 	return result
 
+# Frame IDs minted by the identity workflow must not silently become ordinary
+# editable media while their project still has a passport catalogue.
+# A legacy project/reader package without author data remains playable/importable.
+static func identity_provenance(source: String, refs: Dictionary) -> Dictionary:
+	var generated := []
+	for ref in refs:
+		var file: String = ref.get_file()
+		if ref.begins_with("art/") and file.get_basename().to_lower().begins_with("frame-") and Identity.hex(file.get_basename().substr(6).to_lower(),32):
+			generated.append(ref)
+	if generated.is_empty():
+		return {"error":"","hashes":{}}
+	var book := Identity.new(source)
+	if book.locked:
+		return {"error":book.error,"hashes":{}}
+	if book.revision.is_empty() and not book.recovered:
+		return {"error":"","hashes":{}}
+	var approved := {}
+	for item in book.data.results:
+		if item.state == "accepted":
+			approved["art/frame-"+item.id+"."+item.file.get_extension()] = item.file
+	var hashes := {}
+	for ref in generated:
+		if not approved.has(ref):
+			return {"error":"Нет подтверждения принятого кадра "+ref,"hashes":{}}
+		var expected: String = approved[ref]
+		if not book.intact(expected) or FileAccess.get_sha256(source.path_join(ref)) != expected.get_basename():
+			return {"error":"Изменён или отсутствует принятый кадр "+ref,"hashes":{}}
+		hashes[ref] = expected.get_basename()
+	return {"error":"","hashes":hashes}
+
 func create(title: String, nodes: Dictionary, source := "user://", release_id := "", copy_author := true) -> String:
 	error = "Введите название от 1 до 64 символов"
 	if not title_ok(title):
@@ -85,6 +116,10 @@ func create(title: String, nodes: Dictionary, source := "user://", release_id :=
 		return ""
 	var refs := references(nodes)
 	error = media_problem(source,refs,nodes)
+	if error:
+		return ""
+	var provenance := identity_provenance(source,refs)
+	error = provenance.error
 	if error:
 		return ""
 	var id := Crypto.new().generate_random_bytes(16).hex_encode()
@@ -98,6 +133,10 @@ func create(title: String, nodes: Dictionary, source := "user://", release_id :=
 			error = "Не удалось скопировать " + ref
 			discard_new(folder,refs)
 			return ""
+		if provenance.hashes.has(ref) and FileAccess.get_sha256(path) != provenance.hashes[ref]:
+			error = "Изменён принятый кадр во время копирования "+ref
+			discard_new(folder,refs)
+			return ""
 	var meta := {"version":VERSION,"title":title.strip_edges()}
 	if release_id:
 		meta.id = release_id
@@ -105,7 +144,7 @@ func create(title: String, nodes: Dictionary, source := "user://", release_id :=
 		discard_new(folder,refs)
 		return ""
 	if not release_id and copy_author and source != "user://" and DirAccess.dir_exists_absolute(source):
-		error = preload("res://editor/identity.gd").new(source).transfer(folder)
+		error = Identity.new(source).transfer(folder)
 		if error:
 			DirAccess.remove_absolute(folder.path_join("project.json"))
 			discard_new(folder,refs)
@@ -114,7 +153,7 @@ func create(title: String, nodes: Dictionary, source := "user://", release_id :=
 	return id
 
 func discard_new(folder: String, refs: Dictionary):
-	for name in refs.keys() + ["story.json","story.json.tmp","project.json.tmp","art","audio"]:
+	for name in refs.keys() + ["story.json","story.json.tmp","story.json.bak","project.json","project.json.tmp","project.json.bak","art","audio"]:
 		DirAccess.remove_absolute(folder.path_join(name))
 	DirAccess.remove_absolute(folder)
 
@@ -124,6 +163,10 @@ func receive(manifest: String) -> String:
 	if manifest.get_file() != "project.json":
 		return ""
 	var source := manifest.get_base_dir()
+	var source_dir := DirAccess.open(source)
+	if not source_dir or source_dir.is_link("project.json") or source_dir.is_link("story.json"):
+		error = "Вместо ссылки нужен файл проекта"
+		return ""
 	var meta = Storage.read(manifest)
 	if not meta is Dictionary or meta.get("version") != VERSION or not title_ok(meta.get("title")):
 		error = "Неизвестный формат или версия проекта"

@@ -4,12 +4,14 @@ signal scrubbed(at: float)
 signal picked(index: int)
 signal moved(index: int, at: float)
 signal retimed(at: float)
+const Lib = preload("res://sound/library.gd")
 const Camera = preload("res://visual/camera.gd")
 var camera_key := -1
 const Frames = preload("res://visual/frames.gd")
 const LEFT = 110.0
 const RIGHT = 18.0
 const ROW = 33.0
+const TIME_STEP := 0.05
 var cursor := 0.0
 var duration := 10.0
 var motion := {}
@@ -24,6 +26,10 @@ func _init():
 	custom_minimum_size.y = 136
 	size_flags_horizontal = SIZE_EXPAND_FILL
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	focus_mode = FOCUS_ALL
+	accessibility_name = "Шкала времени"
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
 
 func set_layers(actors: Array):
 	animations.clear()
@@ -36,12 +42,29 @@ func xpos(t: float) -> float:
 	return LEFT + (size.x-LEFT-RIGHT)*t/duration
 
 func seconds(x: float) -> float:
-	return snappedf(clampf((x-LEFT)/maxf(1,size.x-LEFT-RIGHT),0,1)*duration,.05)
+	return snappedf(clampf((x-LEFT)/maxf(1,size.x-LEFT-RIGHT),0,1)*duration,TIME_STEP)
 
 func has_camera() -> bool:
 	return motion.has("camera") or motion.get("zoom",1) > 1 or motion.get("pan",0) != 0
 
+func cue_at(pos: Vector2) -> int:
+	if pos.y >= 95 and pos.y < 126:
+		for i in range(cues.size()-1,-1,-1):
+			if absf(xpos(cues[i].at)-pos.x) < 9:
+				return i
+	return -1
+
+func cue_label(i: int, compact := false) -> String:
+	var clip: String = cues[i].clip
+	var name_text: String = Lib.EFFECTS.get(clip,clip)
+	if compact and name_text.length() > 36:
+		name_text = name_text.left(33) + "…"
+	return "№ %d · %.2f с · %s" % [i+1,cues[i].at,name_text]
+
 func _get_tooltip(pos: Vector2) -> String:
+	var cue := cue_at(pos)
+	if cue >= 0:
+		return cue_label(cue)
 	var index := floori((pos.y-126)/ROW)
 	if index >= 0 and index < animations.size():
 		var entry: Dictionary = animations[index]
@@ -71,12 +94,11 @@ func begin_drag(pos: Vector2):
 			dragging = "camera"
 			grab_time = t-start
 			return
-	if pos.y >= 95 and pos.y < 126:
-		for i in range(cues.size()-1,-1,-1):
-			if absf(xpos(cues[i].at)-pos.x) < 9:
-				dragging = "cue"
-				picked.emit(i)
-				return
+	var cue := cue_at(pos)
+	if cue >= 0:
+		dragging = "cue"
+		picked.emit(cue)
+		return
 	layer = floori((pos.y-126)/ROW)
 	if layer >= 0 and layer < animations.size():
 		var config: Dictionary = animations[layer].config
@@ -89,6 +111,20 @@ func begin_drag(pos: Vector2):
 	scrubbed.emit(t)
 
 func _gui_input(event):
+	if event is InputEventKey and has_focus() and event.pressed:
+		if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+			return
+		var step := 1.0 if event.shift_pressed else TIME_STEP
+		var target := cursor
+		match event.keycode:
+			KEY_LEFT: target = cursor - step
+			KEY_RIGHT: target = cursor + step
+			KEY_HOME: target = 0.0
+			KEY_END: target = duration
+			_: return
+		accept_event()
+		scrubbed.emit(clampf(snappedf(target,TIME_STEP),0.0,duration))
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		dragging = ""
 		if event.pressed:
@@ -160,3 +196,5 @@ func _draw():
 		draw_circle(p,8 if selected == i else 6,Color("ffce88") if selected == i else Color("94d6cb"),true,-1,true)
 	var head := xpos(cursor)
 	draw_line(Vector2(head,24),Vector2(head,size.y-4),Color.WHITE,1.5)
+	if has_focus():
+		draw_style_box(get_theme_stylebox("focus","Button"), Rect2(Vector2.ZERO,size))

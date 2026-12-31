@@ -37,6 +37,33 @@ func run():
 	assert(unlock.route(unlock.endings[0]) == ["go","back","go","exit"])
 	assert(Audit.new({}).invalid != "")
 	assert(Audit.state_key("a",{"x":true,"y":1}) == Audit.state_key("a",{"y":1,"x":true}))
+	# The direct visit has four failed conditions. The counter route only
+	# misses the upper bound; an equal but longer detour must not replace it.
+	var gates := {"start":{"text":"A","choices":[
+		{"id":"direct","label":"A","to":"gate","set":{"stamp":false,"line":"B","visits":1,"late":4}},
+		{"id":"near","label":"B","to":"hall","set":{"stamp":true,"line":"A","visits":1,"late":4}},
+		{"id":"detour","label":"C","to":"delay","set":{"stamp":true,"line":"A","visits":3,"late":4}}]},
+		"hall":{"text":"H","choices":[{"id":"arrive","label":"H","to":"gate","counter":{"visits":{"by":1,"min":0,"max":5}}}]},
+		"delay":{"text":"D","choices":[{"id":"via","label":"D","to":"hall"}]},
+		"gate":{"text":"G","choices":[{"id":"open","label":"Вход","to":"end","if":{"stamp":true},
+			"unless":{"line":"B"},"at_least":{"visits":2},"below":{"late":4}}]},
+		"end":{"text":"E"},"island":{"text":"I","choices":[{"id":"also","label":"Обход","to":"end"}]},
+		"alone":{"text":"N"}}
+	# All predicates must agree on absence; threshold boundary is inclusive
+	# for at_least and exclusive for below. No numeric weighting is used.
+	for rule in [["if",false,true,false],["unless",false,false,true],
+		["at_least",2,true,false],["below",2,false,true]]:
+		var other: Variant = true if typeof(rule[1]) == TYPE_BOOL else 1
+		assert(not Audit.Story.condition_matches(rule[0],"v",rule[1],{}))
+		assert(Audit.Story.condition_matches(rule[0],"v",rule[1],{"v":rule[1]}) == rule[2])
+		assert(Audit.Story.condition_matches(rule[0],"v",rule[1],{"v":other}) == rule[3])
+	var probe := Audit.new(gates)
+	var witness: Dictionary = probe.findings.filter(func(e): return e.kind == "disabled" and e.node == "gate")[0]
+	if probe.route(witness.state) != ["near","arrive"]:
+		printerr("Wrong witness for mixed rules: ",probe.route(witness.state))
+		quit(1)
+		return
+	assert(not Audit.new(gates,2).findings.any(func(e): return e.kind == "disabled" or e.kind == "unreachable"))
 	var editor = preload("res://editor/editor.tscn").instantiate()
 	editor.path = "user://audit-test-%s.json" % Time.get_ticks_usec()
 	root.add_child(editor)
@@ -55,6 +82,28 @@ func run():
 	report = editor.get_child(-1)
 	report.jump.pressed.emit()
 	assert(editor.doc.selected == "train")
+	editor.doc.replace(gates)
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	for i in report.records.size():
+		var rec = report.records[i]
+		report.show_record(i)
+		if rec.kind == "disabled" and rec.node == "gate":
+			assert(report.detail.text.contains("late < 4") and not report.detail.text.contains("stamp ="))
+			assert(not report.detail.text.contains("line ≠") and not report.detail.text.contains("visits ≥"))
+		elif rec.kind == "unreachable" and rec.node == "end":
+			assert(report.detail.text.contains("gate / «Вход»") and report.detail.text.contains("ответ закрыт"))
+			assert(report.detail.text.contains("island / «Обход»") and report.detail.text.contains("исходная сцена недостижима"))
+		elif rec.kind == "unreachable" and rec.node == "alone":
+			assert(report.detail.text.contains("Нет входящих переходов"))
+	for i in report.records.size():
+		if report.records[i].kind == "disabled" and report.records[i].node == "gate":
+			report.show_record(i)
+			report.play_btn.pressed.emit()
+			break
+	assert(editor.player.story.current == "gate" and editor.player.story.flags.visits == 2)
+	editor.close_preview()
 	editor.queue_free()
 	await process_frame
 	await process_frame

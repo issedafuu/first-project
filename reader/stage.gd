@@ -15,7 +15,9 @@ var profile
 var autosave := false
 var automatic_path := {}
 var menu
+var menu_return_focus: WeakRef
 var reading_time := 0.0
+var reveal_progress := 0.0
 var line: Label
 var scroll: ScrollContainer
 var restore_motion := false
@@ -185,13 +187,21 @@ func fit_dialogue():
 		var available := size.y - (picture.custom_minimum_size.y+4 if picture.visible else 0.0)
 		scroll.custom_minimum_size.y = minf(box.get_combined_minimum_size().y, maxf(120,available))
 
-func apply_reading():
+func apply_reading(previous: Dictionary = {}):
 	ReaderMenu.style_line(line,profile.settings)
-	line.visible_characters = 0 if profile.settings.speed > 0 else -1
-	reading_time = 0
+	if previous.is_empty():
+		# A fresh page starts its own reveal and auto-advance clocks.
+		reveal_progress = 0.0
+		reading_time = 0.0
+		line.visible_characters = 0 if profile.settings.speed > 0 else -1
+	else:
+		if profile.settings.speed == 0:
+			line.visible_characters = -1
+		if profile.settings.auto and not previous.auto:
+			reading_time = 0.0
 	if profile.settings.still:
 		picture.skip()
-	set_process(profile.settings.speed > 0 or auto_allowed())
+	set_process(line.visible_characters >= 0 or auto_allowed())
 
 func auto_allowed() -> bool:
 	var node = story.nodes[story.current]
@@ -204,7 +214,8 @@ func _process(delta):
 	var count := line.get_total_character_count()
 	var speed: float = profile.settings.speed
 	if speed > 0 and line.visible_characters >= 0:
-		line.visible_characters = int(reading_time*speed)
+		reveal_progress += delta*speed
+		line.visible_characters = int(reveal_progress)
 		if line.visible_characters < count:
 			return
 		line.visible_characters = -1
@@ -216,6 +227,8 @@ func _process(delta):
 func open_menu(page := 0):
 	if menu or slot.is_empty():
 		return
+	var focused := get_viewport().gui_get_focus_owner()
+	menu_return_focus = weakref(focused) if focused != null and box.is_ancestor_of(focused) else null
 	mixer.pause_all(true)
 	restore_motion = picture.is_processing()
 	picture.set_process(false)
@@ -227,9 +240,28 @@ func close_menu():
 	menu = null
 	mixer.pause_all(false)
 	picture.set_process(restore_motion and not picture.stopped)
-	box.get_child(2).grab_focus()
+	var previous: Control = menu_return_focus.get_ref() if menu_return_focus != null else null
+	menu_return_focus = null
+	# A successful restore replaces the entire dialogue, sometimes before old nodes are freed.
+	if previous != null and box.is_ancestor_of(previous) and previous.is_visible_in_tree() \
+			and previous.focus_mode != Control.FOCUS_NONE and not (previous is BaseButton and previous.disabled):
+		previous.grab_focus()
+		return
+	for choice in box.get_children():
+		if choice is Button and not choice.disabled and choice.is_visible_in_tree() and choice.focus_mode != Control.FOCUS_NONE:
+			choice.grab_focus()
+			break
 
 func _input(event):
+	# Page keys move the reading viewport, not keyboard focus or the story.
+	if event is InputEventKey and event.pressed and event.keycode in [KEY_PAGEUP, KEY_PAGEDOWN] \
+			and not event.is_command_or_control_pressed() and not event.alt_pressed and not event.shift_pressed \
+			and is_visible_in_tree() and not menu and scroll and scroll.get_v_scroll_bar().is_visible_in_tree():
+		var bar := scroll.get_v_scroll_bar()
+		var step := maxi(1, int(bar.page) - line.get_line_height())
+		scroll.scroll_vertical += step if event.keycode == KEY_PAGEDOWN else -step
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and is_visible_in_tree() and not menu and line and line.visible_characters >= 0:
 		line.visible_characters = -1
 		get_viewport().set_input_as_handled()

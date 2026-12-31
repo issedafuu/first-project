@@ -39,12 +39,12 @@ func run():
 	assert(projects.metadata(ids[1]).title == "Тест")
 	var editor = preload("res://editor/editor.tscn").instantiate()
 	editor.path = temp+"/dummy.json"
+	editor.projects = projects
 	root.add_child(editor)
 	for i in ids.size():
 		var base := projects.folder_for(ids[i])
 		assert(not FileAccess.file_exists(base+"/art/unused.png"))
-		editor.asset_root = base
-		assert(editor.doc.open_from(base+"/story.json") == "")
+		assert(editor.switch_project(ids[i]) == "")
 		editor.play("start")
 		assert(editor.player.picture.items[0].sprite.texture.get_width() == [12,16][i])
 		assert(editor.player.mixer.channels.has("bed") and editor.player.mixer.missing.is_empty())
@@ -58,6 +58,40 @@ func run():
 		assert(timeline.picture.issues.is_empty() and timeline.mix.folder == base+"/audio/")
 		timeline.hide()
 		await process_frame
+	editor.doc.edit("text","Исправление")
+	var dialog = editor.show_projects()
+	dialog.field.text = "Копия"
+	dialog.create(true)
+	await process_frame
+	var copy_id: String = editor.project_id
+	assert(copy_id != ids[1] and editor.project_title == "Копия")
+	assert(editor.doc.nodes.start.text == "Исправление" and editor.doc.past.is_empty())
+	editor.doc.edit("text","Правка")
+	dialog = editor.show_projects()
+	dialog.list.select(0)
+	dialog.request_open()
+	assert(dialog.has_node("Switch") and editor.project_id == copy_id)
+	dialog.get_node("Switch").confirmed.emit()
+	await process_frame
+	assert(editor.project_id == "" and editor.doc.nodes.size() == 6)
+	assert(editor.switch_project(ids[1]) == "" and editor.doc.nodes.start.text == "A")
+	dialog = editor.show_projects()
+	dialog.field.text = "Новый"
+	dialog.create(false)
+	await process_frame
+	assert(editor.doc.nodes.size() == 1 and not editor.doc.nodes.start.has("shot"))
+	editor.doc.edit("text","B")
+	editor.save_doc()
+	var damaged: String = editor.project_id
+	var path: String = editor.path
+	assert(editor.switch_project(copy_id) == "")
+	assert(DirAccess.remove_absolute(path) == OK)
+	assert(editor.switch_project(damaged) == "" and editor.doc.saved.is_empty())
+	assert(editor.doc.nodes.start.text == "Новая история")
+	assert(editor.switch_project(copy_id) == "")
+	assert(DirAccess.remove_absolute(path+".bak") == OK)
+	assert(editor.switch_project(damaged) != "" and editor.project_id == copy_id)
+	assert(editor.doc.nodes.start.text == "Исправление")
 	editor.queue_free()
 	await process_frame
 	await create_timer(.35).timeout

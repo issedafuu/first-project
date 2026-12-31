@@ -10,6 +10,12 @@ const Blue = Color("81ccec")
 var doc = Document.new(Demo.data)
 var path := "user://draft.json"
 var asset_root := "user://"
+var projects = preload("res://editor/projects.gd").new()
+var project_id := ""
+var project_title := "Общий черновик"
+var recovered := false
+var legacy_path: String
+var project_button: Button
 var graph := GraphEdit.new()
 var pane := VBoxContainer.new()
 var info := Label.new()
@@ -42,12 +48,15 @@ func _ready():
 		action(bar, "← Игра", leave)
 	add_theme_constant_override("separation", 10)
 	add_child(bar)
-	label_at(bar, "   СЦЕНАРИЙ   ").modulate = Gold
+	legacy_path = path
+	project_button = action(bar, "Проекты", show_projects)
+	project_button.modulate = Gold
+	set_title(project_title)
 	action(bar, "+ Сцена", add_scene)
 	action(bar, "Отмена", undo)
 	action(bar, "Повтор", undo.bind(true))
 	action(bar, "Сохранить", save_doc)
-	action(bar, "Открыть", open_doc)
+	action(bar, "Перечитать", open_doc).tooltip_text = "Вернуться к записи на диске. Отмена вернёт правки."
 	action(bar, "С нуля", blank)
 	action(bar, "Перрон", reset_demo)
 	action(bar, "▶ С начала", play.bind("start"))
@@ -74,12 +83,68 @@ func _ready():
 	action(footer,"Проверить сюжет",check_story)
 	draw_all()
 	graph.scroll_offset = Vector2.ZERO
-	if FileAccess.file_exists(path):
-		open_doc()
+	if path == "user://draft.json":
+		var last = Document.Storage.read(projects.root.path_join("last.json"))
+		if last is Dictionary and last.get("id") is String and last.id != "":
+			var problem := switch_project(last.id)
+			if not problem:
+				return
+			report(problem)
+	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".bak"):
+		var problem := switch_project("")
+		if problem:
+			recovered = true
+			report(problem + " Используйте «Сохранить текущий как…».")
+
+func set_title(value: String):
+	project_title = value
+	project_button.tooltip_text = "Открыт проект «" + value + "»"
+	report()
+
+func show_projects():
+	var dialog = preload("res://editor/catalog.gd").new(self)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(610,470))
+	return dialog
+
+func switch_project(id: String) -> String:
+	var candidate := Document.new(Demo.data)
+	var next_path := legacy_path
+	var base := "user://"
+	var title := "Общий черновик"
+	if id != "":
+		var meta: Dictionary = projects.metadata(id)
+		if meta.is_empty():
+			return "Не удалось открыть карточку проекта"
+		title = meta.title
+		base = projects.folder_for(id)
+		next_path = base.path_join("story.json")
+	var note := "Проект открыт"
+	if id != "" or FileAccess.file_exists(next_path) or FileAccess.file_exists(next_path+".bak"):
+		var problem: String = candidate.open_from(next_path)
+		if problem:
+			if candidate.open_from(next_path+".bak"):
+				return problem + ". Проверьте файл проекта."
+			candidate.saved = {}
+			note = "Открыта резервная копия. Сохраните её как новый проект."
+	recovered = candidate.saved.is_empty()
+	candidate.past.clear()
+	doc = candidate
+	path = next_path
+	asset_root = base
+	project_id = id
+	set_title(title)
+	if legacy_path == "user://draft.json" and DirAccess.dir_exists_absolute(projects.root):
+		if not Document.Storage.write(projects.root.path_join("last.json"),{"id":id}):
+			note += " Не удалось запомнить выбор."
+	draw_all(note)
+	graph.scroll_offset = Vector2.ZERO
+	workspace.get_node("Inspector").scroll_vertical = 0
+	return ""
 
 func report(message := ""):
 	dirty.text = "  • Изменено" if doc.saved != doc.nodes else ""
-	info.text = "   " + (message if message else "Соедините «+» с входом сцены или выберите цель справа.   •   Средняя кнопка — панорама")
+	info.text = "   " + short(project_title) + "   /   " + (message if message else "Соедините «+» с входом сцены или выберите цель справа.   •   Средняя кнопка — панорама")
 
 func draw_all(message := ""):
 	graph.clear_connections()
@@ -239,6 +304,9 @@ func reset_demo():
 	draw_all()
 
 func save_doc():
+	if recovered:
+		report("Чтобы сохранить резервную копию, выберите «Проекты» → «Сохранить текущий как…»")
+		return
 	var error: String = doc.save_to(path)
 	report(error if error else "Черновик сохранён на этом компьютере")
 
@@ -247,6 +315,7 @@ func open_doc():
 	if error:
 		report(error)
 	else:
+		recovered = false
 		draw_all("Черновик открыт")
 
 func play_selected():

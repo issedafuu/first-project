@@ -1,0 +1,122 @@
+extends AcceptDialog
+
+var editor
+var list := ItemList.new()
+var field := LineEdit.new()
+var hint := Label.new()
+var rename_button: Button
+var current := Label.new()
+var actions := HBoxContainer.new()
+
+func _init(host):
+	editor = host
+	title = "Мои проекты"
+	ok_button_text = "Закрыть"
+	visibility_changed.connect(func():
+		if not visible:
+			queue_free())
+	var form := VBoxContainer.new()
+	form.add_theme_constant_override("separation",10)
+	add_child(form)
+	current.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	current.modulate = editor.Gold
+	form.add_child(current)
+	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list.custom_minimum_size.y = 145
+	list.item_activated.connect(func(_i): request_open())
+	list.item_selected.connect(select)
+	form.add_child(list)
+	var row := HBoxContainer.new()
+	form.add_child(row)
+	editor.action(row,"Открыть выбранный",request_open)
+	rename_button = editor.action(row,"Переименовать",rename_project)
+	field.max_length = 64
+	field.placeholder_text = "Название нового проекта или новое имя выбранного"
+	form.add_child(field)
+	form.add_child(actions)
+	editor.action(actions,"Создать пустой",create.bind(false))
+	editor.action(actions,"Сохранить текущий как…",create.bind(true))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.y = 50
+	form.add_child(hint)
+	rebuild(editor.project_id)
+
+func rebuild(active: String):
+	list.clear()
+	current.text = "Сейчас открыт   ·   " + editor.project_title
+	list.add_item("Общий черновик")
+	list.set_item_metadata(0,"")
+	var index := 0
+	for entry in editor.projects.catalog():
+		var i := list.add_item(entry.title + "    ·    " + entry.id.left(6))
+		list.set_item_metadata(i,entry.id)
+		if entry.id == active:
+			index = i
+	list.select(index)
+	list.ensure_current_is_visible()
+	select(index)
+
+func select(index: int):
+	var id: String = list.get_item_metadata(index)
+	rename_button.disabled = id == ""
+	field.text = "" if id == "" else editor.projects.metadata(id).get("title","")
+	hint.text = "Копия включает текущие правки и использованные рисунки и звуки."
+
+func selected() -> String:
+	return list.get_item_metadata(list.get_selected_items()[0])
+
+func rename_project():
+	var id := selected()
+	if not editor.projects.rename(id,field.text):
+		hint.text = "Проверьте название и возможность записи"
+		return
+	if editor.project_id == id:
+		editor.set_title(field.text.strip_edges())
+	rebuild(id)
+
+func create(copy: bool):
+	if not editor.projects.title_ok(field.text):
+		hint.text = "Введите название проекта"
+		field.grab_focus()
+		return
+	if not copy and editor.doc.saved != editor.doc.nodes:
+		confirm_change(make_project.bind(false))
+	else:
+		make_project(copy)
+
+func make_project(copy: bool):
+	var nodes: Dictionary = editor.doc.nodes if copy else {"start":{"text":"Новая история"}}
+	var id: String = editor.projects.create(field.text,nodes,editor.asset_root)
+	if id == "":
+		hint.text = editor.projects.error
+		return
+	switch_to(id)
+
+func request_open():
+	var id := selected()
+	if id == editor.project_id:
+		hide()
+	elif editor.doc.saved != editor.doc.nodes:
+		confirm_change(switch_to.bind(id))
+	else:
+		switch_to(id)
+
+func confirm_change(callback: Callable):
+	var prompt := ConfirmationDialog.new()
+	prompt.name = "Switch"
+	prompt.dialog_text = "В текущем проекте есть изменения. Перейти без сохранения?"
+	prompt.ok_button_text = "Перейти без сохранения"
+	prompt.cancel_button_text = "Остаться"
+	prompt.confirmed.connect(callback)
+	prompt.visibility_changed.connect(func():
+		if not prompt.visible:
+			prompt.queue_free())
+	add_child(prompt)
+	prompt.popup_centered()
+
+func switch_to(id: String):
+	var problem: String = editor.switch_project(id)
+	if problem:
+		hint.text = problem
+	else:
+		hide()

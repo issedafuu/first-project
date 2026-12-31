@@ -1,16 +1,17 @@
-# T1 · библиотеки проектов
-editor/projects.gd создаёт именованные каталоги и копирует используемые файлы. Предпросмотр, кадр и шкала используют папки экземпляра. Совместимость с user://draft.json сохранена.
-Далее подключить каталог к редактору, защитить переключение, добавить перенос. Windows GUI и сюжет E13 открыты.
-PASS Linux headless · acb7c7d3d0d89654
+# T1 · каталог в редакторе
+«Проекты» создаёт, копирует, переименовывает и открывает истории. Переключение изолирует отмену и защищает незаписанные правки. test_projects.gd проверяет также одноимённые файлы и восстановление.
+Далее перенос между авторами, затем T2 (самостоятельный проигрыватель). Windows GUI и сюжет E13 открыты.
+PASS Linux headless · 1a38bb9261f3b203
 Поиск: python tools/context.py <имя> | --affected <файл> | --brief
 main.gd 17 функций (поиск по имени файла) → demo.json, editor/editor.tscn, reader/diagnostic.gd, reader/menu.gd, reader/profile.gd, sound/mixer.gd, storage.gd, story.gd, validate.gd, visual/dialogue.gd, visual/picture.gd
 storage.gd write@4 read@28
 story.gd _init@8 options@11 choose@23 status@35 summary@40 choose_id@46 snapshot@53 restore@57 → validate.gd
 validate.gd check@3 value_type@60 → sound/library.gd, visual/picture.gd
 editor/audit.gd _init@21 state_key@67 intern@70 closed_cycles@83 route@128 replay@136 summary@145 → story.gd, validate.gd
+editor/catalog.gd _init@11 rebuild@44 select@59 selected@65 rename_project@68 create@77 make_project@87 request_open@95 confirm_change@104 switch_to@117
 editor/composer.gd 19 функций (поиск по имени файла) → visual/art.gd, visual/picture.gd
 editor/document.gd 19 функций (поиск по имени файла) → editor/audit.gd, storage.gd, validate.gd
-editor/editor.gd 33 функций (поиск по имени файла) → demo.json, editor/audit.gd, editor/composer.gd, editor/document.gd, editor/report.gd, editor/timeline.gd, main.tscn, validate.gd
+editor/editor.gd 36 функций (поиск по имени файла) → demo.json, editor/audit.gd, editor/catalog.gd, editor/composer.gd, editor/document.gd, editor/projects.gd, editor/report.gd, editor/timeline.gd, main.tscn, validate.gd
 editor/projects.gd _init@12 folder_for@15 title_ok@20 metadata@23 catalog@32 rename@44 references@52 create@73 discard_new@102 → editor/document.gd, sound/library.gd, storage.gd, visual/picture.gd
 editor/report.gd _init@15 show_record@68
 editor/ruler.gd _init@15 xpos@19 seconds@22 _gui_input@25 _draw@43
@@ -29,4 +30,4 @@ visual/dialogue.gd _get_minimum_size@4 columns@21 _notification@25
 visual/effects.gd _draw@11 draw_air@20 draw_steam@31 draw_paint@44
 visual/picture.gd 12 функций (поиск по имени файла) → prepared/%s.res, visual/art.gd, visual/effects.gd
 demo.json — 6 узлов. Поиск по ID сцены или перехода.
-Тесты: test, test_audio, test_audit, test_camera, test_composer, test_editor, test_projects, test_reader, test_save, test_timeline, test_visual
+Ещё 1. Уточни запрос.

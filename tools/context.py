@@ -9,6 +9,7 @@ os.chdir(root)
 # Every engine file and headless suite belongs to at least one focused entry.
 # Labels keep the offline handoff useful even when there is no shell.
 TOPICS = {
+    "transfer": ("Перенос постановки", "editor/transfer.gd editor/editor.gd editor/document.gd editor/writer.gd editor/blocking_dialog.gd visual/picture.gd", "test_transfer test_writer test_frames test_camera test_keyframes test_blocking test_publish"),
     "blocking": ("3D-площадка", "editor/blocking.gd editor/blocking_render.gd editor/blocking_dialog.gd editor/characters.gd editor/identity.gd editor/brief.gd", "test_blocking test_identity test_projects test_publish"),
     "identity": ("Паспорта и генерация", "editor/identity.gd editor/brief.gd editor/characters.gd editor/projects.gd editor/editor.gd", "test_identity test_projects test_publish"),
     "story": ("Ветвление и повторы", "story.gd validate.gd editor/rule.gd tools/trace.gd", "test test_rules test_save test_audit"),
@@ -164,6 +165,7 @@ def verify():
         ("test_light.gd", [], "PASS light and transitions"),
         ("test_rules.gd", [], "PASS delayed rules"),
         ("test_navigation.gd", [], "PASS graph navigation"),
+        ("test_transfer.gd", [], "PASS presentation transfer"),
         ("test_writer.gd", [], "PASS writer sequence"),
         ("test_visual.gd", [], "PASS visual stage"),
         ("test_composer.gd", [], "PASS shot composer"),

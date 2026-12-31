@@ -172,6 +172,31 @@ func run():
 	assert(panel.cast.size() == 1 and panel.extras.size() == 1 and panel.cast[0].outfit == "Рубашка")
 	assert(editor.doc.nodes == nodes)
 	panel.hide()
+	await process_frame
+	editor.doc.selected = "next"
+	panel = editor.show_characters()
+	stage = panel.open_blocking()
+	assert(stage.saved_scenes().keys() == ["start"])
+	var picker = stage.choose_stage()
+	await process_frame
+	assert(picker.results.item_count == 1)
+	picker.confirmed.emit()
+	picker.hide()
+	assert(stage.state.actors.size() == 2 and stage.state.actors[1].head == -12)
+	stage.restore()
+	assert(stage.state.actors.size() == 1)
+	stage.copy_stage("start")
+	stage.select_actor(1)
+	stage.sliders.head.value = 25
+	assert(stage.save_stage())
+	assert(panel.book.data.stages.start.actors[1].head == -12)
+	assert(panel.book.data.stages.next.actors[1].head == 25)
+	assert(panel.book.data.stages.start.actors[0].key == panel.book.data.stages.next.actors[0].key)
+	assert(panel.book.data.stages.start.view == panel.book.data.stages.next.view)
+	assert(editor.doc.nodes == nodes)
+	stage.hide()
+	await process_frame
+	panel.hide()
 	editor.queue_free()
 	await process_frame
 	await process_frame

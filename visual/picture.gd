@@ -27,6 +27,7 @@ var issues := []
 var cache := {}
 var motion := {}
 var elapsed := 0.0
+var camera_offset := 0.0
 var life_time := 0.0
 var start_zoom := 1.0
 var start_offset := 0.0
@@ -52,7 +53,10 @@ static func check(shot: Variant) -> String:
 	if not shot is Dictionary:
 		return "invalid shot"
 	for role in shot:
-		if role == "light":
+		if role == "continuous":
+			if not shot.continuous is bool:
+				return "invalid continuous shot"
+		elif role == "light":
 			if not LightLayer.valid(shot.light):
 				return "invalid light"
 		elif role == "motion":
@@ -103,24 +107,61 @@ func _init():
 func layers() -> Array:
 	return items.map(func(item): return item.id)
 
+# Only an explicit continuation can inherit playback. elapsed stays local to
+# the new line for entrance effects and for the editor's independent timeline.
+static func same_camera(before: Dictionary, after: Dictionary) -> bool:
+	if before.has("camera") or after.has("camera"):
+		return before.get("camera") == after.get("camera")
+	for key in ["pan","seconds","zoom","delay"]:
+		var fallback = Defaults.get(key,0)
+		if before.get(key,fallback) != after.get(key,fallback):
+			return false
+	return true
+
+func actor_phases() -> Array:
+	var phases := []
+	for item in items:
+		var clip: Dictionary = item.placement.get("animation",{})
+		if clip.is_empty():
+			continue
+		var time: float = item.offset + elapsed
+		if stopped:
+			time = Frames.end(clip) if clip.get("mode") == "once" else 0.0
+		phases.append({"asset":item.id,"clip":clip,"time":time})
+	return phases
+
+static func take_phase(phases: Array, actor: Dictionary) -> float:
+	for i in phases.size():
+		if phases[i].asset == actor.asset and phases[i].clip == actor.get("animation"):
+			return phases.pop_at(i).time
+	return 0.0
+
 func present(shot: Dictionary, animate := true, advancing := false):
 	set_process(false)
-	elapsed = 0.0
-	stopped = false
+	var before := motion
 	motion = shot.get("motion", {}) if animate else {}
 	var background: String = shot.get("back","")
 	var next := ["station" if background == "empty" else background, shot.get("front","")]
-	# Keep the previous framing on a dialogue cut in the same location.
-	if advancing and location == next and not motion.is_empty() and not motion.get("reveal",false) and not motion.has("entry"):
-		start_zoom = zoom
-		start_offset = offset
-		start_vertical = vertical
-	else:
-		life_time = 0
-		var pan: float = motion.get("pan",0)
-		start_zoom = 1.0 + (target_zoom()-1.0)*absf(pan)*.55
-		start_offset = (start_zoom-1.0)*pan
-		start_vertical = 0.0
+	var same_set: bool = advancing and shot.get("continuous",true) and location == next and not motion.get("reveal",false) and not motion.has("entry")
+	var continuous: bool = animate and same_set and shot.get("continuous",false)
+	var phases := actor_phases() if continuous else []
+	var carry_camera := continuous and same_camera(before,motion)
+	camera_offset = elapsed+camera_offset if carry_camera else 0.0
+	if not same_set or (motion.is_empty() and not continuous) or (continuous and stopped):
+		life_time = 0.0
+	elapsed = 0.0
+	stopped = false
+	# A matching camera needs its original starting pose as well as its clock.
+	if not carry_camera:
+		if same_set and not motion.is_empty():
+			start_zoom = zoom
+			start_offset = offset
+			start_vertical = vertical
+		else:
+			var pan: float = motion.get("pan",0)
+			start_zoom = 1.0 + (target_zoom()-1.0)*absf(pan)*.55
+			start_offset = (start_zoom-1.0)*pan
+			start_vertical = 0.0
 	location = next
 	if light != null:
 		remove_child(light)
@@ -139,7 +180,7 @@ func present(shot: Dictionary, animate := true, advancing := false):
 	for role in Roles:
 		if role == "actors":
 			for actor in shot.get("actors", []):
-				add_art(actor.asset, actor)
+				add_art(actor.asset, actor, take_phase(phases,actor))
 		elif shot.has(role):
 			add_art(shot[role], {})
 	var active := layers()
@@ -200,7 +241,7 @@ func _notification(what):
 	if what == NOTIFICATION_OS_MEMORY_WARNING:
 		clear_retained()
 
-func add_art(id: String, placement: Dictionary):
+func add_art(id: String, placement: Dictionary, phase := 0.0):
 	if reuse_limit:
 		var stamp := file_stamp(id)
 		if stamps.get(id) != stamp:
@@ -233,10 +274,10 @@ func add_art(id: String, placement: Dictionary):
 	if animation:
 		sprite.hframes = int(animation.columns)
 		sprite.vframes = int(animation.rows)
-		animation_end = maxf(animation_end,Frames.end(animation)) if animation.get("mode") == "once" else INF
+		animation_end = maxf(animation_end,Frames.end(animation)-phase) if animation.get("mode") == "once" else INF
 	sprite.flip_h = placement.get("flip",false)
 	add_child(sprite)
-	items.append({"sprite":sprite, "placement":placement, "id":id})
+	items.append({"sprite":sprite, "placement":placement, "id":id, "offset":phase})
 
 func target_zoom() -> float:
 	# Leave enough overscan for a pan even when the author leaves zoom at 1.
@@ -245,7 +286,8 @@ func target_zoom() -> float:
 func arrange():
 	if size.x <= 0 or size.y <= 0:
 		return
-	var u := smoothstep(0.0, float(motion.get("seconds",5)), elapsed - motion.get("delay",0))
+	var camera_time := elapsed + camera_offset
+	var u := smoothstep(0.0, float(motion.get("seconds",5)), camera_time - motion.get("delay",0))
 	var target := target_zoom()
 	var pan: float = motion.get("pan",0)
 	zoom = lerpf(start_zoom,target,u)
@@ -253,7 +295,7 @@ func arrange():
 	offset = lerpf(start_offset,-(target-1.0)*pan,u)
 	vertical = lerpf(start_vertical,0,u)
 	if motion.has("camera"):
-		var pose := Camera.sample(motion.camera,elapsed)
+		var pose := Camera.sample(motion.camera,camera_time)
 		zoom = pose.x
 		offset = pose.y
 		vertical = pose.z
@@ -269,7 +311,7 @@ func arrange():
 			sprite.position = size * Vector2(p.get("x",.5),p.get("y",.92)) - Vector2(0,h*.5)
 			sprite.scale = Vector2.ONE * h * sprite.vframes / dimensions.y
 			if p.has("animation"):
-				sprite.frame = Frames.frame(p.animation,elapsed,stopped)
+				sprite.frame = Frames.frame(p.animation,elapsed+item.offset,stopped)
 
 		sprite.position = center + (sprite.position-center)*zoom + Vector2(center.x*offset,center.y*vertical)
 		sprite.scale *= zoom
@@ -292,7 +334,7 @@ func _process(delta):
 		return
 	life_time += delta
 	elapsed += delta
-	var camera_end := 0.0 if motion.is_empty() else end_time()
+	var camera_end := 0.0 if motion.is_empty() else end_time()-camera_offset
 	if not motion.get("life",false) and elapsed >= maxf(camera_end,animation_end):
 		set_process(false)
 	arrange()

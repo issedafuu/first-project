@@ -40,6 +40,9 @@ func _init(parent):
 	var top = panel.line(left)
 	options(top,sets,Model.SETS)
 	panel.host.action(top,"Применить шаблон",func(): apply_set(sets.selected))
+	var borrow = panel.host.action(top,"Из карточки…",choose_stage)
+	borrow.disabled = saved_scenes().is_empty()
+	borrow.tooltip_text = "Скопировать сохранённую 3D-постановку другой карточки этого проекта"
 	undo = panel.host.action(top,"Вернуть",restore)
 	preview.custom_minimum_size = Vector2(576,324)
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -170,6 +173,32 @@ func apply_set(i: int):
 	previous = state
 	state = Model.preset(i)
 	select_actor(0)
+
+func saved_scenes() -> Dictionary:
+	var sources := {}
+	for id in panel.book.data.get("stages",{}):
+		if id != scene and panel.host.doc.nodes.has(id):
+			sources[id] = panel.host.doc.nodes[id]
+	return sources
+
+func choose_stage():
+	var picker = preload("res://editor/navigator.gd").new(saved_scenes())
+	picker.title = "Взять копию 3D-постановки"
+	picker.ok_button_text = "Взять копию"
+	picker.category.hide()
+	picker.note.hide()
+	picker.locate.connect(copy_stage)
+	add_child(picker)
+	picker.popup_centered(Vector2i(780,440))
+	return picker
+
+func copy_stage(id: String):
+	if not saved_scenes().has(id):
+		return
+	previous = state
+	state = panel.book.data.stages[id].duplicate(true)
+	select_actor(0)
+	message("Копия из «"+panel.host.doc.caption(id)+"». Сохраните изменения для текущей карточки.")
 
 func restore():
 	if not previous.is_empty():

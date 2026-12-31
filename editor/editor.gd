@@ -271,6 +271,19 @@ func inspect_scene():
 	action(pane, "+ Реплики после сцены", write_lines)
 	action(pane, "Постановка кадра", compose)
 	action(pane, "Звук и время", open_timeline)
+	var transfer = action(pane, "Перенести постановку…", transfer_dialog)
+	transfer.disabled = doc.nodes.size() < 2 or (node.get("shot",{}).is_empty() and node.get("audio",{}).is_empty())
+	if not node.get("shot",{}).is_empty():
+		var carry := CheckBox.new()
+		carry.text = "Продолжать движение"
+		carry.tooltip_text = "Сохранять ход камеры и анимации при смене реплики в той же локации. Новый вход запускает кадр заново."
+		carry.button_pressed = node.shot.get("continuous",false)
+		carry.toggled.connect(func(enabled):
+			var shot: Dictionary = node.shot.duplicate(true)
+			shot.continuous = enabled
+			doc.apply_shot(shot)
+			report())
+		pane.add_child(carry)
 	var edges: Array = node.get("choices", [])
 	if edges.size() == 1:
 		var automatic := CheckBox.new()
@@ -488,6 +501,7 @@ func compose():
 		dialog.add_button("Персонажи…",true).pressed.connect(show_characters.bind(dialog))
 	dialog.applied.connect(func(shot):
 		doc.apply_shot(shot)
+		inspect_scene()
 		report("Кадр применён. Сохраните черновик, чтобы оставить изменения."))
 	dialog.popup_centered(Vector2i(1010,535))
 
@@ -496,6 +510,7 @@ func open_timeline():
 	add_child(dialog)
 	dialog.applied.connect(func(audio,shot):
 		doc.apply_timeline(audio,shot)
+		inspect_scene()
 		report("Шкала применена. Сохраните черновик, чтобы оставить изменения."))
 	dialog.popup_centered(Vector2i(1024,555))
 
@@ -569,4 +584,12 @@ func write_lines():
 		draw_all("Реплики добавлены. Вся последовательность отменяется одним действием.")
 		locate.call_deferred(id))
 	dialog.popup_centered(Vector2i(850,510))
+	return dialog
+
+func transfer_dialog():
+	var dialog = preload("res://editor/transfer.gd").new(self)
+	add_child(dialog)
+	dialog.applied.connect(func(count):
+		report("Изменено карточек — %d. Весь перенос можно отменить одним действием." % count))
+	dialog.popup_centered(Vector2i(850,505))
 	return dialog

@@ -32,7 +32,10 @@ func run():
 	var image := Image.create_empty(8,8,false,Image.FORMAT_RGBA8)
 	assert(image.save_png(base+"/art/a.png") == OK)
 	assert(image.save_png(base+"/art/unused.png") == OK)
-	nodes.start.shot = {"back":"a.png"}
+	nodes.start.shot = {"back":"a.png","motion":{"pan":0.5,"zoom":1.4,"seconds":4}}
+	nodes.start.choices = [{"id":"follow","label":"Дальше","to":"second"}]
+	nodes["second"] = {"text":"Вторая","shot":nodes.start.shot.duplicate(true)}
+	nodes.second.shot.continuous = true
 	var dest := publisher.publish(temp,projects,id,nodes)
 	assert(dest != "" and publisher.error == "")
 	assert(DirAccess.get_files_at(dest).size() == 3)
@@ -47,6 +50,10 @@ func run():
 	assert(game.caption == "Тест" and game.story and game.picture.layers() == ["a.png"])
 	assert(not game.data.start.has("pos") and not game.data.start.has("notes"))
 	assert(game.slot.contains(id))
+	game.picture._process(0.65)
+	var clock: float = game.picture.elapsed
+	game.advance(0)
+	assert(game.story.current == "second" and game.picture.camera_offset == clock)
 	game.queue_free()
 	await process_frame
 	nodes.start.text = "B"

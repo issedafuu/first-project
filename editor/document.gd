@@ -242,16 +242,11 @@ static func presentation(source: Dictionary, full: bool) -> Dictionary:
 	if source.has("shot"):
 		var shot: Dictionary = source.shot.duplicate(true)
 		result.shot = shot
+		if not shot.is_empty():
+			shot.continuous = not full
 		if not full and shot.has("motion"):
-			var motion: Dictionary = shot.motion
 			for key in ["reveal","entry","entry_seconds"]:
-				motion.erase(key)
-			if motion.has("camera"):
-				var last: Dictionary = motion.camera.back().duplicate()
-				last.at = 0
-				var hold := last.duplicate()
-				hold.at = 1
-				motion.camera = [last,hold]
+				shot.motion.erase(key)
 	if source.has("audio"):
 		var audio: Dictionary = source.audio.duplicate(true)
 		if not full:
@@ -287,3 +282,52 @@ func append_lines(rows: Array, positions: Array, label: String, copy_mode: int, 
 		ids.append(id)
 	selected = ids.front()
 	return ids
+
+# Follow only an unambiguous chain. A shared scene may belong to another cut.
+func linear_followers() -> Array:
+	var incoming := {}
+	for node in nodes.values():
+		for edge in node.get("choices",[]):
+			incoming[edge.to] = incoming.get(edge.to,0)+1
+	var seen := {selected:true,"start":true}
+	var result := []
+	var id := selected
+	while nodes[id].get("choices",[]).size() == 1:
+		id = nodes[id].choices[0].to
+		if seen.has(id) or incoming.get(id,0) != 1 or not nodes.has(id):
+			break
+		seen[id] = true
+		result.append(id)
+	return result
+
+# Only replace enabled groups present in the source. A continued soundtrack
+# keeps the destination's local cues, e.g. a knock at a particular line.
+func transfer_plan(targets: Array, full: bool, picture: bool, sound: bool) -> Dictionary:
+	var source := presentation(nodes[selected],full)
+	var changes := {}
+	for id in targets:
+		if id == selected or not nodes.has(id):
+			return {}
+		var target: Dictionary = nodes[id]
+		var patch := {}
+		if picture and not source.get("shot",{}).is_empty() and target.get("shot",{}) != source.shot:
+			patch.shot = source.shot.duplicate(true)
+		if sound and not source.get("audio",{}).is_empty():
+			var audio: Dictionary = source.audio.duplicate(true)
+			var old: Dictionary = target.get("audio",{})
+			if not full and old.has("cues"):
+				audio.cues = old.cues.duplicate(true)
+			if old != audio:
+				patch.audio = audio
+		if patch:
+			changes[id] = patch
+	return changes
+
+func transfer_presentation(targets: Array, full: bool, picture: bool, sound: bool) -> int:
+	var changes := transfer_plan(targets,full,picture,sound)
+	if not changes:
+		return 0
+	_begin()
+	for id in changes:
+		nodes[id].merge(changes[id],true)
+	return changes.size()

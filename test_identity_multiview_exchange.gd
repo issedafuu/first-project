@@ -60,7 +60,7 @@ func run():
 	assert(not old_job.is_empty())
 	var old_role: Dictionary = old_job.cast[0]
 	assert(old_role.multiview_reference == records.views[1] and right in old_role.refs)
-	assert(old_job.files.any(func(item): return item.file == right.file and item.slot == 1 and item.reference_role == "multiview_actual"))
+	assert(old_job.files.any(func(item): return item.file == right.file and item.slot == 1 and item.reference_role == "primary_face"))
 	var first_packet := book.export_job(temp,old_job)
 	assert(first_packet != "")
 	# Update the real-view annotations without mutating the preceding

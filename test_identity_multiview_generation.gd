@@ -75,6 +75,48 @@ func run():
 	assert(book.export_job(temp,job) != "")
 	cast[0].multiview_reference = right_record
 	assert(book.build("P","S","Кадр",cast).is_empty())
+	# Generic same-label three-quarter refs do not encode a signed side.
+	# Reproduce the actual pilot ordering: opposite reference first, closest
+	# signed observed reference after it. An unpinned look must promote that
+	# real angle, while retaining (not mirroring) the opposite support view.
+	var opposite := sample(book,temp+"/opposite.png","Три четверти",Color.PURPLE)
+	var near_record := right_record.duplicate(true)
+	near_record.yaw = 25
+	var opposite_record := {"ref":opposite,"yaw":-45,"size":[400,400],"marks":{"Шрам":[250,102]}}
+	var signed_data := {"version":1,"views":[opposite_record,front_record,near_record]}
+	var signed_refs := [opposite,front,right,pose]
+	var unpinned := book.approve({"name":"B","look":"I","keep":"Шрам"},signed_refs,"","",{},signed_data)
+	assert(not unpinned.is_empty())
+	var signed_cast := [{"key":Brief.key(unpinned),"refs":signed_refs,"outfit":"Куртка","direction":"Три четверти","view_yaw":40}]
+	job = book.build("P","S","Кадр",signed_cast)
+	assert(job.cast[0].multiview_reference == near_record)
+	assert(job.cast[0].refs == [right,opposite,front,pose])
+	assert(job.cast[0].primary_reference == job.files[0].name and job.files[0].reference_role == "primary_face" and job.files[0].file == right.file)
+	assert(job.files[1].file == opposite.file and job.files[1].reference_role == "support_face")
+	assert(job.prompt.contains("Файл %s — эталон противоположной стороны (-45.0°)" % job.files[1].name))
+	assert(job.prompt.contains("Основной эталон лица — "+job.files[0].name))
+	assert(book.export_job(temp,job) != "")
+	# A deliberately omitted closest source is attached once, first; callers
+	# still retain all other selected source files (including opposite poses).
+	signed_cast[0].refs = [opposite,front,pose]
+	job = book.build("P","S","Кадр",signed_cast)
+	assert(job.cast[0].refs == [right,opposite,front,pose])
+	signed_cast[0].view_yaw = 80
+	job = book.build("P","S","Кадр",signed_cast)
+	assert(not job.cast[0].has("multiview_reference"))
+	assert(job.prompt.contains("нет утверждённого размеченного изображения"))
+	assert(job.prompt.contains("эталон противоположной стороны"))
+	# The same inputs with an immutable pinned portrait preserve its priority.
+	var pinned := book.approve({"name":"B","look":"Pinned","keep":"Шрам"},signed_refs,"","",face,signed_data)
+	assert(not pinned.is_empty())
+	signed_cast[0].key = Brief.key(pinned)
+	signed_cast[0].refs = signed_refs
+	signed_cast[0].view_yaw = 40
+	job = book.build("P","S","Кадр",signed_cast)
+	assert(job.cast[0].refs == [pinned.face.crop,right,opposite,pose])
+	assert(job.cast[0].primary_reference == job.files[0].name and job.files[0].reference_role == "primary_face")
+	assert(job.files[1].reference_role == "multiview_actual" and job.files[1].file == right.file)
+	assert(book.export_job(temp,job) != "")
 	clean(temp)
 	print("PASS identity multiview generation")
 	quit()

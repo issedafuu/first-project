@@ -188,12 +188,15 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 					error = "Исходник размеченного ракурса отсутствует, изменён или имеет неверный размер"
 					return {}
 				job.cast[i].multiview_reference = observed.duplicate(true)
-				# Keep exact annotated reference bytes and label, even when the
-				# original was cropped for the canonical portrait. Move one
-				# existing selection instead of duplicating it.
+				# Without a pinned portrait, a real signed face view outranks
+				# generic view labels (which may describe the opposite side).
+				# Keep the immutable portrait first when one exists. A non-face
+				# annotated source remains a guide, not a primary face portrait.
+				# Move only the observed reference; retain other selections/order.
 				if refs.is_empty() or refs[0] != observed.ref:
 					refs = refs.filter(func(r): return r != observed.ref)
-					refs.insert(mini(1,refs.size()),observed.ref.duplicate(true))
+					var position := 0 if not look.has("face") and observed.ref.view in FACE_VIEWS else mini(1,refs.size())
+					refs.insert(position,observed.ref.duplicate(true))
 			else:
 				lines.append("Для №%d нет утверждённого размеченного изображения поблизости к повороту %.1f°; не зеркаль другой ракурс и не принимай проекцию за реальный эталон." % [i+1,yaw])
 		# A caller can omit refs; persist the actual selection in the manifest.
@@ -216,6 +219,14 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			elif actual and not primary:
 				kind = "multiview_actual"
 			var name := append_file(job,lines,ref,i+1,kind)
+			# Opposite-side images can still explain identity or silhouette,
+			# but cannot be treated as evidence about visible marks in this pose.
+			if yaw != null and not actual:
+				for record in multiview.get("views",[]):
+					var canonical_source: bool = look.has("face") and ref == look.face.crop and record.ref == look.face.ref
+					if (record.ref == ref or canonical_source) and record.yaw*yaw < 0:
+						lines.append("Файл %s — эталон противоположной стороны (%.1f°), только для общих черт внешности. Не используй его как образец видимых отметин заданного ракурса и не отражай его." % [name,record.yaw])
+						break
 			if actual:
 				lines.append("Для №%d файл %s — реальный утверждённый размеченный ракурс %.1f° (заданный поворот %.1f°, знак задаёт сторону носа на экране). Размер эталона %d×%d. Координаты ниже относятся только к этому файлу, не к пикселям нового кадра." % [i+1,name,observed.yaw,yaw,observed.size[0],observed.size[1]])
 				var labels: Array = observed.marks.keys()
@@ -240,7 +251,7 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 							var origin: Array = observed.marks[calibration.origin]
 							line += " Смещение от начала: (%.4f, %.4f)." % [(point[0]-origin[0])/baseline,(point[1]-origin[1])/baseline]
 						lines.append(line)
-				lines.append("Неразмеченные признаки неизвестны, а не отсутствуют. Учитывай видимость в новом кадре; не выдумывай и не отражай скрытые детали. Приоритет реального ракурса над приближённой проекцией для расположения видимых отметин; главный портрет остаётся источником внешности.")
+				lines.append("Неразмеченные признаки неизвестны, а не отсутствуют. Учитывай видимость в новом кадре; не выдумывай и не отражай скрытые детали. Для стороны поворота и расположения видимых отметин приоритет этого реального размеченного ракурса над остальными рисунками и приближённой проекцией; главный портрет остаётся источником внешности.")
 			if look.has("face") and ref.file == look.face.ref.file and ref.file != look.face.crop.file:
 				lines.append("Файл %s — исходный лист №%d для фигуры, причёски или деталей. Используй лишь утверждённые элементы этого героя; не копируй посторонних людей, фон, одежду вопреки заданию или лицо вместо вырезанного портрета." % [name,i+1])
 			if guide:

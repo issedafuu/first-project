@@ -9,6 +9,23 @@ func _initialize():
 func has_issue(scan, kind: String, node: String) -> bool:
 	return scan.findings.any(func(item): return item.kind == kind and item.node == node)
 
+# The first path is shorter but lacks three requirements. Two later paths
+# both lack one; the shorter of those must be the reproducible witness.
+func delayed_gate() -> Dictionary:
+	return {
+		"start":{"text":"A","choices":[
+			{"id":"direct","label":"A","to":"gate"},
+			{"id":"late","label":"B","to":"detour","set":{"ticket":true,"color":"blue","other":true}},
+			{"id":"closer","label":"C","to":"turn","set":{"ticket":true,"color":"blue"}}
+		]},
+		"detour":{"text":"B","choices":[{"id":"walk","label":"D","to":"turn"}]},
+		"turn":{"text":"C","choices":[{"id":"arrive","label":"E","to":"gate"}]},
+		"gate":{"text":"D","choices":[
+			{"id":"inspect","label":"Осмотреть","to":"end","if":{"ticket":true,"color":"blue","stamp":false}},
+			{"id":"leave","label":"Уйти","to":"end"}]},
+		"end":{"text":"E"}
+	}
+
 func run():
 	var good := Audit.new(Demo.data)
 	assert(good.findings.is_empty() and not good.truncated)
@@ -37,6 +54,14 @@ func run():
 	assert(unlock.route(unlock.endings[0]) == ["go","back","go","exit"])
 	assert(Audit.new({}).invalid != "")
 	assert(Audit.state_key("a",{"x":true,"y":1}) == Audit.state_key("a",{"y":1,"x":true}))
+	var gate := Audit.new(delayed_gate())
+	assert(gate.findings.size() == 1)
+	var witness: Dictionary = gate.findings[0]
+	assert(witness.kind == "disabled" and witness.choice == "inspect")
+	assert(gate.route(witness.state) == ["closer","arrive"], "Expected closest reachable witness, not first visit")
+	assert(gate.replay(witness.state).flags == {"ticket":true,"color":"blue"})
+	# Truncation is not evidence that a choice is permanently disabled.
+	assert(not has_issue(Audit.new(delayed_gate(),3),"disabled","gate"))
 	var editor = preload("res://editor/editor.tscn").instantiate()
 	editor.path = "user://audit-test-%s.json" % Time.get_ticks_usec()
 	root.add_child(editor)
@@ -48,6 +73,7 @@ func run():
 	await process_frame
 	assert(report.size.x <= 1070 and report.size.y <= 610)
 	assert(report.detail.text.contains("go_bench"))
+	assert(report.detail.text.contains("kept: нужно true, сейчас false"))
 	report.play_btn.pressed.emit()
 	assert(editor.player.story.status() == "blocked" and not editor.player.story.flags.kept)
 	editor.close_preview()
@@ -55,6 +81,16 @@ func run():
 	report = editor.get_child(-1)
 	report.jump.pressed.emit()
 	assert(editor.doc.selected == "train")
+	editor.doc.replace(delayed_gate())
+	editor.draw_all()
+	editor.check_story()
+	report = editor.get_child(-1)
+	assert(report.detail.text.contains("closer") and report.detail.text.contains("arrive"))
+	assert(report.detail.text.contains("stamp: нужно false, сейчас не задано"))
+	assert(not report.detail.text.contains("ticket: нужно"))
+	report.play_btn.pressed.emit()
+	assert(editor.player.story.current == "gate" and editor.player.story.flags == {"ticket":true,"color":"blue"})
+	editor.close_preview()
 	editor.queue_free()
 	await process_frame
 	await process_frame

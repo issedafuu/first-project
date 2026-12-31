@@ -81,9 +81,18 @@ func show_record(i: int):
 			steps.append("%s → %s" % [step.choice,step.to])
 		text = "Путь   " + "   /   ".join(steps) + "\nПеременные   " + JSON.stringify(session.flags)
 		if entry.kind == "blocked" or entry.kind == "disabled":
+			if entry.kind == "disabled":
+				text += "\nПоказан достижимый путь с наименьшим числом невыполненных условий."
 			for edge in audit.nodes[entry.node].choices:
-				if not entry.has("choice") or entry.choice == edge.id:
-					text += "\n«%s» требует %s" % [edge.label,JSON.stringify(edge.get("if",{}))]
+				if entry.has("choice") and entry.choice != edge.id:
+					continue
+				text += "\n«%s»:" % edge.label
+				for key in edge.get("if",{}):
+					var expected = edge["if"][key]
+					if session.flags.has(key) and session.flags[key] == expected:
+						continue
+					var actual := JSON.stringify(session.flags[key]) if session.flags.has(key) else "не задано"
+					text += "\n  %s: нужно %s, сейчас %s" % [key,JSON.stringify(expected),actual]
 		if entry.kind == "loop":
 			text += "\nВнутри цикла состояний %d. Добавьте доступный выход." % entry.size
 	detail.text = text

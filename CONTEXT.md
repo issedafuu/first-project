@@ -9,7 +9,10 @@
 - Аудит: ближайший воспроизводимый маршрут к закрытому ответу по числу нарушенных условий и длине; недостижимая сцена различает отсутствие входов, закрытые переходы и недостижимые источники.
 - Замеры: оба маршрута, направления переходов, фактическое движение восьми слоёв; задержка до следующего тика не равна времени вывода кадра. Проверка tools/test_bench.py, сравнительный запуск tools/measure.py.
 Сюжет, ассеты, схема сохранений и авторские этапы не изменены. Windows GUI и E13 открыты. Ветка только для review.
-PASS Linux headless · 10614dbb8c4a9572
+
+## Review P3 · чтение с клавиатуры
+Page Down / Page Up прокручивают длинный текст с перекрытием в строку, не меняя фокус ответа и не делая выбор. Применяется в игре и отдельном проигрывателе, не в меню. Windows GUI не проверен.
+PASS Linux headless · a62e821f12db9be6
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 story · Ветвление и повторы — story.gd validate.gd editor/rule.gd tools/trace.gd → test test_rules test_save test_audit
 graph · Карточки и поиск — editor/editor.gd editor/document.gd editor/navigator.gd editor/writer.gd → test_editor test_navigation test_rules test_writer

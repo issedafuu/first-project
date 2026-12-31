@@ -253,6 +253,15 @@ func close_menu():
 			break
 
 func _input(event):
+	# Page keys move the reading viewport, not keyboard focus or the story.
+	if event is InputEventKey and event.pressed and event.keycode in [KEY_PAGEUP, KEY_PAGEDOWN] \
+			and not event.is_command_or_control_pressed() and not event.alt_pressed and not event.shift_pressed \
+			and is_visible_in_tree() and not menu and scroll and scroll.get_v_scroll_bar().is_visible_in_tree():
+		var bar := scroll.get_v_scroll_bar()
+		var step := maxi(1, int(bar.page) - line.get_line_height())
+		scroll.scroll_vertical += step if event.keycode == KEY_PAGEDOWN else -step
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and is_visible_in_tree() and not menu and line and line.visible_characters >= 0:
 		line.visible_characters = -1
 		get_viewport().set_input_as_handled()

@@ -190,6 +190,22 @@ func run():
 		await process_frame
 	assert(stage.scroll.get_v_scroll_bar().max_value > stage.scroll.size.y)
 	assert(stage.size.y <= 640)
+	# Page through a long line without moving focus onto an action or using a mouse.
+	var choice: Button = stage.box.get_child(2)
+	choice.grab_focus()
+	stage.scroll.scroll_vertical = 0
+	for key in [KEY_PAGEDOWN,KEY_PAGEUP]:
+		var paging := InputEventKey.new()
+		paging.keycode = key
+		paging.pressed = true
+		root.push_input(paging,true)
+		await process_frame
+		if key == KEY_PAGEDOWN and stage.scroll.scroll_vertical <= 0:
+			printerr("FAIL: Page Down did not scroll the long dialogue from the focused choice")
+			quit(1)
+			return
+		assert(stage.scroll.scroll_vertical == 0 if key == KEY_PAGEUP else stage.scroll.scroll_vertical < stage.scroll.size.y)
+		assert(choice.has_focus() and stage.story.history.is_empty())
 	assert(check_reading_continuity(stage))
 	stage.queue_free()
 	for file in DirAccess.get_files_at(dir):

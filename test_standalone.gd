@@ -48,6 +48,35 @@ func run():
 	assert(stage.line.visible_characters == 24)
 	stage.advance(0)
 	assert(stage.story.current == "b" and stage.line.text == "B")
+	# Real standalone viewport: paging must work with a selected answer, and
+	# modal/short pages must not forward those keys to the reading viewport.
+	stage.data = {"start":{"text":"Long line. ".repeat(600),"choices":[{"id":"one","label":"→","to":"b"}]},"b":{"text":"B"}}
+	stage.restart()
+	for i in 8:
+		await process_frame
+	var down := InputEventKey.new()
+	down.keycode = KEY_PAGEDOWN
+	down.pressed = true
+	root.push_input(down,true)
+	var offset: int = stage.scroll.scroll_vertical
+	assert(offset > 0 and offset < stage.scroll.size.y)
+	stage.open_menu(2)
+	root.push_input(down,true)
+	assert(stage.scroll.scroll_vertical == offset and stage.menu != null and stage.story.current == "start")
+	stage.menu.hide()
+	await process_frame
+	# Key repeat safely reaches the bottom without ever choosing the answer.
+	down.echo = true
+	for i in 200:
+		root.push_input(down,true)
+	var bar: VScrollBar = stage.scroll.get_v_scroll_bar()
+	assert(stage.scroll.scroll_vertical == roundi(bar.max_value - bar.page))
+	assert(stage.story.current == "start" and stage.box.get_child(2).has_focus())
+	stage.advance(0)
+	for i in 8:
+		await process_frame
+	root.push_input(down,true)
+	assert(stage.scroll.scroll_vertical == 0 and stage.story.current == "b")
 	stage.queue_free()
 	await process_frame
 	await create_timer(.35).timeout

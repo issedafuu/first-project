@@ -44,7 +44,7 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 		var normal := normals_buffer[i]
 		var kind := surfaces[i]
 		if kind == Surface.SKY:
-			image.set_pixel(x,y,Color.WHITE if mode == 1 else Color.BLACK)
+			image.set_pixel(x,y,Color(ambient,ambient,ambient) if mode == 1 else Color.BLACK)
 			continue
 		if mode == 4:
 			var strain := strain_buffer[i]
@@ -75,6 +75,7 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 				fill -= .07
 			elif kind == Surface.ROOM:
 				fill -= .18
+			fill *= ambient
 			fill -= .13*blocked/(255*energy)
 			# One diffuse floor bounce, modulated by hemisphere and height.
 			# The original ambient term is still present when both lamps are off.
@@ -85,7 +86,7 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 			if kind == Surface.EYE:
 				tone = .055
 			elif kind == Surface.CITY:
-				tone = .83+.14*(direct/energy if secondary else key)
+				tone = .83*ambient+.14*(direct/energy if secondary else key)
 			if relief:
 				tone = ink_tone(i,x,y,tone)
 			elif (x > 0 and outline(i,i-1)) or (y > 0 and outline(i,i-width)):
@@ -150,9 +151,9 @@ func ink_tone(i: int,x: int,y: int,tone: float) -> float:
 	var far_plane := smoothstep(2.5,10.0,depth[i])
 	var edge := (x>0 and outline(i,i-1)) or (y>0 and outline(i,i-width))
 	if kind == Surface.PANE:
-		return .48+.34*far_plane
+		return (.48+.34*far_plane)*ambient
 	if kind == Surface.CITY:
-		return .27+.46*far_plane if edge else .93+.05*far_plane
+		return (.27+.46*far_plane if edge else .93+.05*far_plane)*ambient
 	if edge:
 		return .045+.38*far_plane
 	var local_shade := contact(i,x,y)
@@ -169,7 +170,7 @@ func ink_tone(i: int,x: int,y: int,tone: float) -> float:
 			var run := (x+y*signf(n.x*n.y))*640.0/width
 			if fposmod(run,4.0) < .85 and fposmod((x-y)*640.0/width,19.0) < 11.0:
 				ink -= .20
-	return lerpf(clampf(ink,.04,1.0),.92,.30*far_plane)
+	return lerpf(clampf(ink,.04,1.0),.92*ambient,.30*far_plane)
 
 func visible_eyes() -> Dictionary:
 	return preload("res://editor/guide_marks.gd").visible(eye_ids,Vector2i(width,height))

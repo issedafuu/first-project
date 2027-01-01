@@ -41,7 +41,10 @@ func add_map(view: Renderer,stage: Dictionary,span: float,minimum: int):
 	source.geometric = true
 	source.depth_only = true
 	source.render(stage,clampi(view.width,minimum,960),view.panels)
-	maps.append({"map":source,"relative":source.camera*view.camera.inverse(),"step":span/source.height})
+	var step := span/source.height
+	var r := clampi(roundi(.22*spread/step),1,12)
+	maps.append({"map":source,"relative":source.camera*view.camera.inverse(),"step":step,"reach":r,
+		"cross":[Vector2i(r,0),Vector2i(-r,0),Vector2i(0,r),Vector2i(0,-r)]})
 
 func sample(i: int, pos: Vector3, n: Vector3, facet: Vector3) -> float:
 	var cosine := n.dot(direction)
@@ -75,8 +78,8 @@ func sample(i: int, pos: Vector3, n: Vector3, facet: Vector3) -> float:
 			# a disk scaled by angular size and separation. No blur across
 			# camera-space silhouettes. Reject coplanar receivers at grazing angles.
 			var dist := maxf(gap,0) if hit else 0.0
-			var reach := clampi(roundi(.22*spread/step),1,12)
-			for offset in [Vector2i(reach,0),Vector2i(-reach,0),Vector2i(0,reach),Vector2i(0,-reach)]:
+			var reach: int = m.reach
+			for offset: Vector2i in m.cross:
 				var x: int = u+offset.x
 				var y: int = v+offset.y
 				if x<0 or y<0 or x>=source.width or y>=source.height:

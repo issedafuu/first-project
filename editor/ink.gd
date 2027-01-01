@@ -1,6 +1,7 @@
 extends RefCounted
 
 # V1 is immutable: re-exports must still reproduce the original direction.
+const Stage = preload("res://editor/blocking.gd")
 const Guide = preload("res://editor/guide_marks.gd")
 const Proof = preload("res://editor/ink_proof.gd")
 const Probe = preload("res://editor/ink_probe.gd")
@@ -47,12 +48,17 @@ const LIGHT_BREAK := """Излом света · 1. Веди взгляд чер
 static func light_note(name: String) -> String:
 	return name+" — схема объёма. Перенеси сторону света и падающие тени на реальные формы. Не переноси геометрию манекена, ступени тона и техническую обводку."
 
-static func direction(version: int, plan: int, names: Array, city := false, exposure := 0) -> String:
+static func staged_lamps(job: Dictionary) -> bool:
+	return job.files.any(func(f): return f.has("lighting"))
+
+static func direction(version: int, plan: int, names: Array, city := false, exposure := 0, staged := false) -> String:
 	var detail: String = DIRECTIONS[plan]
 	if city:
 		detail = detail.trim_prefix("Оставь лицо светлым. ")+ "\n"+CITY
 		if exposure:
 			detail += "\n"+EXPOSURE[exposure]
+		if staged:
+			detail = detail.replace("Построй свет от одного источника.","Построй свет по источникам площадки.").replace("от единственного источника","от основного света схемы")
 	return "\n".join([TITLE+" · v%d · %s" % [version,PLANS[plan]],
 		"%s задаёт только тональные массы и перспективу пространства. %s задаёт только нажим пера, блики и штриховку." % names,
 		"Не заимствуй людей, лица, вещи, одежду, позы, текст или композицию из этих образцов. Геометрию бери из паспортов и постановки.",
@@ -78,7 +84,7 @@ static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int
 		return true
 	job.style_preset = ID
 	job.ink = {"version":version,"plan":plan,"city":true,"exposure":exposure}
-	lines.append(direction(version,plan,names,true,exposure))
+	lines.append(direction(version,plan,names,true,exposure,staged_lamps(job)))
 	if relief:
 		job.ink.relief = true
 		lines.append(LIGHT_BREAK)
@@ -87,6 +93,14 @@ static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int
 # Called after generic file validation. Style samples cannot double as faces,
 # garments or pose references, even if a different extension is used.
 static func valid_job(book: Dictionary, job: Dictionary) -> bool:
+	var lamps := 0
+	for file in job.files:
+		if file.has("lighting"):
+			lamps += 1
+			if file.get("slot")!=0 or file.get("view")!="Композиция" or not Stage.valid_light(file.lighting) or not job.prompt.contains(Stage.light_direction(file.lighting)):
+				return false
+	if lamps>1 or lamps!=job.prompt.count("Свет 3D-площадки · азимут от +Z к +X"):
+		return false
 	if job.has("ink_correction") and (not job.has("ink") or not job.ink_correction is String or not job.get("wardrobe_correction","") is String or not job.ink_correction.begins_with(FIX) or not job.prompt.ends_with(job.ink_correction+job.get("wardrobe_correction",""))):
 		return false
 	if not job.has("ink"):
@@ -143,7 +157,7 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 	var city = job.ink.get("city",false)
 	if not city is bool or typeof(exposure) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(exposure) or exposure != int(exposure) or exposure < 0 or exposure >= EXPOSURE.size() or (exposure and not city):
 		return false
-	if names.has("") or not job.prompt.contains(direction(v,plan,names,city,int(exposure))):
+	if names.has("") or not job.prompt.contains(direction(v,plan,names,city,int(exposure),staged_lamps(job))):
 		return false
 	for i in range(1,EXPOSURE.size()):
 		if i != exposure and job.prompt.contains("\n"+EXPOSURE[i]):

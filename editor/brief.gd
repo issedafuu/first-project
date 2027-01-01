@@ -324,6 +324,13 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			error = "Проверьте дополнительную иллюстрацию"
 			return {}
 		append_file(job,lines,extra,0)
+		if extra.has("lighting"):
+			const Stage = preload("res://editor/blocking.gd")
+			if not Stage.valid_light(extra.lighting) or not extra.has("figures"):
+				error = "Обновите источники света на площадке"
+				return {}
+			job.files.back().lighting = extra.lighting.duplicate(true)
+			lines.append(Stage.light_direction(extra.lighting))
 		if extra.has("light_guide") and data.get("ink_active",0):
 			if not valid_file(extra.light_guide) or not intact(extra.light_guide):
 				error = "Обновите световую схему на площадке"

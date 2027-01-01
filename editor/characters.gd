@@ -784,6 +784,8 @@ func receive_stage(ref: Dictionary, state: Dictionary):
 	clear_stage()
 	var model = preload("res://editor/blocking.gd")
 	ref.figures = []
+	if model.fields(state.get("view"),model.VIEW):
+		ref.lighting = model.light_snapshot(state)
 	if state.get("relief",false):
 		ref.relief = true
 	for a in state.actors:

@@ -22,6 +22,7 @@ const VIEW = {
 # Optional on v1 stages. The original source stays in view so existing
 # camera bookmarks and single-source workspaces can open the same shots.
 const LIGHT := {
+	"ambient":["Свет среды",0,1,.05,1],
 	"radius":["Радиус I, °",0,12,.25,0],
 	"bounce":["Отражение пола",0,1,.05,0],
 	"azimuth2":["Сторона II, °",-180,180,1,55],
@@ -40,11 +41,11 @@ static func set_light(state: Dictionary, i: int, phase := .5):
 			rig.merge({"radius":9,"bounce":.65},true)
 		1:
 			v.merge({"azimuth":-8,"altitude":5,"power":.85},true)
-			rig.merge({"radius":6,"bounce":.05,"azimuth2":124,"altitude2":42,"power2":.2,"radius2":2},true)
+			rig.merge({"ambient":.25,"radius":6,"bounce":.05,"azimuth2":124,"altitude2":42,"power2":.2,"radius2":2},true)
 		2:
 			var u := clampf(phase,0,1)
 			v.merge({"azimuth":-135,"altitude":42,"power":.15},true)
-			rig.merge({"radius":3,"bounce":.2,"azimuth2":roundi(lerpf(-78,78,u)),
+			rig.merge({"ambient":.3,"radius":3,"bounce":.2,"azimuth2":roundi(lerpf(-78,78,u)),
 				"altitude2":6,"power2":snappedf(.25+1.35*sin(PI*u),.05),"radius2":1},true)
 		_: return
 	state.light = rig
@@ -72,7 +73,7 @@ static func light_direction(rig: Dictionary) -> String:
 				title,rig["azimuth"+k],rig["altitude"+k],rig["power"+k],rig["radius"+k]])
 		else:
 			lines.append(title+" выключен.")
-	lines.append("Отражение от пола %.0f%%. Перенеси тени каждого включённого источника по схеме." % (100*rig.bounce))
+	lines.append("Свет среды %.0f%%. Отражение от пола %.0f%%. Перенеси тени каждого включённого источника по схеме." % [100*rig.ambient,100*rig.bounce])
 	return " ".join(lines)
 
 const BODY = {

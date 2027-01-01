@@ -436,6 +436,8 @@ func run():
 	stage.set_key(0)
 	assert(stage.volume_mode.selected==1 and stage.state.view.azimuth==162)
 	stage.focus(false)
+	stage.set_scenario(1)
+	var light = Brief.Ink.Stage.light_snapshot(stage.state)
 	stage.send()
 	await process_frame
 	assert(panel.extras.size()==1 and panel.extras[0].has("light_guide"))
@@ -444,6 +446,11 @@ func run():
 	panel.switch_ink(1)
 	panel.export_task(temp)
 	assert(panel.current_job().ink.plan == 2)
+	assert(panel.current_job().prompt.contains(Brief.Ink.Stage.light_direction(light)))
+	assert(not panel.current_job().prompt.contains("Построй свет от одного источника."))
+	var bad_light: Dictionary = panel.current_job().duplicate(true)
+	bad_light.files[1].lighting.power2 = .95
+	assert(not Brief.Ink.valid_job(panel.book.data,bad_light))
 	assert(panel.current_job().files[2].eyes["Охра"].size()==2)
 	assert(panel.current_job().prompt.contains(Brief.Ink.Guide.TITLE))
 	var wrong_eyes: Dictionary = panel.current_job().duplicate(true)

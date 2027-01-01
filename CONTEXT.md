@@ -1,9 +1,9 @@
 # Художественная постановка · T15/T16
-Текущая карточка — A03
+Текущая карточка — A04
 Ветка development/a03-a05 от 7112764. Разрешены A03–A05 по docs/A03-A05.md, без слияния в main до приёмки.
-A01–A02 готовы. A03.1 — исходные ±68° и ложная тень сферы измерены, см. docs/LIGHT_STUDY.md. Карты исправлены. test_volume и повторные замеры прошли. A03.2 — две карты на источник, полутень и отражение. test_lighting прошёл. Далее A03.3 — UI и задание. Команды python tools/context.py --art, --focus drape, --focus blocking, --verify.
+A01–A03 готовы. Исправлена точность теней и введены два источника, радиус, отражение, три сценария и сверка A/B. Проверки --focus drape и blocking, рендер и точные замеры в docs/LIGHT_STUDY.md. Далее A04.1 — исходные три ткани, углы камеры и локтя, замер рукавов в торсе. python tools/context.py --art, --focus drape, --verify.
 Эталоны не менять. Техника — --style, Вельм — --velm till и --velm jump. Лист шести видов остаётся пробой, в профиле вытянута шея. Windows и художественная приёмка отдельно. T12 готов, T13–14 отложены.
-PASS Linux headless · 9bb14f5e8001fb02
+PASS Linux headless · 47aa2f092f7f58df
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 drape · Физика ткани и объём — tools/light_study.gd editor/light_map.gd editor/guide_marks.gd editor/drape.gd editor/relief.gd editor/ink_probe.gd editor/blocking.gd editor/blocking_render.gd editor/volume.gd editor/blocking_dialog.gd editor/brief.gd editor/characters.gd → test_relief test_drape test_lighting test_volume test_ink test_blocking
 ink · Тушь и планы — tools/velm.py tools/test_velm.py assets/story_projects/velm/look.py assets/story_projects/velm/story.py assets/story_projects/velm/style/v1/boards.gd tools/ink_style.py tools/check_ink_style.gd editor/ink_style.gd editor/ink_planes.gd editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd → test_relief test_drape test_lighting test_volume test_ink test_identity test_identity_generation test_identity_review test_publish

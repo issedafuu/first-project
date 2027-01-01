@@ -179,6 +179,67 @@ func check_live_match(stage):
 	assert(not stage.eye_button.button_pressed and stage.state.view == Model.preset(0).view)
 	stage.apply_set(0)
 
+func check_light_controls(stage,base: String):
+	const Dialog = preload("res://editor/blocking_dialog.gd")
+	stage.apply_set(1)
+	var legacy: Dictionary = stage.state.duplicate(true)
+	assert(stage.swap_button.disabled and not legacy.has("light"))
+	stage.remember_light()
+	var pictures := []
+	for i in Model.SCENARIOS.size():
+		stage.set_scenario(i)
+		assert(stage.volume_mode.selected == 1 and Model.valid(stage.state,{}))
+		assert(stage.phase_box.visible == (i == 2))
+		var pass_result := Dialog.draw_preview(stage.state.duplicate(true),160,1,{},stage.revision)
+		var pixels: PackedByteArray = pass_result.image.get_data()
+		assert(not pictures.has(pixels))
+		pictures.append(pixels)
+		stage.install(pass_result)
+		var cursor := InputEventMouseMotion.new()
+		cursor.position = stage.preview.size*.5
+		stage.orbit(cursor)
+		assert(stage.info.text == pass_result.sample.inspect(Vector2i(80,45)))
+		stage.preview.mouse_exited.emit()
+		assert(stage.info.text == stage.status)
+	var serial: int = stage.revision
+	stage.light_phase.value = .95
+	assert(stage.revision == serial+1 and not stage.sample)
+	assert(Dialog.draw_preview(stage.state,160,1).image.get_data() != pictures.back())
+	stage.sliders.orbit.value = -24
+	stage.sliders.nod.value = -12
+	var moved: Dictionary = stage.state.duplicate(true)
+	stage.swap_button.pressed.emit()
+	legacy.view.orbit = -24.0
+	legacy.actors[0].nod = -12.0
+	assert(stage.state == legacy and not stage.phase_box.visible)
+	stage.swap_light()
+	assert(stage.state == moved and stage.phase_box.visible and is_equal_approx(stage.light_phase.value,.95))
+	assert(stage.save_stage())
+	var reopened := Dialog.new(stage.panel)
+	stage.add_child(reopened)
+	assert(reopened.phase_box.visible and is_equal_approx(reopened.light_phase.value,.95))
+	assert(reopened.swap_button.disabled and reopened.other_light.is_empty())
+	reopened.sliders.bounce.value = .65
+	reopened.recover_phase()
+	assert(not reopened.phase_box.visible and stage.state == moved)
+	reopened.free()
+	for key in Model.LIGHT:
+		var spec: Array = Model.LIGHT[key]
+		var next = spec[1] if stage.sliders[key].value == spec[2] else spec[2]
+		stage.sliders[key].value = next
+		assert(is_equal_approx(stage.state.light[key],next))
+	assert(not stage.phase_box.visible and stage.save_stage())
+	var saved: Dictionary = Brief.new(base).data.stages[stage.scene]
+	assert(Dialog.draw_preview(saved,160,1).image.get_data() == Dialog.draw_preview(stage.state,160,1).image.get_data())
+	stage.set_key(1)
+	assert(not stage.state.has("light"))
+	stage.set_scenario(0)
+	stage.reset_light()
+	assert(not stage.state.has("light") and stage.state.view.azimuth == Model.VIEW.azimuth[4])
+	assert(stage.state.actors == moved.actors and stage.state.view.orbit == -24)
+	stage.apply_set(0)
+	assert(stage.swap_button.disabled and stage.other_light.is_empty())
+
 func run():
 	geometry()
 	var temp := "user://blocking-"+Brief.uid()
@@ -342,6 +403,7 @@ func run():
 	assert(panel.book.data.stages.start.actors[0].key == panel.book.data.stages.next.actors[0].key)
 	assert(panel.book.data.stages.start.view == panel.book.data.stages.next.view)
 	assert(editor.doc.nodes == nodes)
+	check_light_controls(stage,base)
 	stage.hide()
 	await process_frame
 	panel.hide()

@@ -30,6 +30,8 @@ func _initialize():
 			if args:
 				assert(img.save_png(args[0].path_join(shot+str(angle)+".png")) == OK)
 			prev = v
+	if args:
+		comparison(args[0])
 	quit()
 
 # Regions in metres relative to the neutral head. Count only visible samples.
@@ -63,3 +65,23 @@ func regions(v: Volume):
 		var t: Vector3 = totals[key]
 		parts.append("%s %.1f (%d/%d)"%[key,t.y/t.x,t.z,t.x])
 	print(", ".join(parts))
+
+func comparison(folder: String):
+	var s := Model.fresh()
+	s.relief = true
+	s.set_id = 1
+	s.actors[0].fabric = Model.fabric_settings(1)
+	s.view.merge({"orbit":0,"elevation":0,"aim_y":1.48,"distance":1.45,"altitude":26},true)
+	var sheet := Image.create_empty(964,816,false,Image.FORMAT_RGB8)
+	sheet.fill(Color.WHITE)
+	var v := Volume.new()
+	for i in 6:
+		if i<2:
+			s.view.azimuth = -68 if i==0 else 68
+		else:
+			Model.set_light(s,mini(i-2,2),.2 if i==4 else .8)
+		var time := Time.get_ticks_usec()
+		var img := v.study(s,480,1,v.panels)
+		print("Cell ",i," ms=",roundi((Time.get_ticks_usec()-time)*.001)," MiB=",snappedf(OS.get_static_memory_usage()/1048576.,.1))
+		sheet.blit_rect(img,Rect2i(0,0,480,270),Vector2i(i%2*484,i/2*273))
+	assert(sheet.save_png(folder.path_join("light.png"))==OK)

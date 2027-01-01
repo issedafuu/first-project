@@ -13,6 +13,7 @@ var light: Vector3
 var power: float
 var rim := Vector3.ZERO
 var rim_power := 0.0
+var ambient := 1.0
 var reflected := 0.0
 var depth := PackedFloat32Array()
 var image: Image
@@ -55,6 +56,7 @@ func render(state: Dictionary, size := 640, shared := {}) -> Image:
 	light = Basis(Vector3.UP,deg_to_rad(view.azimuth))*Basis(Vector3.RIGHT,-deg_to_rad(view.altitude))*Vector3.BACK
 	power = view.power
 	var rig := Model.light_snapshot(state)
+	ambient = rig.ambient
 	rim_power = rig.power2
 	rim = Basis(Vector3.UP,deg_to_rad(rig.azimuth2))*Basis(Vector3.RIGHT,-deg_to_rad(rig.altitude2))*Vector3.BACK
 	reflected = rig.bounce*(power*light.y+rim_power*rim.y)
@@ -91,7 +93,7 @@ func render(state: Dictionary, size := 640, shared := {}) -> Image:
 	return image
 
 func shade(col: Color, normal: Vector3) -> Color:
-	var brightness := 0.34+0.12*normal.y+maxf(0,normal.dot(light))*power*0.78
+	var brightness := (0.34+0.12*normal.y)*ambient+maxf(0,normal.dot(light))*power*0.78
 	brightness += maxf(0,normal.dot(rim))*rim_power*.78+reflected*.35*(1-normal.y)
 	return (col*brightness+Color(0.035,0.045,0.071)).clamp()
 

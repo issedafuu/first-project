@@ -181,6 +181,82 @@ func check_release(publisher, projects, id, temp, item):
 	reader.queue_free()
 	await process_frame
 
+func check_character_style(panel, temp, projects, id, nodes, root_dir, publisher):
+	const Style = Brief.Ink.Style
+	var book: Brief = panel.book
+	var old := book.data.jobs.back().duplicate(true) as Dictionary
+	var count: int = book.data.ink_editions.size()
+	panel.pin_character_ink()
+	panel.pin_character_ink()
+	await process_frame
+	assert(book.data.ink_active == count+1 and book.data.ink_editions.size() == count+1,book.error)
+	assert(panel.ink_samples[2].texture and panel.size.x <= 1070 and panel.size.y <= 590)
+	assert(book.data.jobs.has(old) and Brief.Ink.valid_job(book.data,old))
+	var edition: Array = book.data.ink_editions.back()
+	assert(Style.matches(edition))
+	for plan in 4:
+		for light in 3:
+			var draft := book.build(id,"start","Проверка",panel.cast,[],0,false,plan,light)
+			assert(draft.get("style_preset") == Style.ID,book.error)
+			assert(draft.prompt.contains(Style.definition.plans[Style.PLANS[plan]]))
+			assert(draft.prompt.contains(Style.definition.light[Style.LIGHTS[light]]))
+			assert(not draft.prompt.contains(Brief.Ink.CITY))
+	panel.export_task(temp)
+	var job: Dictionary = panel.current_job()
+	assert(job.style_preset == Style.ID and job.ink.relief)
+	assert(job.prompt.contains(Style.definition.relief) and not job.prompt.contains(Brief.Ink.LIGHT_BREAK))
+	var out: String = panel.output
+	assert(FileAccess.get_file_as_string(out+"/prompt.txt") == job.prompt)
+	var manifest: Dictionary = Projects.Storage.read(out+"/manifest.json")
+	for i in 3:
+		var file: Dictionary = manifest.files[i-3]
+		assert(file.file == edition[i] and file.reference_role == Style.definition.references[i].role)
+		assert(FileAccess.get_sha256(out.path_join(file.name)) == Style.definition.references[i].sha256)
+	for change in ["missing","order","role","rules","plan","style","duplicate","light"]:
+		var bad: Dictionary = book.data.duplicate(true)
+		var bad_job: Dictionary = bad.jobs.back()
+		match change:
+			"missing": bad_job.files.pop_back()
+			"order": bad.ink_editions.back().reverse()
+			"role": bad_job.files[-1].reference_role = "ink_space"
+			"rules": bad_job.prompt = bad_job.prompt.replace(Style.definition.rules[1],"")
+			"plan": bad_job.ink.plan = 0
+			"style": bad_job.style_preset = Brief.Ink.ID
+			"duplicate": bad_job.files[0].file = edition[2]
+			"light": bad_job.ink.exposure = 0
+		assert(not Brief.valid(bad),change)
+	panel.submit(temp+"/3.png")
+	var dialog = panel.inspect_ink()
+	while dialog.worker.is_started():
+		await process_frame
+	assert(dialog.metrics.size() == 4 and dialog.controls.size() == 6)
+	assert(dialog.size.x <= 1070 and dialog.size.y <= 590)
+	for menu in dialog.controls:
+		menu.select(1)
+	dialog.controls[3].select(2)
+	dialog.commit()
+	await process_frame
+	panel.retry_job(temp)
+	var retry: Dictionary = panel.current_job()
+	assert(retry.id != job.id and retry.style_preset == Style.ID)
+	assert(retry.files.slice(-4,-1) == job.files.slice(-3) and retry.files.back().view == "Исправляемый кадр")
+	assert(retry.prompt.count(Style.ID) == 1 and retry.ink_correction.contains(Brief.Ink.CHECKS[3]))
+	panel.switch_ink(1)
+	assert(not panel.ink_samples[2].texture)
+	panel.switch_ink(count+1)
+	var copy := projects.send(temp,"Style",nodes,root_dir) as String
+	var received := projects.receive(copy+"/project.json") as String
+	assert(not received.is_empty())
+	var other := Brief.new(projects.folder_for(received))
+	assert(other.data.jobs.back().prompt == retry.prompt)
+	var release := publisher.publish(temp,projects,received,nodes) as String
+	assert(not release.is_empty() and DirAccess.get_directories_at(release+"/novel").is_empty())
+	for file in edition:
+		assert(other.intact(file))
+	assert(DirAccess.remove_absolute(other.folder.path_join(edition[2])) == OK)
+	assert(other.build(received,"start","Test",panel.cast).is_empty())
+	assert(not projects.send(temp,"Missing",nodes,other.root))
+
 func run():
 	measure()
 	var temp := "user://ink-"+Brief.uid()
@@ -305,6 +381,8 @@ func run():
 	await process_frame
 	assert(panel.extras.size()==1 and panel.extras[0].has("light_guide"))
 	panel.goal.text = "Кадр"
+	await check_character_style(panel,temp,projects,id,nodes,root_dir,publisher)
+	panel.switch_ink(1)
 	panel.export_task(temp)
 	assert(panel.current_job().ink.plan == 2)
 	assert(panel.current_job().files[2].eyes["Охра"].size()==2)
@@ -383,7 +461,7 @@ func run():
 	panel.set_ink_sample(a,0)
 	panel.set_ink_sample(temp+"/2.png",1)
 	panel.pin_ink()
-	assert(panel.book.data.ink_active == 3)
+	assert(panel.book.data.ink_active == 4)
 	await check_reopen(panel,original)
 	panel.switch_ink(1)
 	for invalid_regions in [[],{"other":[0,0,1,1]},{"near":[0,0,1,1.1]},{"focus":[0,0,0,1]},

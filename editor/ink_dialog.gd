@@ -22,7 +22,8 @@ func _init(owner_panel, candidate: Dictionary):
 	panel = owner_panel
 	entry = candidate
 	job = panel.current_job()
-	title = "%s · v%d · %s" % [Ink.TITLE,job.ink.version,Ink.PLANS[int(job.ink.plan)]]
+	var label_text: String = Ink.Style.definition.title if job.style_preset == Ink.Style.ID else Ink.TITLE
+	title = "%s · v%d · %s" % [label_text,job.ink.version,Ink.PLANS[int(job.ink.plan)]]
 	title += " · "+Ink.LIGHT_LABELS[int(job.ink.get("exposure",0))]
 	dialog_hide_on_ok = false
 	var pending: bool = entry.state == "pending"
@@ -40,9 +41,9 @@ func _init(owner_panel, candidate: Dictionary):
 	var files: Array = panel.book.data.ink_editions[int(job.ink.version)-1].duplicate()
 	files.insert(1,entry.file)
 	var pictures := []
-	for i in 3:
+	for i in files.size():
 		var col = panel.column(columns)
-		panel.caption(col,["Пространство","Кандидат","Перо"][i])
+		panel.caption(col,["Пространство","Кандидат","Перо","Диалог"][i])
 		var sample := TextureRect.new()
 		panel.picture(col,sample)
 		sample.custom_minimum_size.y = 235
@@ -82,7 +83,7 @@ func _init(owner_panel, candidate: Dictionary):
 	error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	error.modulate = Color("efbd83")
 	body.add_child(error)
-	if pictures.size() != 3:
+	if pictures.size() != files.size():
 		error.text = "Один из рисунков недоступен. Восстановите точную копию."
 		get_ok_button().disabled = pending
 		for label in metrics:
@@ -136,6 +137,9 @@ func display(values: Array):
 	for i in values.size():
 		metrics[i].text = Proof.describe(values[i])
 	var hints := Proof.hints(values[1],values[0],values[2],int(job.ink.get("exposure",0)),int(job.ink.plan))
+	if job.style_preset == Ink.Style.ID and hints.is_empty():
+		advice.text = "Сверьте веко, щёку и волосы с «Пером», профиль и разные лица с «Диалогом». Нажмите на рисунок для увеличения."
+		return
 	advice.text = " ".join(hints) if hints else "Сверьте рисунок вручную. В «Планах» можно сравнить участки внутри кадра."
 
 func _process(_delta):

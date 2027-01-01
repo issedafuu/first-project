@@ -362,7 +362,7 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 					return {}
 				lines.append("%s — персонаж №%d." % [figure.color,slots[0]])
 	if not Ink.bind_job(self,job,lines,ink_plan,exposure,extras.any(func(e): return e.get("relief",false) == true and e.has("figures"))):
-		error = "Проверьте план и оба закреплённых образца туши"
+		error = "Проверьте план и закреплённые образцы туши"
 		return {}
 	lines.append("\nПроверка результата: сравни каждое лицо и возраст с основным эталоном его номера, затем ракурс, позу, одежду и свет; в спорном случае нужен новый вариант.")
 	job.prompt = "\n".join(lines)
@@ -663,7 +663,7 @@ func review(id: String, accepted: bool, notes: String) -> bool:
 			return save(next)
 		var job := job_by_id(item.job)
 		if job.has("ink") and (not Ink.ready(item,job) or not ink_intact(job,item)):
-			error = "Сверьте рисунок с обоими образцами туши и устраните замечания"
+			error = "Сверьте рисунок с образцами туши и устраните замечания"
 			return false
 		for i in job.cast.size():
 			var role: Dictionary = job.cast[i]

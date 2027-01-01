@@ -39,6 +39,14 @@ def stage(folder, player=False):
                 continue
             if p.suffix in {".tscn", ".gd"}:
                 files.append(p.relative_to(ROOT).as_posix())
+    if not player:
+        if __package__:
+            from .ink_style import verified
+        else:
+            from ink_style import verified
+        style = verified(ROOT / "art/ink_v1")
+        files.append("art/ink_v1/style.json")
+        files.extend("art/ink_v1/" + ref["file"] for ref in style["references"])
     for name in files:
         dest = folder / name
         dest.parent.mkdir(exist_ok=True, parents=True)
@@ -46,6 +54,14 @@ def stage(folder, player=False):
         if source.is_symlink() or ROOT not in source.resolve().parents:
             raise ValueError(f"Unexpected link {name}")
         shutil.copyfile(source, dest)
+        if name.endswith(".png"):
+            # Attach the original bytes from the pack, never a recompressed texture.
+            Path(str(dest)+".import").write_text('[remap]\n\nimporter="keep"\n', encoding="utf8")
+    if not player:
+        preset = folder/"export_presets.cfg"
+        settings = preset.read_text(encoding="utf8").replace('include_filter="demo.json"',
+            'include_filter="demo.json,art/ink_v1/*.png,art/ink_v1/style.json"')
+        preset.write_text(settings, encoding="utf8")
     if player:
         project = folder/"project.godot"
         settings = project.read_text(encoding="utf8").replace("res://main.tscn", "res://reader/standalone.tscn")
@@ -79,6 +95,7 @@ def verify_files(folder, files, name="NovelEngine"):
                 ".godot/global_script_class_cache.cfg"}
     if "demo.json" in files:
         expected.add("demo.json")
+        expected.update(src for src in files if src.startswith("art/ink_v1/"))
     for src in files:
         if src.endswith(".gd") and not src.startswith("tools/"):
             expected.update([src+"c", src+".remap"])

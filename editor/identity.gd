@@ -151,8 +151,9 @@ static func valid(book) -> bool:
 	if not Ink.valid_bank(book):
 		return false
 	for pair in book.get("ink_editions",[]):
-		if not valid_file(pair[0]) or not valid_file(pair[1]):
-			return false
+		for path in pair:
+			if not valid_file(path):
+				return false
 	var jobs := {}
 	for job in book.jobs:
 		if not job is Dictionary or not hex(job.get("id"),32) or jobs.has(job.id):
@@ -327,13 +328,32 @@ func set_ink(version: int) -> bool:
 	next.ink_active = version
 	return save(next)
 
+func pin_character_ink() -> bool:
+	var paths := []
+	if Ink.Style.definition.is_empty():
+		error = "Не удалось проверить правила почерка"
+		return false
+	for ref in Ink.Style.definition.references:
+		var path: String = Ink.Style.ROOT+ref.file
+		if FileAccess.get_sha256(path) != ref.sha256:
+			error = "Восстановите образец "+ref.file
+			return false
+		paths.append(path)
+	return _pin_edition(paths)
+
 func pin_ink(space_path: String, pen_path: String) -> bool:
+	return _pin_edition([space_path,pen_path])
+
+func _pin_edition(paths: Array) -> bool:
 	var pair := []
-	for path in [space_path,pen_path]:
+	for path in paths:
 		var ref := attach(path,"Стиль")
 		if ref.is_empty():
 			return false
 		pair.append(ref.file)
+	if pair.size() == 3 and not Ink.Style.matches(pair):
+		error = "Изменён образец почерка"
+		return false
 	if pair[0].get_basename() == pair[1].get_basename():
 		error = "Нужны два разных образца для пространства и пера"
 		return false

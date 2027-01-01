@@ -6,7 +6,8 @@ const Proof = preload("res://editor/ink_proof.gd")
 const Probe = preload("res://editor/ink_probe.gd")
 const ID := "ink-city-v1"
 const TITLE := "Тушь · Город и линия"
-const TAGS := ["ink_space","ink_pen"]
+const Style = preload("res://editor/ink_style.gd")
+const TAGS := ["ink_space","ink_pen","ink_people"]
 const PLANS := ["Средний план","Общий план","Крупный план","Деталь"]
 const DIRECTIONS := [
 	"Сохрани читаемую позу и силуэт. Окантовки, швы и короткие заломы выходят из точек натяжения. Не дроби всю ткань штрихом.",
@@ -26,6 +27,8 @@ static func valid_bank(book: Dictionary) -> bool:
 	if not bank is Array or typeof(active) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(active) or int(active) != active or active < 0 or active > bank.size():
 		return false
 	for pair in bank:
+		if pair is Array and Style.matches(pair):
+			continue
 		if not pair is Array or pair.size() != 2 or not pair[0] is String or not pair[1] is String or pair[0].get_basename() == pair[1].get_basename():
 			return false
 	return true
@@ -62,11 +65,17 @@ static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int
 	if exposure < 0 or exposure >= EXPOSURE.size() or plan < 0 or plan >= PLANS.size() or job.style or job.has("style_preset"):
 		return false
 	var names := []
-	for i in 2:
-		var file: String = owner.data.ink_editions[version-1][i]
+	var edition: Array = owner.data.ink_editions[version-1]
+	for i in edition.size():
+		var file: String = edition[i]
 		if not owner.intact(file):
 			return false
 		names.append(owner.append_file(job,lines,{"file":file,"view":"Стиль"},0,TAGS[i]))
+	if Style.matches(edition):
+		job.style_preset = Style.ID
+		job.ink = {"version":version,"plan":plan,"exposure":exposure,"relief":relief}
+		lines.append(Style.direction(version,names,plan,exposure,relief))
+		return true
 	job.style_preset = ID
 	job.ink = {"version":version,"plan":plan,"city":true,"exposure":exposure}
 	lines.append(direction(version,plan,names,true,exposure))
@@ -75,14 +84,14 @@ static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int
 		lines.append(LIGHT_BREAK)
 	return true
 
-# Called after generic file validation. The two samples cannot double as faces,
+# Called after generic file validation. Style samples cannot double as faces,
 # garments or pose references, even if a different extension is used.
 static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 	if job.has("ink_correction") and (not job.has("ink") or not job.ink_correction is String or not job.get("wardrobe_correction","") is String or not job.ink_correction.begins_with(FIX) or not job.prompt.ends_with(job.ink_correction+job.get("wardrobe_correction",""))):
 		return false
 	if not job.has("ink"):
-		return job.get("style_preset") != ID and not job.files.any(func(f): return f.has("eyes") or f.get("reference_role") in TAGS)
-	if job.get("style_preset") != ID or job.get("style",0) or not job.ink is Dictionary:
+		return job.get("style_preset") not in [ID,Style.ID] and not job.files.any(func(f): return f.has("eyes") or f.get("reference_role") in TAGS)
+	if job.get("style",0) or not job.ink is Dictionary:
 		return false
 	for field in ["version","plan"]:
 		var x = job.ink.get(field)
@@ -93,7 +102,12 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 	if v <= 0 or v > book.get("ink_editions",[]).size() or plan < 0 or plan >= PLANS.size():
 		return false
 	var pair: Array = book.ink_editions[v-1]
-	var names := ["",""]
+	var anchored := Style.matches(pair)
+	if job.get("style_preset") != (Style.ID if anchored else ID):
+		return false
+	var names := ["","",""] if anchored else ["",""]
+	var hashes := pair.map(func(path): return path.get_basename())
+	var seen := 0
 	var has_marks := false
 	for ref in job.files:
 		if ref.has("eyes"):
@@ -104,13 +118,25 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 			return false
 		var i := TAGS.find(ref.get("reference_role"))
 		if i >= 0:
-			if ref.slot != 0 or ref.view != "Стиль" or names[i] or ref.file != pair[i]:
+			if i >= pair.size() or (anchored and i != seen) or ref.slot != 0 or ref.view != "Стиль" or names[i] or ref.file != pair[i]:
 				return false
 			names[i] = ref.name
-		elif ref.view == "Стиль" or ref.sha256 in [pair[0].get_basename(),pair[1].get_basename()]:
+			seen += 1
+		elif ref.view == "Стиль" or ref.sha256 in hashes:
 			return false
 	if has_marks != job.prompt.contains(Guide.TITLE) or (has_marks and not job.ink.get("relief",false)):
 		return false
+	if anchored:
+		var light = job.ink.get("exposure")
+		if typeof(light) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(light) or int(light) != light or light < 0 or light >= LIGHT_LABELS.size():
+			return false
+		if names.has("") or not job.ink.get("relief") is bool or job.ink.has("city"):
+			return false
+		if job.prompt.contains(LIGHT_BREAK) or job.prompt.contains(CITY) or job.prompt.count(Style.ID) != 1:
+			return false
+		if job.ink.relief != job.prompt.contains(Style.definition.relief):
+			return false
+		return job.prompt.contains(Style.direction(v,names,plan,int(light),job.ink.relief))
 	if not job.ink.get("relief",false) is bool or job.ink.get("relief",false) != job.prompt.contains(LIGHT_BREAK):
 		return false
 	var exposure = job.ink.get("exposure",0)

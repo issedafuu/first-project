@@ -48,7 +48,7 @@ var prompt := TextEdit.new()
 var ink_version := OptionButton.new()
 var ink_plan := OptionButton.new()
 var ink_light := OptionButton.new()
-var ink_samples := [TextureRect.new(),TextureRect.new()]
+var ink_samples := [TextureRect.new(),TextureRect.new(),TextureRect.new()]
 var ink_files := ["",""]
 var ink_pin: Button
 var ink_button: Button
@@ -415,7 +415,13 @@ func design_page(row):
 		var col = column(pair)
 		host.action(col,["1 · Пространство…","2 · Перо…"][i],pick_ink.bind(i))
 		picture(col,ink_samples[i])
-	ink_pin = host.action(right,"Закрепить оба образца за проектом",pin_ink)
+	var third = column(pair)
+	caption(third,"3 · Диалог")
+	picture(third,ink_samples[2])
+	third.hide()
+	var actions = line(right)
+	host.action(actions,"Почерк героев · 1",pin_character_ink).tooltip_text = "Закрепить три одобренных образца и правила рисовки. Прежние версии сохранятся."
+	ink_pin = host.action(actions,"Закрепить свою пару",pin_ink)
 	ink_pin.tooltip_text = "Для новых заданий Studio приложит оба файла. Они войдут в копию для соавтора. Для читателя сохраняется только готовая иллюстрация."
 	for plan in Brief.Ink.PLANS:
 		ink_plan.add_item(plan)
@@ -434,6 +440,13 @@ func set_ink_sample(path: String, i: int):
 	ink_files[i] = path
 	ink_samples[i].texture = ImageTexture.create_from_image(img)
 	ink_pin.disabled = ink_files.has("")
+
+func pin_character_ink():
+	if not book.pin_character_ink():
+		message(book.error)
+		return
+	fill_styles()
+	message("Почерк героев · 1 закреплён. Три образца войдут в новые задания.")
 
 func pin_ink():
 	if not book.pin_ink(ink_files[0],ink_files[1]):
@@ -455,15 +468,21 @@ func fill_ink():
 	ink_version.clear()
 	ink_version.add_item("Свободный выбор стиля")
 	for i in book.data.get("ink_editions",[]).size():
-		ink_version.add_item("Закреплено · Тушь v%d" % (i+1))
+		var title_text := "Почерк героев · 1" if Brief.Ink.Style.matches(book.data.ink_editions[i]) else "Тушь"
+		ink_version.add_item("Закреплено · %s · v%d" % [title_text,i+1])
 	ink_version.select(active)
 	ink_plan.visible = active > 0
 	ink_light.visible = active > 0
 	style.disabled = active > 0
 	if active:
-		style.add_item("Тушь v%d · закреплено" % active)
+		style.add_item(ink_version.get_item_text(active))
 		style.select(style.item_count-1)
 	ink_pin.disabled = true
+	var anchored := active > 0 and Brief.Ink.Style.matches(book.data.ink_editions[active-1])
+	ink_samples[2].get_parent().visible = anchored
+	ink_samples[2].texture = null
+	if anchored:
+		load_image(ink_samples[2],book.data.ink_editions[active-1][2])
 	for i in 2:
 		ink_samples[i].texture = null
 		ink_files[i] = ""

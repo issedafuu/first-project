@@ -5,6 +5,7 @@ const Stage = preload("res://editor/blocking.gd")
 const Probe = preload("res://editor/ink_probe.gd")
 
 func _initialize():
+	check_shadow_maps()
 	var room := Stage.preset(1)
 	room.view.azimuth = 162
 	room.view.altitude = 24
@@ -54,3 +55,37 @@ func _initialize():
 		assert(not Probe.valid(invalid))
 	print("PASS volume")
 	quit()
+
+# At 32 m the ordinary discriminant loses millimetres. A small isolated
+# sphere must not grow into a square or stamp a halo onto its receiver.
+class Bead extends "res://editor/blocking_render.gd":
+	func setting(_id: int):
+		ellipsoid(Vector3(0,1.5,0),Vector3.ONE*.01,Color.WHITE)
+
+func check_shadow_maps():
+	var beam := Stage.fresh()
+	beam.actors.clear()
+	beam.view.merge({"orbit":0,"elevation":0,"distance":32.0,"fov":rad_to_deg(2*atan(.4/64.0)),"aim_y":1.5},true)
+	var bead := Bead.new()
+	bead.depth_only = true
+	bead.render(beam,640)
+	for y in range(169,191):
+		for x in range(309,331):
+			var delta := Vector2(x+.5-320,y+.5-180)*.4/360
+			assert((bead.depth[y*640+x]<1e6)==(delta.length()<.01))
+
+	# The near shadow camera can actually be *behind* this wall at grazing
+	# incidence, even though the directional source is above the front side.
+	var wall := Stage.fresh()
+	wall.actors[0].x = -3
+	wall.set_id = 1
+	wall.view.merge({"orbit":0,"elevation":0,"distance":6.0,"aim_z":-3.45,"fov":22,"aim_y":1.5,"aim_x":2.0,"altitude":18},true)
+	for angle in [86,88]:
+		wall.view.azimuth = angle
+		assert(Stage.valid(wall,{}))
+		var v := Volume.new()
+		v.study(wall,320,1)
+		for y in range(60,120):
+			for x in range(135,185):
+				var i := y*320+x
+				assert(v.surfaces[i]==Volume.Surface.ROOM and v.shadow[i]==0)

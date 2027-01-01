@@ -31,7 +31,7 @@ const Relief = preload("res://editor/relief.gd")
 var relief := false
 var eye_ids := PackedByteArray()
 var eye_id := 0
-var geometric_light := PackedFloat32Array()
+var facets := PackedVector3Array()
 const Drape = preload("res://editor/drape.gd")
 var panels := {}
 var strain_buffer := PackedFloat32Array()
@@ -61,8 +61,8 @@ func render(state: Dictionary, size := 640, shared := {}) -> Image:
 		surfaces.fill(Surface.SKY)
 		eye_ids.resize(depth.size())
 		eye_ids.fill(0)
-		geometric_light.resize(depth.size())
-		geometric_light.fill(1.0)
+		facets.resize(depth.size())
+		facets.fill(Vector3.ZERO)
 		strain_buffer.resize(depth.size())
 		strain_buffer.fill(-10.0)
 	local = Transform3D.IDENTITY
@@ -112,7 +112,9 @@ func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDE
 		for x in range(x0,x1):
 			var a := ray.length_squared()
 			var b := o.dot(ray)
-			var det := b*b-a*c
+			# At 32–96 m b² and ac round to the same float32 value for small
+			# casters. Lagrange's identity keeps the impact parameter local.
+			var det := a-o.cross(ray).length_squared() if depth_only else b*b-a*c
 			if det >= 0:
 				var t := (-b-sqrt(det))/a
 				if t > NEAR and t < depth[offset+x]:
@@ -124,7 +126,7 @@ func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDE
 						normals_buffer[offset+x] = normal
 						surfaces[offset+x] = surface
 						eye_ids[offset+x] = eye_id
-						geometric_light[offset+x] = 1.0
+						facets[offset+x] = normal
 						strain_buffer[offset+x] = -10.0
 			ray += dx
 
@@ -166,7 +168,7 @@ func triangle(a: Vector3,b: Vector3,c: Vector3,col: Color):
 						normals_buffer[idx] = normal
 						surfaces[idx] = surface
 						eye_ids[idx] = 0
-						geometric_light[idx] = plane_normal.dot(light) if smooth_facet else 1.0
+						facets[idx] = plane_normal
 						strain_buffer[idx] = strain_value
 			idx += 1
 			s += ds

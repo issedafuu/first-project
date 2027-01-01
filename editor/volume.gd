@@ -78,14 +78,14 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 			var dot := normal.dot(light)
 			# Use the actual triangle slope for shadow bias, not its smooth
 			# shading normal. Otherwise grazing light stripes a flat panel.
-			var incidence := geometric_light[i]
+			var incidence := facets[i].dot(light)
 			var key := maxf(0,dot)
 			if key > 0.0 and incidence > 0.0:
 				var pos := Vector3((x+.5-width*.5)*d/lens,(height*.5-y-.5)*d/lens,-d)
-				var slope := .60+.88/maxf(.025,minf(key,incidence))
-				shadow[i] = occlusion(source,relative*pos,bias*slope)
+				var slope := minf(key,incidence)
+				shadow[i] = slope_occlusion(source,relative*pos,bias,facets[i],slope)
 				if shadow[i] == 3:
-					shadow[i] = occlusion(room,room_relative*pos,room_bias*slope)
+					shadow[i] = slope_occlusion(room,room_relative*pos,room_bias,facets[i],slope,true)
 				if shadow[i] == 2:
 					key = 0.0
 			else:
@@ -114,6 +114,14 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 				tone = .38 if kind == Surface.CITY else .07
 		image.set_pixel(x,y,Color(tone,tone,tone))
 	return image
+
+# Our shadow lens is long, but not orthographic. Near the edge it
+# can even see the wrong side of a wall. Retry in the wider map.
+static func slope_occlusion(source: Renderer, point: Vector3, bias: float, normal: Vector3, incidence: float, last := false) -> int:
+	var cosine := (source.camera.basis*normal).dot(-point.normalized())
+	if cosine <= .0001:
+		return 0 if last else 3
+	return occlusion(source,point,bias*(.60+.88/maxf(.001,minf(incidence,cosine))))
 
 static func occlusion(source: Renderer, point: Vector3, bias: float) -> int:
 	var uv := source.project(point)

@@ -4,6 +4,7 @@ extends SceneTree
 # per landmark pair in map order. Legacy single-pair calls remain valid.
 const P = preload("res://editor/pocherk.gd")
 const Session = preload("res://editor/pocherk_session.gd")
+const Portable = preload("res://editor/pocherk_portable.gd")
 const Store = preload("res://storage.gd")
 
 func _initialize():
@@ -27,11 +28,15 @@ static func run(args: PackedStringArray) -> Dictionary:
 		return {"error":"Map and source do not match"}
 	var source:=Image.load_from_file(args[1])
 	var target:=Image.load_from_file(args[2])
-	if not source or not target or not P.valid(record.get("map"),source.get_size()):
+	if not source or not target:
 		return {"error":"Check map and images"}
+	var decoded:=Portable.unpack(record,digest,source.get_size())
+	if not decoded:
+		return {"error":"Check map, source angle and images"}
 	if digest!=FileAccess.get_sha256(args[1]) or candidate!=FileAccess.get_sha256(args[2]):
 		return {"error":"Input changed during read"}
-	var map: Dictionary=record.map
+	var map: Dictionary=decoded.map
+	var source_angle: Dictionary=decoded.get("angle",{})
 	var groups:=P.frames(map)
 	var pairs:={}
 	var records:={}
@@ -58,10 +63,18 @@ static func run(args: PackedStringArray) -> Dictionary:
 				return {"error":"Check target anchors"}
 			pairs[n]=points
 	var report: Dictionary={"version":map.version,"source":digest,"target":candidate,"results":[]}
-	# The exported map lacks a signed source angle and intended wardrobe.
-	# Never treat the observer's target angle as requested or compatible.
+	# Source-angle provenance must come from the map, never from a requested
+	# angle. Target yaw is available only in the user-observation session.
+	var compatibility:=Portable.compatibility(source_angle.get("yaw"),observed_yaw)
+	if source_angle:
+		report.source_angle=source_angle
 	if observed_yaw!=null:
 		report.observed_yaw=observed_yaw
+	if source_angle and observed_yaw!=null:
+		report.angle_compatibility=compatibility
+	elif source_angle:
+		report.angle_compatibility="unverified: observed target angle unavailable"
+	elif observed_yaw!=null:
 		report.angle_compatibility="unverified: signed source angle unavailable"
 	report.anchors=pairs.get(0,[]) if map.version==1 else Session.pack(map,digest,candidate,pairs,{}).anchors
 	if not owner_regions.is_empty():
@@ -70,7 +83,15 @@ static func run(args: PackedStringArray) -> Dictionary:
 		var line:Dictionary=map.guides[i]
 		var n:=P.frame_index(line)
 		var match_info:Dictionary=records.get(i,{})
-		if match_info.get("status")=="manual":
+		if line.kind=="Лицо" and compatibility=="incompatible":
+			# Retain an explicit visibility declaration, but do not infer geometry
+			# or advise a repair in an incompatible head view.
+			if Session.is_visibility(match_info.get("status","")):
+				match_info={"status":match_info.status,"observation":"manual"}
+			else:
+				match_info={"status":"incompatible_angle"}
+			match_info.angle_compatibility="incompatible"
+		elif match_info.get("status")=="manual":
 			match_info.measurement=P.compare(groups[n].base,pairs[n],line.points,match_info.points)
 		elif Session.is_visibility(match_info.get("status","")):
 			# The reviewer chose a visibility state, so no search or geometry.

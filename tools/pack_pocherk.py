@@ -9,7 +9,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = (
     "storage", "editor/face", "editor/multiview", "editor/skin", "editor/blocking", "editor/face_canvas", "editor/pocherk", "editor/pocherk_book",
-    "editor/pocherk_session", "editor/pocherk_dialog", "editor/pocherk_review", "tools/pocherk", "tools/pocherk_lab",
+    "editor/pocherk_session", "editor/pocherk_portable", "editor/pocherk_dialog", "editor/pocherk_review", "tools/pocherk", "tools/pocherk_lab",
 )
 PROJECT = """config_version=5
 [application]
@@ -47,6 +47,7 @@ def smoke(folder):
                          ("test_pocherk_frames.gd", "PASS pocherk frames"),
                          ("test_pocherk_owner.gd", "PASS pocherk owner"),
                          ("test_pocherk_visibility.gd", "PASS pocherk visibility"),
+                         ("test_pocherk_portable.gd", "PASS pocherk portable"),
                          (None, "Godot Engine")]:
         args = ["godot", "--headless"]
         if test:

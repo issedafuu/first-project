@@ -5,6 +5,7 @@ const Maps = preload("res://editor/pocherk_book.gd")
 const Canvas = preload("res://editor/face_canvas.gd")
 const Store = preload("res://storage.gd")
 const Session = preload("res://editor/pocherk_session.gd")
+const Portable = preload("res://editor/pocherk_portable.gd")
 const STATUS = {"outside_owner":"За пределами области владельца","displaced":"Совпадение далеко от прогноза","occluded":"Не видно (перекрыта)","out_of_frame":"За кадром (отмечено)","expected_missing":"Ожидалась, но не нарисована","unknown":"Видимость неизвестна","removed":"Снята (отмечено)","unverified":"Нет обратного совпадения","inconsistent":"Обратный поиск не совпал","section":"По краям","outside":"За границами кадра","size":"Нужна ручная сверка размера","texture":"Нет контрастного образца","weak":"Слабое совпадение","ambiguous":"Несколько совпадений","limit":"На границе поиска","anchors":"Проверьте опоры","hidden":"Другой комплект или вещь скрыта","suggested":"Подсказка","manual":"Вручную"}
 var panel
 var standalone := false
@@ -294,21 +295,38 @@ func group_id(i: int) -> int:
 func observed_yaw():
 	return observed_angle.value if observed_known.button_pressed else null
 
+func source_yaw():
+	return entry.get("angle",{}).get("yaw")
+
+func face_compatibility() -> String:
+	return Portable.compatibility(source_yaw(),observed_yaw())
+
+func angle_excluded(i:int) -> bool:
+	return i>=0 and i<list.item_count and entry.map.guides[i].kind=="Лицо" and not Portable.face_compatible(source_yaw(),observed_yaw())
+
 func refresh_angle_info():
 	var observed=observed_yaw()
+	var observed_text: String="%+.1f°" % observed if observed!=null else "не указан"
 	if standalone:
-		angle_info.text="Ракурс эталона не записан · наблюдаем: %s" % ("%+.1f°" % observed if observed!=null else "не указан")
-		angle_info.tooltip_text=angle_info.text+" · Сходство ракурсов требует ручной проверки."
-		return
-	var requested=Maps.requested_yaw(role)
-	angle_info.text="%s · запрошен: %s · наблюдаем: %s" % [Maps.angle_label(entry), "%+.1f°" % requested if requested!=null else "не указан", "%+.1f°" % observed if observed!=null else "не указан"]
+		var angle:Dictionary=entry.get("angle",{})
+		var source_label: String="Ракурс эталона не записан"
+		if angle.get("yaw")!=null:
+			source_label=("Эталон %+.1f°" if angle.get("kind")=="reference" else "Наблюдаемый поворот эталона %+.1f°") % angle.yaw
+		angle_info.text="%s · наблюдаем: %s" % [source_label,observed_text]
+	else:
+		var requested=Maps.requested_yaw(role)
+		angle_info.text="%s · запрошен: %s · наблюдаем: %s" % [Maps.angle_label(entry), "%+.1f°" % requested if requested!=null else "не указан", observed_text]
 	angle_info.tooltip_text=angle_info.text+" · Наблюдаемый угол сохраняется в разметке сверки."
-	if not Maps.face_compatible(entry,observed):
-		angle_info.text+=" · лицо исключено"
-		angle_info.tooltip_text+=" Ракурсы лица несовместимы; меры других групп остаются доступными."
+	match face_compatibility():
+		"incompatible":
+			angle_info.text+=" · лицо исключено"
+			angle_info.tooltip_text+=" Ракурсы лица несовместимы; меры других групп остаются доступными."
+		"unverified":
+			angle_info.text+=" · ракурс не подтверждён"
+			angle_info.tooltip_text+=" Сходство ракурсов требует ручной проверки."
 
 func active(i: int) -> bool:
-	return source!=null and i>=0 and i<list.item_count and (standalone or Maps.enabled(entry,entry.map.guides[i],role,observed_yaw(),false))
+	return source!=null and i>=0 and i<list.item_count and not angle_excluded(i) and (standalone or Maps.enabled(entry,entry.map.guides[i],role,observed_yaw(),false))
 
 # Only a matching role and kit may carry wardrobe observations, even if the
 # item was intentionally removed or hidden in the brief. Missing is actionable
@@ -318,6 +336,8 @@ func visibility_allowed(i:int) -> bool:
 		return false
 	if active(i):
 		return true
+	if angle_excluded(i):
+		return standalone or Maps.owns(entry,entry.map.guides[i],role)
 	if standalone:
 		return false
 	var line: Dictionary=entry.map.guides[i]
@@ -413,9 +433,9 @@ func marked():
 func line_status(i:int) -> String:
 	var record: Dictionary=records.get(i,{})
 	if visibility_allowed(i) and Session.is_visibility(record.get("status")):
-		return STATUS[record.status]+" (вручную)"+intended_visibility(i)
+		return STATUS[record.status]+" (вручную)"+intended_visibility(i)+(" · Несовместимый ракурс лица" if angle_excluded(i) else "")
 	if not active(i):
-		if not standalone and i>=0 and i<list.item_count and entry.map.guides[i].kind=="Лицо" and not Maps.face_compatible(entry,observed_yaw()):
+		if angle_excluded(i):
 			return "Несовместимый ракурс лица"
 		return STATUS.hidden+intended_visibility(i)
 	if record:
@@ -606,7 +626,7 @@ func demo():
 		for n in panel.demo_points:
 			if P.region_segment(regions.get(n,[]),panel.demo_points[n]):
 				pairs[n]=panel.demo_points[n].duplicate(true)
-		scan.disabled=false
+		scan.disabled=not has_active_anchors()
 		show_line(0)
 		await scan_all()
 
@@ -614,8 +634,7 @@ func report() -> String:
 	if not pairs and not records and not regions and observed_yaw()==null:
 		return ""
 	var lines:=PackedStringArray(["Почерк · "+entry.title])
-	if not standalone or observed_yaw()!=null:
-		lines.append(angle_info.text)
+	lines.append(angle_info.text)
 	for n in groups.size():
 		lines.append("Ориентир · "+groups[n].anchor+(" · область владельца задана" if regions.has(n) else " · без области владельца"))
 		for i in list.item_count:
@@ -693,7 +712,7 @@ func load_session(path:String):
 	regions=restored.regions
 	records=restored.records
 	for i in records.keys():
-		if not active(i) and (not visibility_allowed(i) or not Session.is_visibility(records[i].get("status")) or records[i].status=="expected_missing"):
+		if not active(i) and (not visibility_allowed(i) or not Session.is_visibility(records[i].get("status")) or (records[i].status=="expected_missing" and not angle_excluded(i))):
 			records.erase(i)
 	scan.disabled=not has_active_anchors()
 	show_line(list.selected)
@@ -705,7 +724,11 @@ func export_map(folder: String):
 		inform("Нет исходного рисунка карты.")
 		return
 	var path := folder.path_join("Pocherk-"+entry.id.left(12)+".json")
-	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,{"sha256":entry.file.get_basename(),"map":entry.map}):
+	var packed := Portable.pack(entry.map,entry.file.get_basename(),entry.get("angle",{}))
+	if packed.is_empty():
+		inform("Ракурс эталона повреждён. Проверьте карту.")
+		return
+	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,packed):
 		inform("Выберите доступную папку без одноимённого файла.")
 		return
 	inform("Сохранена разметка без изображений · "+path)

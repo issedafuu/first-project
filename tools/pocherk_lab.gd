@@ -6,6 +6,7 @@ const P = preload("res://editor/pocherk.gd")
 const Creator = preload("res://editor/pocherk_dialog.gd")
 const Review = preload("res://editor/pocherk_review.gd")
 const Store = preload("res://storage.gd")
+const Portable = preload("res://editor/pocherk_portable.gd")
 const ACCENT := Color("f6ce89")
 const MUTED := Color("b4c4d2")
 var host:
@@ -19,6 +20,7 @@ var demo_points := {}
 var previews := []
 var filenames := []
 var summary:=Label.new()
+var source_angle_info: Label
 var info:=Label.new()
 var create:Button
 var load_map:Button
@@ -105,6 +107,9 @@ func _ready():
 		var label:=caption(box,"PNG, JPG или WebP",14,MUTED)
 		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		filenames.append(label)
+		if i==0:
+			source_angle_info=caption(box,"Ракурс образца неизвестен",14,MUTED)
+			source_angle_info.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	body.add_child(HSeparator.new())
 	var controls=line(body)
 	create=action(controls,"Новая карта…",create_map)
@@ -140,6 +145,14 @@ func refresh():
 	compare.disabled=not active or not candidate_image or candidate_hash==source_hash
 	summary.text=("%s · %d мер" % [active.title,active.map.guides.size()]) if active else "Без карты"
 	summary.tooltip_text=summary.text
+	source_angle_info.text=source_angle_label()
+	source_angle_info.tooltip_text=source_angle_info.text
+
+func source_angle_label() -> String:
+	var angle: Dictionary=active.get("angle",{})
+	if angle.is_empty():
+		return "Ракурс образца неизвестен"
+	return ("Ракурс эталона" if angle.kind=="reference" else "Наблюдаемый ракурс образца") + " %+.1f°" % angle.yaw
 
 func choose(i:int):
 	var picker:=FileDialog.new()
@@ -180,12 +193,19 @@ func open_image(path:String,i:int) -> bool:
 	refresh()
 	return true
 
-func set_map(title:String,map:Dictionary) -> bool:
+func set_map(title:String,map:Dictionary,angle:Dictionary={}) -> bool:
 	if not original_image or not P.valid(map,original_image.get_size()) or not P.label(title):
 		message("Проверьте название, размеры и точки карты.")
 		return false
+	var envelope:=Portable.pack(map,source_hash,angle,title)
+	var parsed:=Portable.unpack(envelope,source_hash,original_image.get_size())
+	if parsed.is_empty() or (not angle.is_empty() and parsed.angle.is_empty()):
+		message("Проверьте подписанный ракурс образца.")
+		return false
 	demo_points={}
 	active={"title":title,"map":map.duplicate(true)}
+	if not parsed.angle.is_empty():
+		active.angle=parsed.angle.duplicate(true)
 	refresh()
 	message("Ориентиров в карте · %d. Сохраните её перед сменой образца." % P.frames(map).size())
 	return true
@@ -193,17 +213,18 @@ func set_map(title:String,map:Dictionary) -> bool:
 func write_map(path:String):
 	if not path.to_lower().ends_with(".json"):
 		path+=".json"
-	if not active or FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,{"sha256":source_hash,"map":active.map,"title":active.title}):
+	var packed := Portable.pack(active.map,source_hash,active.get("angle",{}),active.title) if active else {}
+	if packed.is_empty() or FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,packed):
 		message("Выберите новую папку или свободное имя файла.")
 		return
 	message("Сохранена карта без рисунков · "+path)
 
 func read_map(path:String):
-	var data=Store.read(path)
-	if not data is Dictionary or data.get("sha256")!=source_hash or not data.get("map") is Dictionary or not data.get("title","") is String:
+	var data:=Portable.unpack(Store.read(path),source_hash,original_image.get_size()) if original_image else {}
+	if data.is_empty():
 		message("Карта повреждена или размечен другой исходный файл.")
 		return
-	set_map(data.get("title",path.get_file().get_basename().left(64)),data.map)
+	set_map(data.get("title",path.get_file().get_basename().left(64)),data.map,data.angle)
 
 func example_pair(folder:String,example:String):
 	var target_file: String={"Tilt":"tilt.png","Station":"third.png"}.get(example,"second.png")
@@ -213,7 +234,8 @@ func example_pair(folder:String,example:String):
 	if not metadata is Dictionary or metadata.get("target")!=candidate_hash or metadata.get("sha256")!=source_hash:
 		message("Проверьте рисунки примера.")
 		return
-	if not metadata.get("title") is String or not metadata.get("map") is Dictionary or not set_map(metadata.title,metadata.map):
+	var parsed:=Portable.unpack(metadata,source_hash,original_image.get_size())
+	if parsed.is_empty() or not parsed.get("title") is String or not set_map(parsed.title,parsed.map,parsed.angle):
 		return
 	var groups:=P.frames(active.map)
 	for i in groups.size():
@@ -269,7 +291,13 @@ func prompt_dialog():
 	output.custom_minimum_size.y=148
 	body.add_child(output)
 	var refresh_note:=func():
-		output.text=P.reference_note(active.map,subject.text.strip_edges(),Array(rows.get_selected_items()))
+		var selected := Array(rows.get_selected_items())
+		output.text=P.reference_note(active.map,subject.text.strip_edges(),selected)
+		if not output.text.is_empty() and not active.get("angle",{}).is_empty():
+			for i in selected:
+				if active.map.guides[i].kind=="Лицо":
+					output.text+="\n"+source_angle_label()+". Используй меры лица только при близком видимом ракурсе; фактический угол нового кадра проверь отдельно."
+					break
 	rows.multi_selected.connect(func(_i,_on): refresh_note.call())
 	subject.text_changed.connect(func(_t): refresh_note.call())
 	refresh_note.call()

@@ -3,7 +3,8 @@ extends RefCounted
 const Core = preload("res://editor/pocherk.gd")
 const MultiView = preload("res://editor/multiview.gd")
 const SurfaceMap = preload("res://editor/skin.gd")
-const FACE_MAX_DELTA := 15.0
+const Portable = preload("res://editor/pocherk_portable.gd")
+const FACE_MAX_DELTA := Portable.FACE_MAX_DELTA
 
 static func for_id(book: Dictionary,id: String) -> Dictionary:
 	for entry in book.get("pocherk",[]):
@@ -47,7 +48,7 @@ static func angle_label(entry: Dictionary) -> String:
 			return "Эталон %+.1f°" % a.yaw
 		"observed":
 			var note := "Наблюдаемый поворот %+.1f°" % a.yaw
-			if a.requested != null:
+			if a.get("requested") != null:
 				note += " (задан %+.1f°)" % a.requested
 			return note
 		_:
@@ -57,9 +58,7 @@ static func angle_label(entry: Dictionary) -> String:
 
 static func face_compatible(entry: Dictionary,target_yaw) -> bool:
 	var a: Dictionary = entry.get("angle",{})
-	if not MultiView.valid_yaw(a.get("yaw")) or not MultiView.valid_yaw(target_yaw):
-		return true
-	return a.yaw*target_yaw >= 0 and absf(a.yaw-target_yaw) <= FACE_MAX_DELTA
+	return Portable.face_compatible(a.get("yaw"),target_yaw)
 
 static func owns(entry: Dictionary,line: Dictionary,role: Dictionary) -> bool:
 	if role.key!=entry.key:

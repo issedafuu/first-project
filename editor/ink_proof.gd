@@ -16,12 +16,12 @@ static func measure(source: Image) -> Dictionary:
 const ROLES := ["near","focus","far"]
 
 # Rectangles are half-open in page UV. The right/bottom endpoints may be 1.
-static func valid_regions(regions) -> bool:
-	if not regions is Dictionary or regions.size() > ROLES.size():
+static func valid_regions(regions, roles := ROLES) -> bool:
+	if not regions is Dictionary or regions.size() > roles.size():
 		return false
 	for key in regions:
 		var box = regions[key]
-		if key not in ROLES or not box is Array or box.size() != 4:
+		if key not in roles or not box is Array or box.size() != 4:
 			return false
 		for c in box:
 			if typeof(c) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(c) or c < 0 or c > 1:
@@ -45,18 +45,22 @@ static func page_copy(source: Image) -> Image:
 		page.resize(maxi(1,roundi(page.get_width()*scale)),maxi(1,roundi(page.get_height()*scale)),Image.INTERPOLATE_TRILINEAR)
 	return page
 
+static func bounds(size: Vector2i, region: Array) -> Rect2i:
+	# Restore the same precision as the canvas after JSON round trips.
+	var box := PackedFloat32Array(region)
+	var start := Vector2i(roundi(box[0]*size.x),roundi(box[1]*size.y))
+	var end := Vector2i(roundi(box[2]*size.x),roundi(box[3]*size.y))
+	return Rect2i(start,end-start)
+
 static func planes(page: Image, regions: Dictionary) -> Dictionary:
 	var result := {}
 	if not page or not valid_regions(regions):
 		return result
 	var size := page.get_size()
 	for key in regions:
-		# Restore the same precision as the canvas after JSON round trips.
-		var box := PackedFloat32Array(regions[key])
-		var start := Vector2i(roundi(box[0]*size.x),roundi(box[1]*size.y))
-		var end := Vector2i(roundi(box[2]*size.x),roundi(box[3]*size.y))
-		if end.x-start.x >= 8 and end.y-start.y >= 8:
-			var stats := summarize(page.get_region(Rect2i(start,end-start)),243)
+		var rect := bounds(size,regions[key])
+		if mini(rect.size.x,rect.size.y) >= 8:
+			var stats := summarize(page.get_region(rect),243)
 			if stats:
 				result[key] = stats
 	return result
@@ -167,4 +171,82 @@ static func plane_hints(stats: Dictionary, plan: int, exposure: int) -> PackedSt
 			lines.append("Вдали больше туши, чем у края (+%.1f п. п.). %s" % [far.black-near.black,action])
 		elif far.edges > near.edges * 1.5 + 2.0 and far.black >= near.black:
 			lines.append("Вдали больше резких границ, чем у края (+%.1f п. п.). Проверьте частоту дальнего штриха." % (far.edges-near.edges))
+	return lines
+
+# Analyze the native drawing in deliberately selected *interior* patches.
+# No image-wide test can tell light hair from a badly rendered black hairstyle.
+const PATCHES := ["hair","cheek","features"]
+const PATCH_LABELS := ["Тёмные волосы внутри","Щека без контура","Кончик носа и рот"]
+const PATCH_HELP := [
+	"Выделите только тёмную массу волос без фона. Светлые волосы пропустите.",
+	"Выделите открытую щёку без глаза, прядей и контура челюсти.",
+	"Обведите кончик носа и спокойный рот вместе. Не захватывайте фон и подбородок."
+]
+
+# Bound work even if a 4K frame is selected accidentally. Sample source
+# pixels rather than resampling the drawing and introducing false midtones.
+static func patch_stats(data: PackedByteArray, width: int, rect: Rect2i) -> Dictionary:
+	var hist := PackedInt32Array()
+	hist.resize(256)
+	var count := 0
+	var total := 0
+	var black := 0
+	var sx := ceili(rect.size.x/512.0)
+	var sy := ceili(rect.size.y/512.0)
+	for y in range(rect.position.y,rect.end.y,sy):
+		for x in range(rect.position.x,rect.end.x,sx):
+			var p := (y*width+x)*4
+			total += 1
+			if data[p+3] < 243:
+				continue
+			var tone := (54*data[p]+183*data[p+1]+19*data[p+2]+128) >> 8
+			hist[tone] += 1
+			count += 1
+			black += int(tone < 48)
+	if count < 256 or count < total*.9:
+		return {}
+	var mid := percentile(hist,count,.5)
+	var shade := 0
+	for i in range(48,256):
+		if absi(mid-i) > 18:
+			shade += hist[i]
+	return {"black":100.0*black/count,"spread":percentile(hist,count,.95)-percentile(hist,count,.05),
+		"shade":100.0*shade/count}
+
+static func patches(page: Image, boxes: Dictionary) -> Dictionary:
+	var result := {}
+	if not page or boxes.is_empty() or page.get_format() != Image.FORMAT_RGBA8 or not valid_regions(boxes,PATCHES):
+		return result
+	var data := page.get_data()
+	for key in boxes:
+		var rect := bounds(page.get_size(),boxes[key])
+		if mini(rect.size.x,rect.size.y) < 16:
+			continue
+		var m := patch_stats(data,page.get_width(),rect)
+		if m:
+			result[key] = m
+	return result
+
+static func patch_feedback(key: String, m: Dictionary) -> String:
+	if not m:
+		return "Мало данных · проверьте рамку"
+	match key:
+		"hair":
+			return "Тушь %.1f%% · %s" % [m.black,"проверьте блики" if m.black < 90 else "цельное пятно"]
+		"cheek":
+			return "Перепад %d/255 · %s" % [m.spread,"проверьте свет" if m.spread > 32 else "ровный тон"]
+		"features":
+			if m.black < .1 and m.shade < .5:
+				return "Черты не видны · проверьте рамку"
+			return "Полутона %.1f%% · %s" % [m.shade,"проверьте объём" if m.shade > 12 else "мало полутонов"]
+	return ""
+
+static func patch_warnings(stats: Dictionary) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if stats.has("hair") and stats.hair.black < 90:
+		lines.append("Проверьте, не дробят ли блики чёрную массу волос.")
+	if stats.has("cheek") and stats.cheek.spread > 32:
+		lines.append("Проверьте градиент или световую полосу на щеке.")
+	if stats.has("features") and stats.features.shade > 12:
+		lines.append("Проверьте лишнюю моделировку носа и губ.")
 	return lines

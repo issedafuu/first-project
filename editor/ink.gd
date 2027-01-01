@@ -169,6 +169,8 @@ static func valid_review(item: Dictionary, job: Dictionary) -> bool:
 		return false
 	if not Probe.valid(proof.get("probes",{})) or not Proof.valid_regions(proof.get("regions",{})):
 		return false
+	if proof.has("patches") and (job.get("style_preset") != Style.ID or not Proof.valid_regions(proof.patches,Proof.PATCHES)):
+		return false
 	var placement := Probe.ALIGN.any(func(key): return proof.get("probes",{}).has(key))
 	if (placement or proof.get("guide_probes",{})) and not job.files.any(func(f): return f.get("reference_role") == "ink_light"):
 		return false
@@ -180,10 +182,10 @@ static func valid_review(item: Dictionary, job: Dictionary) -> bool:
 static func ready(item: Dictionary, job: Dictionary) -> bool:
 	return not job.has("ink") or (item.has("ink_check") and valid_review(item,job) and "fix" not in item.ink_check.marks)
 
-static func corrections(item: Dictionary) -> String:
+static func corrections(item: Dictionary, anchored := false) -> String:
 	var marks: Array = item.get("ink_check",{}).get("marks",[])
 	var fields := PackedStringArray()
 	for i in marks.size():
 		if marks[i] == "fix":
-			fields.append(CHECKS[i])
+			fields.append(CHECKS[i]+(" — "+Style.REPAIRS[i] if anchored else ""))
 	return "" if fields.is_empty() else FIX+", ".join(fields)+"."

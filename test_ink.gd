@@ -181,6 +181,41 @@ func check_release(publisher, projects, id, temp, item):
 	reader.queue_free()
 	await process_frame
 
+func check_patches():
+	# Stable interior crops in the three immutable originals. Test against the
+	# same sheets the user receives, without keeping any rejected portraits.
+	var crops := [
+		[Rect2i(356,380,273,142),Rect2i(391,772,136,68),Rect2i(482,801,115,106)],
+		[Rect2i(355,104,365,186),Rect2i(572,533,191,100),Rect2i(708,544,141,148)],
+		[Rect2i(1140,240,201,101),Rect2i(1127,506,64,42),Rect2i(1076,520,72,73)]]
+	for i in 3:
+		var frame := Image.load_from_file(Brief.Ink.Style.ROOT+Brief.Ink.Style.definition.references[i].file)
+		frame.convert(Image.FORMAT_RGBA8)
+		var dims := Vector2(frame.get_size())
+		var boxes := {}
+		for j in 3:
+			var r: Rect2i = crops[i][j]
+			var a := Vector2(r.position)/dims
+			var b := Vector2(r.end)/dims
+			boxes[Proof.PATCHES[j]] = [a.x,a.y,b.x,b.y]
+		var stats := Proof.patches(frame,boxes)
+		assert(stats.size()==3 and Proof.patch_warnings(stats).is_empty())
+		assert(stats.hair.black > 98 and stats.cheek.spread < 10 and stats.features.shade < 7)
+	var page := Image.create_empty(120,40,false,Image.FORMAT_RGBA8)
+	var areas := {"hair":[0,0,.3333,1],"cheek":[.3333,0,.6667,1],"features":[.6667,0,1,1]}
+	page.fill(Color(0,0,0,0))
+	assert(Proof.patches(page,areas).is_empty())
+	page.fill(Color.BLACK)
+	page.fill_rect(Rect2i(40,0,80,40),Color("b0b0b0"))
+	page.fill_rect(Rect2i(96,24,12,2),Color.BLACK)
+	assert(Proof.patch_warnings(Proof.patches(page,areas)).is_empty())
+	for x in [5,45,85]:
+		page.fill_rect(Rect2i(x,0,11,40),Color.WHITE)
+	assert(Proof.patch_warnings(Proof.patches(page,areas)).size()==3)
+	assert(Proof.patches(page,{"hair":[0,0,.05,1]}).is_empty())
+	assert(Proof.patch_warnings({}).is_empty())
+	assert(not Proof.valid_regions(areas) and not Proof.valid_regions(REGIONS,Proof.PATCHES))
+
 func check_character_style(panel, temp, projects, id, nodes, root_dir, publisher):
 	const Style = Brief.Ink.Style
 	var book: Brief = panel.book
@@ -230,16 +265,39 @@ func check_character_style(panel, temp, projects, id, nodes, root_dir, publisher
 	while dialog.worker.is_started():
 		await process_frame
 	assert(dialog.metrics.size() == 4 and dialog.controls.size() == 6)
+	var local = dialog.open_planes(true)
+	await process_frame
+	drag_region(local.sheet,Vector2(.32,.08),Vector2(.50,.75))
+	local.select_role(1)
+	drag_region(local.sheet,Vector2(.4,.1),Vector2(.7,.75))
+	while local.worker.is_started():
+		await process_frame
+	assert(local.stats.hair.black > 99 and local.stats.cheek.spread > 200)
+	assert(local.notes.text.contains("щеке") and local.size.x <= 1070 and local.size.y <= 590)
+	local.confirmed.emit()
+	local.hide()
+	await process_frame
+	assert(dialog.patches.size() == 2 and dialog.regions.is_empty())
 	assert(dialog.size.x <= 1070 and dialog.size.y <= 590)
 	for menu in dialog.controls:
 		menu.select(1)
 	dialog.controls[3].select(2)
 	dialog.commit()
 	await process_frame
+	var persisted := Brief.new(root_dir)
+	assert(persisted.data.results.back().ink_check.patches.size() == 2)
+	var bad_patch := persisted.data.duplicate(true)
+	bad_patch.results.back().ink_check.patches = REGIONS
+	assert(not Brief.valid(bad_patch))
+	var reopened = panel.inspect_ink()
+	assert(reopened.patches.size() == 2 and reopened.controls[3].selected == 2)
+	reopened.hide()
+	await process_frame
 	panel.retry_job(temp)
 	var retry: Dictionary = panel.current_job()
 	assert(retry.id != job.id and retry.style_preset == Style.ID)
 	assert(retry.files.slice(-4,-1) == job.files.slice(-3) and retry.files.back().view == "Исправляемый кадр")
+	assert(retry.ink_correction.contains(Style.REPAIRS[3]) and not retry.ink_correction.contains(Style.REPAIRS[2]))
 	assert(retry.prompt.count(Style.ID) == 1 and retry.ink_correction.contains(Brief.Ink.CHECKS[3]))
 	panel.switch_ink(1)
 	assert(not panel.ink_samples[2].texture)
@@ -248,7 +306,7 @@ func check_character_style(panel, temp, projects, id, nodes, root_dir, publisher
 	var received := projects.receive(copy+"/project.json") as String
 	assert(not received.is_empty())
 	var other := Brief.new(projects.folder_for(received))
-	assert(other.data.jobs.back().prompt == retry.prompt)
+	assert(other.data.jobs.back().prompt == retry.prompt and other.data.results.back().ink_check.patches.size() == 2)
 	var release := publisher.publish(temp,projects,received,nodes) as String
 	assert(not release.is_empty() and DirAccess.get_directories_at(release+"/novel").is_empty())
 	for file in edition:
@@ -258,6 +316,7 @@ func check_character_style(panel, temp, projects, id, nodes, root_dir, publisher
 	assert(not projects.send(temp,"Missing",nodes,other.root))
 
 func run():
+	check_patches()
 	measure()
 	var temp := "user://ink-"+Brief.uid()
 	var projects := Projects.new(temp+"/projects")

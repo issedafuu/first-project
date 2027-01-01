@@ -629,9 +629,9 @@ func ink_intact(job: Dictionary, item: Dictionary) -> bool:
 			return false
 	return true
 
-func confirm_ink(id: String, marks: Array, probes := {}, guide_probes := {}, regions := {}) -> bool:
+func confirm_ink(id: String, marks: Array, probes := {}, guide_probes := {}, regions := {}, patches := {}) -> bool:
 	error = "Укажите решение для каждого пункта"
-	if not Ink.Proof.valid_regions(regions):
+	if not Ink.Proof.valid_regions(regions) or not Ink.Proof.valid_regions(patches,Ink.Proof.PATCHES):
 		error = "Проверьте границы выбранных участков"
 		return false
 	if not Ink.valid_marks(marks) or not Ink.Probe.valid(probes) or not Ink.Probe.valid(guide_probes):
@@ -648,6 +648,8 @@ func confirm_ink(id: String, marks: Array, probes := {}, guide_probes := {}, reg
 		item.ink_check = {"candidate":id,"frame":item.file,"job":job.id,"version":job.ink.version,"marks":marks.duplicate(),"probes":probes.duplicate(true),"guide_probes":guide_probes.duplicate(true)}
 		if regions:
 			item.ink_check.regions = regions.duplicate(true)
+		if patches:
+			item.ink_check.patches = patches.duplicate(true)
 		return save(next)
 	return false
 

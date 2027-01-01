@@ -29,3 +29,4 @@ def instructions(style, plan, light):
     yield style["light"][light]
     yield "После генерации"
     yield from style["review"]
+    yield "Замер по трём рамкам — godot --headless -s tools/check_ink_style.gd -- кадр.png x,y,w,h x,y,w,h x,y,w,h (волосы, щека, кончик носа и рот). См. docs/CHARACTER_STYLE.md."

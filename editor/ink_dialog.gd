@@ -17,6 +17,8 @@ var frame: Image
 var measure_button: Button
 var plane_button: Button
 var regions := {}
+var patches := {}
+var patch_button: Button
 
 func _init(owner_panel, candidate: Dictionary):
 	panel = owner_panel
@@ -95,8 +97,13 @@ func _init(owner_panel, candidate: Dictionary):
 	guide_probes = entry.get("ink_check",{}).get("guide_probes",{}).duplicate(true)
 	measure_button = add_button("Свет и поза · %d" % probes.size(),true,"probe")
 	plane_button = add_button("Планы · %d" % regions.size(),true,"planes")
+	if job.style_preset == Ink.Style.ID:
+		patches = entry.get("ink_check",{}).get("patches",{}).duplicate(true)
+		patch_button = add_button("Штрих лица · %d" % patches.size(),true,"patches")
 	custom_action.connect(func(action):
-		if action == "planes":
+		if action == "patches":
+			open_planes(true)
+		elif action == "planes":
 			open_planes()
 		elif action == "probe":
 			open_probe())
@@ -104,11 +111,16 @@ func _init(owner_panel, candidate: Dictionary):
 	if worker.start(compute.bind(pictures)) != OK:
 		advice.text = "Замер недоступен. Сверьте рисунок вручную."
 
-func open_planes():
-	var window := preload("res://editor/ink_planes.gd").new(panel,frame,regions,job.ink,entry.state != "pending",title)
+func open_planes(local_samples := false):
+	var window := preload("res://editor/ink_planes.gd").new(panel,frame,patches if local_samples else regions,job.ink,entry.state != "pending",title,local_samples)
 	add_child(window)
 	window.confirmed.connect(func():
-		if entry.state == "pending":
+		if entry.state != "pending":
+			return
+		if local_samples:
+			patches = window.sheet.boxes.duplicate(true)
+			patch_button.text = "Штрих лица · %d" % patches.size()
+		else:
 			regions = window.sheet.boxes.duplicate(true)
 			plane_button.text = "Планы · %d" % regions.size())
 	window.popup_centered(Vector2i(984,552))
@@ -154,7 +166,7 @@ func _exit_tree():
 func commit():
 	if entry.state == "pending":
 		var marks := controls.map(func(menu): return Ink.VALUES[menu.selected])
-		if not panel.book.confirm_ink(entry.id,marks,probes,guide_probes,regions):
+		if not panel.book.confirm_ink(entry.id,marks,probes,guide_probes,regions,patches):
 			error.text = panel.book.error
 			return
 		panel.fill_results()

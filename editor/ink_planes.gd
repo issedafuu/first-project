@@ -6,6 +6,7 @@ const COLORS := [Color("ffbb55"),Color("57edd2"),Color("bfacff")]
 
 # Reuse zoom, pan, clipping and the texture transform of the point probe.
 class Sheet extends "res://editor/face_canvas.gd":
+	var keys := Proof.ROLES
 	var boxes := {}
 	var active := "near"
 	var anchor := Vector2.ZERO
@@ -18,8 +19,8 @@ class Sheet extends "res://editor/face_canvas.gd":
 			return
 		var place := placement()
 		var dims := artwork.get_size()
-		for i in Proof.ROLES.size():
-			var key: String = Proof.ROLES[i]
+		for i in keys.size():
+			var key: String = keys[i]
 			var rect := Rect2()
 			if drawing and active == key:
 				rect = preview
@@ -62,6 +63,9 @@ class Sheet extends "res://editor/face_canvas.gd":
 		elif not drawing:
 			super(event)
 
+var samples := false
+var names := NAMES
+var help := Label.new()
 var sheet := Sheet.new()
 var rows := []
 var notes := Label.new()
@@ -73,8 +77,13 @@ var plan: int
 var exposure: int
 var stats := {}
 
-func _init(panel, image: Image, saved: Dictionary, ink: Dictionary, readonly: bool, heading: String):
-	title = "Почерк по планам · "+heading
+func _init(panel, image: Image, saved: Dictionary, ink: Dictionary, readonly: bool, heading: String, local_samples := false):
+	samples = local_samples
+	if samples:
+		names = Proof.PATCH_LABELS
+		sheet.keys = Proof.PATCHES
+		sheet.active = sheet.keys.front()
+	title = ("Штрих лица · " if samples else "Почерк по планам · ")+heading
 	plan = int(ink.plan)
 	exposure = int(ink.get("exposure",0))
 	ok_button_text = "Закрыть" if readonly else "Применить области"
@@ -87,8 +96,8 @@ func _init(panel, image: Image, saved: Dictionary, ink: Dictionary, readonly: bo
 	add_child(body)
 	var top = panel.line(body)
 	var roles := OptionButton.new()
-	for i in NAMES.size():
-		roles.add_item("%d · %s" % [i+1,NAMES[i]])
+	for i in names.size():
+		roles.add_item("%d · %s" % [i+1,names[i]])
 	roles.item_selected.connect(select_role)
 	top.add_child(roles)
 	erase.text = "Убрать область"
@@ -99,10 +108,11 @@ func _init(panel, image: Image, saved: Dictionary, ink: Dictionary, readonly: bo
 	fit.text = "Вписать"
 	fit.pressed.connect(sheet.fit)
 	top.add_child(fit)
-	var help := Label.new()
 	help.text = "Колесо — масштаб, правая кнопка — сдвиг."
 	if not readonly:
 		help.text = "Протяните рамку. "+help.text+" Даль можно пропустить."
+	if samples:
+		help.text = ("Протяните рамку. " if not readonly else "")+Proof.PATCH_HELP[0]
 	body.add_child(help)
 	var row = panel.line(body)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -112,7 +122,7 @@ func _init(panel, image: Image, saved: Dictionary, ink: Dictionary, readonly: bo
 	sheet.show_image(image,[])
 	sheet.changed.connect(refresh)
 	var side = panel.column(row,300)
-	for i in NAMES.size():
+	for i in names.size():
 		var label := Label.new()
 		label.modulate = COLORS[i]
 		label.add_theme_font_size_override("font_size",15)
@@ -125,7 +135,9 @@ func _init(panel, image: Image, saved: Dictionary, ink: Dictionary, readonly: bo
 
 func select_role(index: int):
 	sheet.drawing = false
-	sheet.active = Proof.ROLES[index]
+	sheet.active = sheet.keys[index]
+	if samples:
+		help.text = Proof.PATCH_HELP[index]
 	erase.disabled = not sheet.boxes.has(sheet.active)
 	sheet.queue_redraw()
 
@@ -136,7 +148,13 @@ func clear_active():
 		refresh()
 
 # At most one outstanding copy. Rapid edits coalesce to the latest selection.
-static func compute(image: Image, cached: Image, regions: Dictionary) -> Array:
+static func compute(image: Image, cached: Image, regions: Dictionary, local_samples: bool) -> Array:
+	if local_samples:
+		var frame := cached if cached else image.duplicate() as Image
+		if not cached:
+			frame.clear_mipmaps()
+			frame.convert(Image.FORMAT_RGBA8)
+		return [frame,Proof.patches(frame,regions)]
 	var copy := cached if cached else Proof.page_copy(image)
 	return [copy,Proof.planes(copy,regions)]
 
@@ -144,12 +162,12 @@ func refresh(image: Image = null):
 	erase.disabled = not sheet.boxes.has(sheet.active)
 	notes.text = "Замер…"
 	for i in rows.size():
-		rows[i].text = "%d · %s\n%s" % [i+1,NAMES[i],"…" if sheet.boxes.has(Proof.ROLES[i]) else "—"]
+		rows[i].text = "%d · %s\n%s" % [i+1,names[i],"…" if sheet.boxes.has(sheet.keys[i]) else "—"]
 	if worker.is_started():
 		pending = true
 		return
 	pending = false
-	if worker.start(compute.bind(image,page,sheet.boxes.duplicate(true))) != OK:
+	if worker.start(compute.bind(image,page,sheet.boxes.duplicate(true),samples)) != OK:
 		notes.text = "Замер недоступен. Закройте и заново откройте окно."
 		return
 	set_process(true)
@@ -165,13 +183,20 @@ func _process(_delta):
 		return
 	stats = result[1]
 	for i in rows.size():
-		var key: String = Proof.ROLES[i]
+		var key: String = sheet.keys[i]
 		if not sheet.boxes.has(key):
+			continue
+		if samples:
+			rows[i].text = "%d · %s\n%s" % [i+1,names[i],Proof.patch_feedback(key,stats.get(key,{}))]
 			continue
 		var text := "Мало данных. Расширьте рамку."
 		if stats.has(key):
 			text = "Тушь %.1f%% · границы %.1f%%" % [stats[key].black,stats[key].edges]
-		rows[i].text = "%d · %s\n%s" % [i+1,NAMES[i],text]
+		rows[i].text = "%d · %s\n%s" % [i+1,names[i],text]
+	if samples:
+		var warnings := Proof.patch_warnings(stats)
+		notes.text = "\n".join(warnings) if warnings else "Сверьте глаза и линию носа вручную. Невидимые места пропускайте."
+		return
 	var hints := Proof.plane_hints(stats,plan,exposure)
 	if not stats.has("far") or stats.size() < 2:
 		notes.text = "Сравнение пропущено. Даль отмечайте, только если она видна."

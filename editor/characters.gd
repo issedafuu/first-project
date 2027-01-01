@@ -1281,7 +1281,7 @@ func retry_job(parent: String):
 		book.append_file(job,lines,{"file":source.file,"view":"Исправляемый кадр"},0)
 		job.prompt = "\n".join(lines)
 		fix = Wardrobe.corrections(source,job)
-		ink_fix = Brief.Ink.corrections(source)
+		ink_fix = Brief.Ink.corrections(source,job.get("style_preset") == Brief.Ink.Style.ID)
 	if notes.text.strip_edges():
 		job.prompt += "\nИсправить — "+notes.text.strip_edges()
 	if ink_fix:

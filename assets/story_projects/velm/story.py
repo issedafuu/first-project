@@ -151,6 +151,8 @@ def probe(g=G):
            'states':states,'transitions':trans,'paths':total['show'],'epilogues':dict(cuts)}
     return stats,targets
 def write_graph():
+    import look
+    look.install(G)
     # Rows for alternatives, columns for successive cards. Studio supports dragging.
     depth={'start':0}; row=Counter()
     for k,n in G.items():
@@ -209,7 +211,7 @@ def html(out):
     save(out,tpl.replace('___SCRIPT_DATA___',js(data).replace('</','<\\/')))
 def fingerprint():
     return {str(p.relative_to(ROOT)).replace(chr(92),'/'):sha256(p.read_bytes()).hexdigest()[:16]
-            for p in (sorted((ROOT/'scenes').glob('*.txt'))+[ROOT/'story.py',ROOT/'reader.html.in',ROOT/'shots.py',ROOT/'studio/story.json']) if p.exists()}
+            for p in (sorted((ROOT/'scenes').glob('*.txt'))+[ROOT/'story.py',ROOT/'reader.html.in',ROOT/'shots.py',ROOT/'look.py',ROOT/'style/v1/manifest.json',ROOT/'studio/story.json']) if p.exists()}
 def diff():
     old=ROOT/'baseline.json'
     if not old.exists():return 'Пока нет контрольной сборки.'
@@ -222,6 +224,8 @@ def run():
     elif arg[0]=='list':print(atlas())
     elif arg[0]=='show':print(R[arg[1].zfill(2)])
     elif arg[0] in ('build','check'):
+        import look
+        look.verified()
         a,_=probe();print(js(a))
         assert a['states']<4096 and a['transitions']<32768
         if arg[0]=='build':

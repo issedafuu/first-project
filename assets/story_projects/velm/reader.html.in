@@ -105,6 +105,10 @@ article{padding:1.9rem 0}#opts{margin-top:1.3rem}.pick{padding:13px;font-size:ca
 #pane{width:100%;overflow:hidden;aspect-ratio:3/2;position:relative;background:var(--b);isolation:isolate;border-radius:2px;box-shadow:0 12px 30px #0001}
 #ink{position:absolute;inset:0;transform-origin:var(--cx) var(--cy);transform:scale(var(--z));animation:push 11s ease-in-out forwards}
 #sheet{position:absolute;width:200%;height:200%;user-select:none;pointer-events:none}
+#pane.wide{aspect-ratio:1672/941}
+#pane.wide #sheet{width:100%;height:100%}
+#pane.wide #ink{animation:widePush 6.5s cubic-bezier(.333,0,.667,1) 1s both}
+@keyframes widePush{from{transform:scale(1)}to{transform:scale(var(--z))}}
 #pane.rain:after,#pane.pool:after{content:'';position:absolute;inset:0;pointer-events:none}
 #pane.rain:after{background-image:linear-gradient(104deg,transparent 48%,#fff7 49% 50%,transparent 51%),linear-gradient(101deg,transparent 48%,#ffffff59 49% 50%,transparent 51%);background-size:45px 54px,61px 80px;animation:rainfall 1.7s linear infinite;opacity:.65}
 #pane.pool:after{inset:0 28% 0 42%;background:radial-gradient(circle at 50% 50%,#eee1 2px,#fffc 3px,transparent 4px) 0 0/24px 83px,radial-gradient(circle at 25% 60%,#fff8 1px,transparent 3px) 0 0/45px 61px;mask-image:radial-gradient(ellipse,#000 5%,transparent 68%);animation:bubbles 3.8s linear infinite}
@@ -141,7 +145,7 @@ article{padding:1.9rem 0}#opts{margin-top:1.3rem}.pick{padding:13px;font-size:ca
 <div id="frontBtns"><button id="begin" class="cta">Начать <b>→</b></button><button id="startover" hidden>Сначала</button></div>
 <noscript>Для чтения откройте файл в браузере с включённым JavaScript.</noscript>
 </section>
-<footer><span>Сценарная проба 03 &nbsp;·&nbsp; 18+ &nbsp;·&nbsp; Ненормативная лексика</span><button id="help">Как читать</button></footer>
+<footer><span>Вельм 04 &nbsp;·&nbsp; 18+ &nbsp;·&nbsp; Ненормативная лексика</span><button id="help">Как читать</button></footer>
 </main>
 <main class="stage" id="reader" hidden>
 <header>
@@ -232,12 +236,14 @@ function picture(k){
  if(viewKey===a[0])return;
  viewKey=a[0];
  const [key,id,x,y,z]=a;
- const idx=Math.floor(id/4),img=$('sheet'),ink=$('ink');
- if(currentSheet!==idx){img.src=media.art[idx];currentSheet=idx}
- img.style.left=id%2?'-100%':'0';img.style.top=id%4>=2?'-100%':'0';
- ink.style.setProperty('--cx',x*100+'%');ink.style.setProperty('--cy',y*100+'%');
- ink.style.setProperty('--z',String(z*1.03));
- pane.className=(bed||'')+(['deep','coin','hit','empty','floor'].includes(k)?' flash':'');
+ const wide=id===null,idx=wide?key:Math.floor(id/4),img=$('sheet'),ink=$('ink');
+ if(currentSheet!==idx){img.src=wide?media.wide[key]:media.art[idx];currentSheet=idx}
+ img.style.left=!wide&&id%2?'-100%':'0';img.style.top=!wide&&id%4>=2?'-100%':'0';
+ const end=wide?a[8][a[8].length-1]:null;
+ ink.style.setProperty('--cx',(wide?(1-end.x)/2:x)*100+'%');
+ ink.style.setProperty('--cy',(wide?(1-end.y)/2:y)*100+'%');
+ ink.style.setProperty('--z',String(wide?end.zoom:z*1.03));
+ pane.className=(wide?'wide':bed||'')+(['deep','coin','hit','empty','floor'].includes(k)?' flash':'');
  ink.style.animation='none';void ink.offsetWidth;ink.style.animation=''
 }
 function front(){

@@ -39,6 +39,12 @@ func _initialize():
             return
         tests+=1
     var bundle=receiver.folder_for(id)
+    for key in ["jump","till"]:
+        var file="art/"+key+".png"
+        assert(data[key].shot.back==key+".png")
+        assert(FileAccess.get_sha256(bundle.path_join(file))==FileAccess.get_sha256(args[0].get_base_dir().path_join(file)))
+        DirAccess.remove_absolute(bundle.path_join(file))
+    DirAccess.remove_absolute(bundle.path_join("art"))
     for f in ["story.json","project.json"]:
         DirAccess.remove_absolute(bundle.path_join(f))
     DirAccess.remove_absolute(bundle)

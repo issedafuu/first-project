@@ -1,5 +1,6 @@
 extends Control
 const Book=preload("res://story.gd")
+# Сохраняем закладку предыдущей версии. Граф и ID переходов прежние.
 const SAVE="user://velm_v3.json"
 const PAPER=Color("f4f0e2")
 const QUIET=Color("abc1be")
@@ -12,6 +13,8 @@ var pages:Dictionary
 var shots:Dictionary
 var book
 var images=[]
+var originals={}
+const ShotCamera=preload("res://visual/camera.gd")
 var actors={}
 var chapter:Label
 var time_label:Label
@@ -81,6 +84,11 @@ func _ready():
         var texture=load("res://art/"+asset+".png")
         assert(texture!=null)
         images.append(texture)
+    for key in shots:
+        if shots[key][1]!=null:continue
+        var texture=load("res://art/"+shots[key][0]+".png")
+        assert(texture!=null and ShotCamera.valid(shots[key][8]))
+        originals[shots[key][0]]=texture
     for id in ["velm","rain","pool","buzz","cloth"]:
         var player=AudioStreamPlayer.new()
         player.stream=load("res://sound/"+id+".mp3")
@@ -238,19 +246,32 @@ func _process(dt):
     elapsed+=dt
     if elapsed<10 or ambient!="":queue_redraw()
 
+func source_rect(row:Array, dimensions:Vector2, seconds:float)->Rect2:
+    var pose=ShotCamera.sample(row[8],seconds)
+    var visible_size=dimensions/pose.x
+    var origin=(dimensions-visible_size)*.5-visible_size*Vector2(pose.y,pose.z)*.5
+    return Rect2(origin,visible_size)
+
 func _draw():
     draw_rect(Rect2(0,0,1440,880),INK)
     draw_line(Vector2(52,103),Vector2(1387,103),RULE)
     draw_line(Vector2(52,774),Vector2(1387,774),RULE)
     if frame.is_empty():return
-    var id=int(frame[1])
-    var tex=images[id>>2]
-    var cell=tex.get_size()*.5
-    var anchor=Vector2(id%2,id/2)*cell
-    var scale_v:float=frame[4]*(1.0+.043*smoothstep(0,10,elapsed))
-    var dim=(cell-Vector2(18,12))/scale_v
-    var origin=anchor+Vector2(9,6)+(cell-Vector2(18,12)-dim)*Vector2(frame[2],frame[3])
-    draw_texture_rect_region(tex,PANEL,Rect2(origin,dim))
+    if frame[1]==null:
+        var still:Texture2D=originals[frame[0]]
+        var dims=still.get_size()
+        var dest_size=dims*minf(PANEL.size.x/dims.x,PANEL.size.y/dims.y)
+        var dest=Rect2(PANEL.get_center()-dest_size*.5,dest_size)
+        draw_texture_rect_region(still,dest,source_rect(frame,dims,elapsed))
+    else:
+        var id=int(frame[1])
+        var tex=images[id>>2]
+        var cell=tex.get_size()*.5
+        var anchor=Vector2(id%2,id/2)*cell
+        var scale_v:float=frame[4]*(1.0+.043*smoothstep(0,10,elapsed))
+        var dim=(cell-Vector2(18,12))/scale_v
+        var origin=anchor+Vector2(9,6)+(cell-Vector2(18,12)-dim)*Vector2(frame[2],frame[3])
+        draw_texture_rect_region(tex,PANEL,Rect2(origin,dim))
     if ambient=="pool":
         for i in 15:
             var u=fmod(i*.191+elapsed*(.085+.006*(i%4)),1)
@@ -265,6 +286,16 @@ func _draw():
     draw_line(Vector2(52,774),Vector2(52+1335*(0 if menu else float(frame[5])/5.0),774),HONEY,2)
 
 func test_demo():
+    for key in ["jump","till"]:
+        assert(originals.has(key))
+        var dims=originals[key].get_size()
+        assert(dims==Vector2(1672,941))
+        for tick in range(91):
+            var rect=source_rect(shots[key],dims,tick/12.0)
+            assert(Rect2(Vector2.ZERO,dims).grow(.01).encloses(rect))
+            if tick<=12:assert(rect.size.is_equal_approx(dims))
+            if tick==90:assert(rect.size.x<dims.x)
+    print("Approved illustrations PASS · 182 camera samples")
     var seen={}
     var queue=[Book.new(pages)]
     var max_h=0

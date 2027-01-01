@@ -27,6 +27,11 @@ function boot(memory,blocked=false){
  vm.runInNewContext(script+'\nthis.test={here,options,move:go,trail,enabled:()=>allowed};',context);
  return {...context.test,nodes,key:key=>doc.keydown({key,preventDefault(){}})}
 }
+const photos=JSON.parse(media).wide;
+for(const k of ['jump','till']){
+ const bytes=Buffer.from(photos[k].split(',')[1],'base64');
+ assert.equal(bytes.readUInt32BE(16),1672);assert.equal(bytes.readUInt32BE(20),941)
+}
 const seen=new Set(),paths=new Set(),decisions=new Set(),words=[];
 let count=0;
 function run(choices,target) {
@@ -34,6 +39,9 @@ function run(choices,target) {
  r.nodes.begin.click();const hist=[];
  while(true){
   let key=r.here().k,n=r.nodes,opts=r.options();
+  if(photos[key]){
+   assert.equal(n.sheet.src,photos[key]);assert.equal(n.pane.className,'wide');assert.equal(n.sheet.style.top,'0')
+  }else if(!n.pane.hidden){assert.ok(!n.pane.className.includes('wide'),key)}
   seen.add(key);hist.push(key);assert.ok(n.words.children.length,key);
   if(!opts.length){assert.equal(key,'show');assert.ok(!n.end.hidden);break}
   if(key==='empty'){assert.equal(n.kicker.hidden,false);r.key(' ');assert.equal(r.here().k,key);assert.equal(n.next.textContent,'Глава 06');if(count%2===0)r.key('Enter');else n.next.click();assert.equal(r.here().k,'roll')}

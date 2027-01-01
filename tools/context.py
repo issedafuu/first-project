@@ -10,7 +10,7 @@ os.chdir(root)
 # Labels keep the offline handoff useful even when there is no shell.
 TOPICS = {
     "drape": ("Физика ткани и объём", "editor/guide_marks.gd editor/drape.gd editor/relief.gd editor/ink_probe.gd editor/blocking.gd editor/blocking_render.gd editor/volume.gd editor/blocking_dialog.gd editor/brief.gd editor/characters.gd", "test_relief test_drape test_volume test_ink test_blocking"),
-    "ink": ("Тушь и планы", "tools/ink_style.py tools/check_ink_style.gd editor/ink_style.gd editor/ink_planes.gd editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_relief test_drape test_volume test_ink test_identity test_identity_generation test_identity_review test_publish"),
+    "ink": ("Тушь и планы", "tools/velm.py tools/test_velm.py assets/story_projects/velm/look.py assets/story_projects/velm/story.py assets/story_projects/velm/style/v1/boards.gd tools/ink_style.py tools/check_ink_style.gd editor/ink_style.gd editor/ink_planes.gd editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_relief test_drape test_volume test_ink test_identity test_identity_generation test_identity_review test_publish"),
     "pocherk": ("Почерк · пропорции и поиск деталей", "editor/pocherk.gd editor/pocherk_session.gd editor/pocherk_portable.gd editor/pocherk_book.gd editor/pocherk_dialog.gd editor/pocherk_review.gd editor/face_canvas.gd editor/identity.gd editor/brief.gd editor/characters.gd tools/pocherk.gd tools/pocherk_lab.gd tools/pocherk_benchmark.gd tools/pack_pocherk.py tools/pocherk_trial.py tools/test_pocherk_trial.py", "test_pocherk test_pocherk_lab test_pocherk_frames test_pocherk_workflow test_pocherk_angles test_pocherk_owner test_pocherk_visibility test_pocherk_portable test_wardrobe test_face test_identity test_identity_history test_identity_generation test_identity_review test_blocking test_publish"),
     "wardrobe": ("Гардероб и проверка вещей", "editor/wardrobe.gd editor/wardrobe_dialog.gd editor/wardrobe_scale.gd editor/accessory_patch.gd editor/face_canvas.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_wardrobe test_face test_identity test_identity_generation test_identity_history test_identity_review test_identity_review_drafts test_blocking test_publish"),
     "skin": ("Кожа и ракурсы", "editor/spot_alignment.gd editor/skin.gd editor/skin_dialog.gd editor/face_dialog.gd editor/face_canvas.gd editor/multiview.gd editor/multiview_calibration.gd editor/multiview_dialog.gd editor/landmark_alignment.gd editor/landmark_review_dialog.gd editor/mark_patch.gd editor/mark_patch_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_spot_alignment test_skin test_face test_identity_generation test_multiview test_multiview_calibration test_multiview_holdout test_multiview_holdout_ui test_landmark_alignment test_identity_landmark_input test_landmark_review_dialog test_landmark_review_entry test_mark_patch test_identity_mark_patch_integrity test_mark_patch_workflow test_mark_patch_dialog test_multiview_calibration_ui test_identity_calibration test_identity_multiview_calibration_prompt test_identity_calibration_exchange test_multiview_dialog test_identity_multiview test_identity_multiview_generation test_identity_multiview_exchange test_identity_source_context test_identity_derivative_integrity test_identity_manual_review test_identity_projection_prompt test_identity_face_integrity test_identity_history test_identity_review test_identity_review_drafts test_blocking test_publish"),
@@ -42,7 +42,22 @@ parser.add_argument("--focus", choices=TOPICS, help="run focused tests without r
 parser.add_argument("--style", nargs="?", const="medium", choices=["medium","wide","close","detail"],
                     help="verify character references and show generation instructions")
 parser.add_argument("--light", choices=["scene","city","dark"])
+parser.add_argument("--velm", metavar="CARD", help="recover approved Velm references and a single scene")
+parser.add_argument("--cast", nargs="+", help="visible roles for --velm")
+parser.add_argument("--board", help="new PNG blocking guide for --velm")
+parser.add_argument("--pack", help="write the brief and ordered originals to a new folder for --velm")
 args = parser.parse_args()
+if args.velm is not None:
+    if args.art is not None or args.query or args.verify or args.focus or args.affected or args.brief:
+        parser.error("--velm is a standalone lookup")
+    import velm
+    try:
+        velm.deliver(*velm.brief(args.velm, args.cast, args.style, args.light, args.board), pack=args.pack)
+    except (OSError, ValueError) as exc:
+        sys.exit(f"Вельм · {exc}")
+    sys.exit(0)
+if args.cast or args.pack or args.board:
+    parser.error("--cast, --pack and --board require --velm")
 if args.style:
     if args.art is not None or args.query or args.verify or args.focus or args.affected or args.brief:
         parser.error("--style is a standalone lookup")
@@ -82,6 +97,15 @@ def inputs():
                 yield p
             elif not p.is_symlink() and p.suffix in {".gd", ".tscn", ".godot", ".json", ".tres", ".py", ".cfg", ".uid", ".gdshader", ".svg", ".import", ".txt"}:
                 yield p
+
+
+    # Track the inputs read by the dedicated project brief and its checks.
+    folder = Path("assets/story_projects/velm")
+    for rel in ("look.py","story.py","style/v1/boards.gd","style/v1/manifest.json","studio/story.json","demo/frames.json"):
+        if (folder / rel).is_file():
+            yield folder / rel
+    for pattern in ("demo/art/*.png","studio/art/*.png","style/v1/*.png","scenes/*.txt"):
+        yield from sorted(folder.glob(pattern))
 
 
 def signature():
@@ -212,6 +236,9 @@ def verify():
         import ink_style
         ink_style.verified()
         print("Verified ink-characters-v1 and three PNG originals")
+        import velm
+        velm.verify_project()
+        subprocess.run([sys.executable, "tools/test_velm.py"], check=True)
     checks = [
         ("test_relief.gd", [], "PASS relief"),
         ("test_drape.gd", [], "PASS drape"),

@@ -1,0 +1,60 @@
+{
+  "actors": [
+    {
+      "bend": 0,
+      "color": 0,
+      "head": -4,
+      "height": 1.32,
+      "key": "",
+      "la": 6,
+      "le": 12,
+      "lift": 0.13,
+      "ls": 5,
+      "nod": 21,
+      "pose": 0,
+      "ra": 14,
+      "re": 12,
+      "rs": 129,
+      "stride": 0,
+      "turn": 119,
+      "x": -0.46,
+      "z": 0
+    },
+    {
+      "behind": -2.95,
+      "bend": 0,
+      "color": 1,
+      "head": 0,
+      "height": 1.78,
+      "key": "",
+      "la": -28,
+      "le": 12,
+      "lift": -2.56,
+      "ls": 139,
+      "nod": -32,
+      "pose": 0,
+      "ra": 6,
+      "re": 12,
+      "rs": 5,
+      "stride": 9,
+      "turn": -19,
+      "x": 1.55,
+      "z": -3
+    }
+  ],
+  "set_id": 1,
+  "version": 1,
+  "view": {
+    "aim_x": 0,
+    "aim_y": 1.16,
+    "aim_z": -0.15,
+    "altitude": 25,
+    "azimuth": 156,
+    "distance": 1.68,
+    "elevation": 31,
+    "fov": 39.0,
+    "orbit": 0,
+    "power": 1,
+    "roll": 0
+  }
+}

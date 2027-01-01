@@ -27,17 +27,21 @@ TOPICS = {
     "motion": ("Анимация и свет", "visual/camera.gd editor/camera_keys.gd visual/frames.gd visual/light.gd visual/effects.gd editor/animation.gd editor/look.gd", "test_frames test_light test_camera test_keyframes"),
     "timeline": ("Шкала и звук", "editor/timeline.gd editor/ruler.gd editor/curve_plot.gd editor/automation.gd sound/mixer.gd sound/library.gd", "test_audio test_timeline test_frames test_curve"),
     "release": ("Выпуск", "editor/publisher.gd reader/standalone.gd reader/diagnostic.gd tools/windows.py tools/bake.gd", "test_standalone test_publish test_identity_multiview_exchange test_identity_calibration_exchange"),
-    "perf": ("Профиль", "tools/measure.py tools/bench.gd tools/test_bench.py tools/texture_bench.gd tools/test_texture_bench.py tools/context.py", "test_camera test_frames test_textures"),
+    "perf": ("Профиль", "tools/measure.py tools/bench.gd tools/test_bench.py tools/texture_bench.gd tools/test_texture_bench.py tools/test_art_plan.py tools/context.py", "test_camera test_frames test_textures"),
 }
 
 parser = argparse.ArgumentParser()
 parser.add_argument("query", nargs="?", default="")
 parser.add_argument("--verify", action="store_true")
 parser.add_argument("--brief", action="store_true", help="checkpoint, signature and checks only")
+parser.add_argument("--art", nargs="?", const="current", metavar="ID",
+                    help="show current art task, one card (A01) or list, without running tests")
 parser.add_argument("--affected", metavar="FILE", help="transitive users and headless tests for res:// file")
 parser.add_argument("--jobs", type=int, default=3 if sys.platform.startswith("linux") else 1)
 parser.add_argument("--focus", choices=TOPICS, help="run focused tests without recording a global PASS")
 args = parser.parse_args()
+if args.art is not None and (args.query or args.verify or args.focus or args.affected or args.brief):
+    parser.error("--art is a standalone lookup")
 if args.focus and args.verify:
     parser.error("choose either --focus or --verify")
 if args.jobs < 1:
@@ -154,6 +158,37 @@ def index():
             yield row
 
 
+def art_task(checkpoint, request):
+    # The Markdown is the only task catalogue. A missing cursor must never
+    # restart the first task or silently fall back to a different project.
+    plan = Path("docs/ART_PLAN.md").read_text(encoding="utf8")
+    sections = re.split(r"^## ", plan, flags=re.MULTILINE)
+    common = sections[1].strip() if len(sections) > 1 else ""
+    if not common.startswith("Общие правила") or len(sections) < 3:
+        parser.error("check docs/ART_PLAN.md headings")
+    cards = {}
+    for section in sections[2:]:
+        key, sep, title = section.partition("\n")[0].partition(" · ")
+        if not re.fullmatch(r"A[0-9]{2}", key) or not sep or not title or key in cards:
+            parser.error("bad or duplicate art heading: " + key)
+        cards[key] = section.strip()
+    if request.lower() == "list":
+        return "\n".join(card.splitlines()[0] for card in cards.values())
+    key = request.upper()
+    prefix = ""
+    if request.lower() == "current":
+        cursor = re.findall(r"^Текущая карточка — (\S+)[ \t]*$", checkpoint, re.MULTILINE)
+        if len(cursor) != 1:
+            parser.error("check WORK_CHECKPOINT.md cursor or choose --art ID from --art list")
+        key = cursor[0]
+        if key == "DONE":
+            return checkpoint
+        prefix = checkpoint + "\n\n"
+    if key not in cards:
+        parser.error("unknown art card, see --art list")
+    return prefix + cards[key] + "\n\n" + common
+
+
 def verify():
     checks = [
         ("test_relief.gd", [], "PASS relief"),
@@ -267,6 +302,8 @@ def verify():
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         list(pool.map(exercise, checks))
     print(f"Verified {len(checks)} checks")
+    if not args.focus or args.focus == "perf":
+        subprocess.run([sys.executable, "tools/test_art_plan.py"], check=True)
     if not args.focus or args.focus == "pocherk":
         subprocess.run([sys.executable, "tools/test_pocherk_trial.py"], check=True)
         print("Verified Pocherk trial audit")
@@ -286,9 +323,15 @@ old = cache.read_text(encoding="utf8") if cache.exists() else ""
 if not args.verify:
     mark = next((line.split(" · ")[0] for line in old.splitlines()
                  if line.startswith("PASS ") and line.endswith(" · " + sig)), "RETEST")
+checkpoint = Path("WORK_CHECKPOINT.md").read_text(encoding="utf8").strip()
+if args.art is not None:
+    task = art_task(checkpoint, args.art)
+    print("HEAD", git("rev-parse", "--short", "HEAD") or "—", "·", mark, "·", sig)
+    print(task)
+    sys.exit(0)
 lines = list(affected(args.affected) if args.affected and not args.verify else index())
 limit = 12 if q else 27
-report = [Path("WORK_CHECKPOINT.md").read_text(encoding="utf8").strip(),
+report = [checkpoint,
           f"{mark} · {sig}", "Карта (функция@строка)" if q else
           "python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief", *(lines[:limit] or ["Нет совпадений"])]
 if len(lines) > limit:

@@ -37,8 +37,22 @@ func check_geometry():
 	assert(scaled.framing.scale==1 and scaled.framing.offset_pct==[0.0,0.0] and not scaled.size_resolved)
 	assert(P.framing(jaw,moved,dims,Vector2i(400,400)).is_empty())
 
+# Hand measurements from the six-cell trial in docs/POCHERK_AUDIT.md.
+# Similar eye spacing cannot identify a role. A smile changes mouth width.
+func check_expression_sample():
+	var dims := Vector2i(512,512)
+	var face := [[183,254],[369,254]]
+	var smile := [[179,249],[368,249]]
+	var eyes := [[226,221],[329,214]]
+	var same := P.diagnostic(face,smile,eyes,[[221,216],[324,209]],dims,dims)
+	var other := P.diagnostic(face,[[172,249],[358,249]],eyes,[[218,203],[319,202]],dims,dims)
+	var mouth := P.diagnostic(face,smile,[[261,318],[304,316]],[[253,310],[309,305]],dims,dims)
+	assert(not same.size_resolved and not other.size_resolved)
+	assert(mouth.size_resolved and absf(mouth.change-28.54)<0.01)
+
 func _initialize():
 	check_geometry()
+	check_expression_sample()
 	var map:=sample()
 	var source:=canvas()
 	stamp(source,Vector2i(125,155),20)

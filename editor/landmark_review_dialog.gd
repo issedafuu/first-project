@@ -12,6 +12,7 @@ var result_id: String
 var slot: int
 var selected_ref: Dictionary
 var record := {}
+var role_key := ""
 var candidate_file := ""
 var frame_size := Vector2i.ZERO
 var ready_input := false
@@ -150,6 +151,7 @@ func recheck_input() -> bool:
 	var first := record.is_empty()
 	if first:
 		record = actual.duplicate(true)
+		role_key = data.get("role",{}).get("key","")
 		candidate_file = file_now
 		frame_size = size_now
 		labels = record.marks.keys()
@@ -187,6 +189,7 @@ func refresh_labels():
 			if entry.get("status") == "ok":
 				reason = "ош. %.3f" % float(entry.error)
 				help += " · ошибка в долях длины базы опор"
+				help += " · от прогноза по экрану X %+.1f%%, Y %+.1f%% базы (вправо, вниз)" % entry.offset_pct
 			text += " · " + reason
 			help += " · " + reason
 		var i := marks.add_item(text)
@@ -313,6 +316,10 @@ func calculate():
 		var reason: String = {"invalid":"Некорректная разметка","angle_mismatch":"Ракурсы несопоставимы","insufficient":"Недостаточно видимых опор","degenerate":"Опоры слишком близки или вырождены","inconsistent":"Опоры не согласуются"}.get(report.get("status"),"Оценка неприменима")
 		inform(reason + ". Геометрическая оценка не выставлена.")
 		status.tooltip_text += " " + str({"invalid_records":"Проверьте размеры, углы и точки.","incompatible_yaw":"Разные стороны или разница поворота больше 15°.","not_enough_anchors":"Нужны минимум три независимые опоры.","anchor_missing_or_hidden":"Все опоры должны быть видимы в обоих рисунках.","anchor_baseline":"Расстояние между опорами недостаточно.","anchor_triangle":"Опоры лежат на одной линии или слишком близки к ней.","reflected_anchors":"Опоры имеют противоположную ориентацию; отражение запрещено.","anchor_fit":"Нестабильное совмещение.","anchor_residual":"Остаток совмещения превышает допустимый порог."}.get(report.get("reason",""),"Проверьте опоры."))
+		if report.status == "angle_mismatch":
+			var choice := Multiview.review_view(panel.book,role_key,yaw.value)
+			hint.text = Multiview.review_reason(record.yaw,yaw.value)+" "+choice.note
+			hint.tooltip_text = hint.text
 		if report.has("anchor_rms"):
 			hint.text = "Остаток опор RMS %.3f · максимум %.3f. Сходство не оценивается." % [report.anchor_rms,report.anchor_max]
 			hint.tooltip_text = hint.text

@@ -4,7 +4,7 @@ extends RefCounted
 # similarity to independently selected, visible anchors only. This is not a
 # correction of perspective or an automatic judgement of character identity.
 const Multiview = preload("res://editor/multiview.gd")
-const MAX_YAW_DELTA = 15.0
+const MAX_YAW_DELTA = Multiview.REVIEW_DELTA
 const MIN_ANCHORS = 3
 const MAX_ANCHORS = 8
 const MIN_BASELINE_PX = 12.0
@@ -50,7 +50,7 @@ static func apply_fit(p: Vector2, mean_ref: Vector2, mean_cand: Vector2, a: floa
 static func compare(reference: Dictionary, candidate: Dictionary, anchors: Array) -> Dictionary:
 	if not Multiview.valid_view(reference) or not valid_candidate(candidate):
 		return report("invalid","invalid_records")
-	if reference.yaw*candidate.yaw < 0 or absf(reference.yaw-candidate.yaw) > MAX_YAW_DELTA:
+	if not Multiview.review_reason(reference.yaw,candidate.yaw).is_empty():
 		return report("angle_mismatch","incompatible_yaw")
 	if anchors.size() < MIN_ANCHORS:
 		return report("insufficient","not_enough_anchors")
@@ -155,6 +155,8 @@ static func compare(reference: Dictionary, candidate: Dictionary, anchors: Array
 			else:
 				row.status = "ok"
 				row.predicted = [predicted.x,predicted.y]
-				row.error = predicted.distance_to(point(candidate,label))/target_base
+				var offset := (point(candidate,label)-predicted)/target_base
+				row.error = offset.length()
+				row.offset_pct = [offset.x*100,offset.y*100]
 		result.marks[label] = row
 	return result

@@ -5,12 +5,13 @@ extends RefCounted
 # or evidence that the author estimated the angle correctly.
 const P = preload("res://editor/pocherk.gd")
 const Session = preload("res://editor/pocherk_session.gd")
-const FACE_MAX_DELTA := 15.0
+const Multiview = preload("res://editor/multiview.gd")
+const FACE_MAX_DELTA := Multiview.REVIEW_DELTA
 
 static func compatibility(source_yaw, target_yaw) -> String:
 	if not Session.valid_yaw(source_yaw) or not Session.valid_yaw(target_yaw):
 		return "unverified"
-	return "compatible" if source_yaw*target_yaw >= 0 and absf(source_yaw-target_yaw) <= FACE_MAX_DELTA else "incompatible"
+	return "compatible" if Multiview.review_reason(source_yaw,target_yaw).is_empty() else "incompatible"
 
 static func face_compatible(source_yaw, target_yaw) -> bool:
 	# Unknown viewpoints have always been conditional, not disallowed.

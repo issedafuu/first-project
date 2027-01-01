@@ -8,6 +8,7 @@ const MAX_VIEWS = 8
 const MAX_MARKS = 64
 const MAX_LABEL = 80
 const MAX_DELTA = 30.0
+const REVIEW_DELTA = 15.0
 const MAX_ROLL = 30.0
 const Face = preload("res://editor/face.gd")
 
@@ -117,6 +118,39 @@ static func nearest(data, yaw) -> Dictionary:
 			best = record
 			best_delta = delta
 	return best.duplicate(true)
+
+static func review_reason(source, observed) -> String:
+	if not valid_yaw(observed):
+		return "Нужен наблюдаемый угол рисунка."
+	if not valid_yaw(source):
+		return "У исходника не указан поворот."
+	if source*observed < 0:
+		return "Показаны разные стороны лица."
+	var delta := absf(source-observed)
+	if delta > REVIEW_DELTA:
+		return "Разница поворота %.2f° превышает допуск %d°." % [delta,REVIEW_DELTA]
+	return ""
+
+# Only an observed angle may select a drawing for inspection. Never switch
+# the underlying annotation or take a newer revision of the same character.
+static func review_view(book, key: String, observed) -> Dictionary:
+	if not valid_yaw(observed) or key.is_empty():
+		return {"view":{},"note":""}
+	var look: Dictionary = book.find(key)
+	var data: Dictionary = look.get("multiview",{})
+	var unavailable := false
+	while not data.is_empty():
+		var view := nearest(data,observed)
+		if view.is_empty() or not review_reason(view.yaw,observed).is_empty():
+			break
+		if book.multiview_view_intact(view):
+			return {"view":view,"note":"Для сверки · %s %+.1f°." % [view.ref.view,view.yaw]}
+		unavailable = true
+		# Drop invalid files from a temporary list only.
+		var rest: Array = data.views.duplicate()
+		rest.erase(view)
+		data = {"version":VERSION,"views":rest}
+	return {"view":{},"note":"Подходящий эталон отсутствует или изменён." if unavailable else "У этой версии облика нет близкого подписанного ракурса."}
 
 # Image-relative marks for overlays of the same view at different resolutions.
 # These coordinates are NOT aligned across views, expressions or crops.

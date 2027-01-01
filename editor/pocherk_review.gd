@@ -1,5 +1,6 @@
 extends AcceptDialog
 
+const Multiview = preload("res://editor/multiview.gd")
 const P = preload("res://editor/pocherk.gd")
 const Maps = preload("res://editor/pocherk_book.gd")
 const Canvas = preload("res://editor/face_canvas.gd")
@@ -38,6 +39,9 @@ var visibility_picker := OptionButton.new()
 const VISIBILITY_CHOICES = ["","occluded","out_of_frame","expected_missing","removed","unknown"]
 var current := 0
 var angle_info: Label
+var angle_detail := ""
+var review_button: Button
+var review_view := {}
 var observed_known: CheckBox
 var observed_angle: SpinBox
 var angular_notes := []
@@ -122,6 +126,8 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 	owner_apply=panel.host.action(owner_row,"Применить",apply_region)
 	owner_cancel=panel.host.action(owner_row,"Отмена",cancel_region)
 	owner_clear=panel.host.action(owner_row,"Очистить область",clear_region)
+	review_button=panel.host.action(owner_row,"Эталон",open_review_view)
+	review_button.visible=false
 	owner_hint.visible=shared_frame
 	owner_hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	owner_hint.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -349,6 +355,28 @@ func refresh_angle_info():
 		"unverified":
 			angle_info.text+=" · ракурс не подтверждён"
 			angle_info.tooltip_text+=" Сходство ракурсов требует ручной проверки."
+	angle_detail=Multiview.review_reason(source_yaw(),observed)
+	review_view={}
+	if not standalone and observed!=null:
+		var choice:=Multiview.review_view(panel.book,role.key,observed)
+		review_view=choice.view
+		angle_detail=(angle_detail+" "+choice.note).strip_edges()
+	review_button.visible=not review_view.is_empty()
+	if review_button.visible:
+		review_button.text="Эталон %+.1f°" % review_view.yaw
+		review_button.tooltip_text="Открыть рисунок этой версии облика отдельно. Карта и разметка останутся прежними."
+	angle_info.tooltip_text+=" "+angle_detail
+
+func open_review_view():
+	if standalone or review_view.is_empty():
+		return
+	if not panel.book.multiview_view_intact(review_view):
+		refresh_angle_info()
+		inform("Эталон недоступен. "+angle_detail)
+		return
+	var image:=Image.load_from_file(panel.book.folder.path_join(review_view.ref.file))
+	if image and not image.is_empty():
+		panel.enlarge(ImageTexture.create_from_image(image),self)
 
 func active(i: int) -> bool:
 	return source!=null and i>=0 and i<list.item_count and not angle_excluded(i) and (standalone or Maps.enabled(entry,entry.map.guides[i],role,observed_yaw(),false))
@@ -556,7 +584,7 @@ func describe(i: int):
 		status.text+=" · повторите точки 1 и 2 справа"
 	status.tooltip_text=status.text
 	if right.read_only:
-		inform(label+". Эта деталь исключена из поиска.")
+		inform(label+". "+angle_detail if angle_excluded(i) else label+". Эта деталь исключена из поиска.")
 		if active(i) and records.get(i,{}).get("status")=="expected_missing":
 			inform(label+". Проверьте, должна ли деталь быть видна с этого ракурса; размер не измерен.")
 			add_note.disabled=standalone or result.state!="pending"
@@ -699,6 +727,8 @@ func report() -> String:
 	if shared_frame:
 		lines.append("Несколько героев. Проверьте владельца каждого признака и его сторону вручную.")
 	lines.append(angle_info.text)
+	if not angle_detail.is_empty():
+		lines.append(angle_detail)
 	for n in groups.size():
 		lines.append("Ориентир · "+groups[n].anchor+(" · область владельца задана" if regions.has(n) else " · без области владельца"))
 		for i in list.item_count:

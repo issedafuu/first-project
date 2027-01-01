@@ -202,6 +202,8 @@ func run():
 	assert(comparison and comparison.entry.id==observed.id)
 	assert(comparison.size.x<=1070 and comparison.size.y<=590)
 	assert(comparison.observed_yaw()==null and comparison.active(0))
+	assert(comparison.review_view.is_empty() and not comparison.review_button.visible)
+	assert(comparison.angle_info.tooltip_text.contains("Нужен наблюдаемый угол"))
 	comparison.observed_angle.value=65
 	comparison.observed_known.button_pressed=true
 	assert(comparison.active(0) and comparison.active(1) and comparison.active(2))
@@ -228,6 +230,27 @@ func run():
 	var authored: String=panel.notes.text
 	comparison.observed_angle.value=-65
 	assert(panel.notes.text==authored and comparison.readout.text.contains("вручную"))
+	assert(comparison.report().contains("разные стороны") and not comparison.review_button.visible)
+	comparison.observed_angle.value=25
+	assert(comparison.review_button.visible and comparison.review_view==record)
+	assert(comparison.report().contains("40.00°") and comparison.report().contains("Три четверти +25.0°"))
+	assert(not comparison.active(0) and comparison.entry.id==observed.id)
+	var count_before: int=comparison.get_child_count()
+	comparison.review_button.pressed.emit()
+	await process_frame
+	var preview=comparison.get_child(-1)
+	assert(preview is AcceptDialog and preview.visible and comparison.get_child_count()==count_before+1)
+	preview.hide()
+	assert(panel.notes.text==authored and comparison.source_yaw()==65)
+	# File removed after selection. Do not display a stale reference.
+	await process_frame
+	var original_path: String=book.folder.path_join(right.file)
+	assert(DirAccess.rename_absolute(original_path,original_path+".hold")==OK)
+	comparison.review_button.pressed.emit()
+	assert(not comparison.review_button.visible and comparison.report().contains("изменён"))
+	assert(DirAccess.rename_absolute(original_path+".hold",original_path)==OK)
+	comparison.observed_known.button_pressed=false
+	assert(not comparison.review_button.visible and comparison.review_view.is_empty())
 	comparison.hide()
 	await process_frame
 	role.wear[0].state="Снят"

@@ -123,6 +123,7 @@ func run():
 	dialog.yaw_confirm.button_pressed=true
 	dialog.calculate()
 	assert(dialog.report.status=="angle_mismatch" and dialog.candidate_canvas.holdout_marks.is_empty())
+	assert(dialog.hint.text.contains("разные стороны"))
 	dialog.yaw.value=30
 	dialog.yaw_confirm.button_pressed=true
 	dialog.calculate()

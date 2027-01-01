@@ -2,6 +2,14 @@ extends SceneTree
 
 const M = preload("res://editor/multiview.gd")
 
+class ReviewBook:
+	var data := {"version":1,"views":[]}
+	var damaged := []
+	func find(key):
+		return {"multiview":data} if key=="hero@2" else {}
+	func multiview_view_intact(view):
+		return view.yaw not in damaged
+
 func _initialize():
 	var refs := [
 		{"file":"a".repeat(64)+".png","view":"Анфас"},
@@ -14,6 +22,25 @@ func _initialize():
 		{"ref":refs[1],"yaw":-45,"size":[200,100],"marks":{"Родинка":[40,50],"Шрам":null}},
 		{"ref":refs[2],"yaw":45.0,"size":[200,100],"marks":{"Родинка":null}}
 	]}
+	var book := ReviewBook.new()
+	for yaw in [-85,-35,0,10,35,85]:
+		var entry: Dictionary = data.views[0].duplicate(true)
+		entry.yaw = yaw
+		entry.ref.file = str(yaw)+".png"
+		book.data.views.append(entry)
+	for yaw in [-85,-35,0,10,35,85]:
+		assert(M.review_view(book,"hero@2",yaw).view.yaw == yaw)
+	assert(M.review_view(book,"hero@1",35).view.is_empty())
+	assert(M.review_view(book,"hero@2",null).view.is_empty())
+	assert(M.review_view(book,"hero@2",-50).view.yaw == -35)
+	assert(M.review_view(book,"hero@2",-50.1).view.is_empty())
+	assert(M.review_view(book,"hero@2",5).view.yaw == 10)
+	book.damaged = [10]
+	assert(M.review_view(book,"hero@2",10).view.yaw == 0)
+	book.damaged = [0]
+	assert(M.review_view(book,"hero@2",-1).view.is_empty())
+	assert(M.review_view(book,"hero@2",-1).note.contains("изменён"))
+	assert(book.data.views.size()==6 and M.review_reason(-1,1).contains("разные стороны"))
 	assert(M.valid({},refs))
 	assert(M.valid(data,refs))
 	assert(M.valid(JSON.parse_string(JSON.stringify(data)),refs))

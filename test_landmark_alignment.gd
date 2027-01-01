@@ -55,6 +55,9 @@ func _initialize():
 	var moved := Alignment.compare(reference,candidate,ANCHORS)
 	assert(moved.marks.mole.predicted == normal.marks.mole.predicted)
 	assert(absf(moved.marks.mole.error-0.1) < 0.00001)
+	assert(absf(moved.marks.mole.offset_pct[0]-10) < 0.001)
+	assert(absf(moved.marks.mole.offset_pct[1]) < 0.001)
+	assert(not moved.marks.hidden.has("offset_pct"))
 	assert(moved.anchor_rms == normal.anchor_rms)
 	assert(Alignment.compare(reference,candidate,["bridge","eye_b","eye_a"]) == moved)
 	candidate.marks.mole = null

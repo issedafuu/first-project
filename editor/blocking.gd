@@ -146,6 +146,8 @@ static func fields(values, schema: Dictionary) -> bool:
 static func valid(state, links: Dictionary) -> bool:
 	if not state is Dictionary or state.get("version") != 1 or not fields(state.get("view"),VIEW):
 		return false
+	if not state.get("relief",false) is bool:
+		return false
 	if not option(state.get("set_id"),SETS.size()) or not state.get("actors") is Array or state.actors.size() not in range(1,MAX_ACTORS+1):
 		return false
 	var colors := {}

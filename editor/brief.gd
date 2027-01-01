@@ -355,7 +355,7 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 					error = "Укажите единственную роль для метки «%s» или обновите 3D-постановку" % figure.color
 					return {}
 				lines.append("%s — персонаж №%d." % [figure.color,slots[0]])
-	if not Ink.bind_job(self,job,lines,ink_plan,exposure):
+	if not Ink.bind_job(self,job,lines,ink_plan,exposure,extras.any(func(e): return e.get("relief",false) == true and e.has("figures"))):
 		error = "Проверьте план и оба закреплённых образца туши"
 		return {}
 	lines.append("\nПроверка результата: сравни каждое лицо и возраст с основным эталоном его номера, затем ракурс, позу, одежду и свет; в спорном случае нужен новый вариант.")

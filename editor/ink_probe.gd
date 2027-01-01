@@ -1,7 +1,9 @@
 extends AcceptDialog
 
 const Canvas = preload("res://editor/face_canvas.gd")
-const PARTS := ["Лицо","Одежда","Комната","Предмет","Дальний план"]
+const ALIGN := ["Линия глаз","Плечи","Локоть → манжета"]
+const PARTS := ["Лицо","Одежда","Комната","Предмет","Дальний план"] + ALIGN
+var hint_line := Label.new()
 var canvas := Canvas.new()
 var part := OptionButton.new()
 var value := Label.new()
@@ -71,8 +73,34 @@ static func agreement(img: Image, pair: Array, reference: Image, marks: Array) -
 		hint = "Свет и тень поменялись местами"
 	return "Рисунок Δ %+d   ·   Схема Δ %+d   ·   %s" % [delta,expected,hint]
 
+# Points remain in each image's UV space. Compare lengths in units of
+# frame height, and only compare framing if the aspect ratios agree.
+static func framing(frame_size: Vector2i, pair: Array, guide_size: Vector2i, marks: Array) -> Dictionary:
+	var ratio := float(frame_size.x)/frame_size.y
+	var ref_ratio := float(guide_size.x)/guide_size.y
+	if absf(ratio/ref_ratio-1) > .01:
+		return {"error":"Разные пропорции кадров. Сверьте обрезку перед замером."}
+	var a := Vector2(pair[0][0],pair[0][1])
+	var b := Vector2(pair[1][0],pair[1][1])
+	var c := Vector2(marks[0][0],marks[0][1])
+	var d := Vector2(marks[1][0],marks[1][1])
+	var span := (b-a)*Vector2(ratio,1)
+	var reference := (d-c)*Vector2(ref_ratio,1)
+	if span.length()*frame_size.y < 2 or reference.length()*guide_size.y < 2:
+		return {"error":"Опоры слишком близко. Раздвиньте точки."}
+	if span.dot(reference) < 0:
+		return {"error":"Проверьте порядок точек и сторону тела."}
+	return {"offset":(a+b-c-d)*50.0,"scale":100.0*(span.length()/reference.length()-1.0),
+		"angle":rad_to_deg(reference.angle_to(span))}
+
+static func describe_frame(result: Dictionary) -> String:
+	if result.has("error"):
+		return result.error
+	return "Центр вправо %+.1f%%, вниз %+.1f%%   ·   Длина %+.1f%%   ·   Поворот %+.1f°" % [
+		result.offset.x,result.offset.y,result.scale,result.angle]
+
 func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String, anchors: Dictionary):
-	title = "Объём · две точки на одном материале"
+	title = "Объём · свет и совмещение"
 	frame = image
 	points = saved.duplicate(true)
 	readonly = locked
@@ -95,7 +123,11 @@ func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String, 
 		panel.host.action(top,"Очистить пару",clear_pair)
 	if guide and panel.book.intact(guide):
 		guide_image = Image.load_from_file(panel.book.folder.path_join(guide))
-	panel.caption(body,"1 — свет    2 — тень    Колесо — масштаб    ПКМ — сдвиг")
+	hint_line.modulate = Color("efc67d")
+	body.add_child(hint_line)
+	if not guide_image:
+		for key in ALIGN:
+			part.set_item_disabled(PARTS.find(key),true)
 	if guide_image:
 		panel.caption(body,"Слева рисунок, справа схема. Отметьте одни и те же места в том же порядке.")
 	elif guide:
@@ -130,6 +162,11 @@ func clear_pair():
 	select_part(part.selected)
 
 func select_part(i: int):
+	part.select(i)
+	var hint := "1 — свет    2 — тень"
+	if PARTS[i] in ALIGN:
+		hint = "1 — локоть    2 — манжета" if PARTS[i] == ALIGN[2] else "Обе опоры слева направо по экрану"
+	hint_line.text = hint+"    ·    Колесо — масштаб    ПКМ — сдвиг"
 	restore(canvas,frame,points.get(PARTS[i],[]))
 	if guide_canvas:
 		restore(guide_canvas,guide_image,guide_points.get(PARTS[i],[]))
@@ -156,7 +193,12 @@ func changed():
 	record(canvas,frame,points)
 	if guide_canvas:
 		record(guide_canvas,guide_image,guide_points)
-	if not points.has(key):
+	if key in ALIGN:
+		if guide_canvas and points.has(key) and guide_points.has(key):
+			value.text = describe_frame(framing(frame.get_size(),points[key],guide_image.get_size(),guide_points[key]))
+		else:
+			value.text = "Нужны две видимые опоры на каждом изображении. Не отмечайте скрытые точки."
+	elif not points.has(key):
 		value.text = "Нет пары" if readonly else "Поставьте точку %d на рисунке. Сравнение по медиане участка 5 × 5." % (1+canvas.marks.size())
 	elif guide_canvas and guide_points.has(key):
 		value.text = agreement(frame,points[key],guide_image,guide_points[key])

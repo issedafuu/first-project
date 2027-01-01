@@ -89,7 +89,7 @@ func _init(owner_panel, candidate: Dictionary):
 	frame = pictures[1]
 	probes = entry.get("ink_check",{}).get("probes",{}).duplicate(true)
 	guide_probes = entry.get("ink_check",{}).get("guide_probes",{}).duplicate(true)
-	measure_button = add_button("Свет и тень · %d" % probes.size(),true,"probe")
+	measure_button = add_button("Свет и поза · %d" % probes.size(),true,"probe")
 	custom_action.connect(func(_name): open_probe())
 	advice.text = "Подсказки по тону и резкости. Нажмите на рисунок для увеличения."
 	if worker.start(compute.bind(pictures)) != OK:
@@ -105,7 +105,7 @@ func open_probe():
 	probe.confirmed.connect(func():
 		probes = probe.points.duplicate(true)
 		guide_probes = probe.guide_points.duplicate(true)
-		measure_button.text = "Свет и тень · %d" % probes.size())
+		measure_button.text = "Свет и поза · %d" % probes.size())
 	probe.popup_centered(Vector2i(984,552))
 	return probe
 

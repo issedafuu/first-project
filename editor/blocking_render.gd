@@ -15,7 +15,7 @@ var depth := PackedFloat32Array()
 var image: Image
 # Opt-in buffers for the light study. The ordinary colour reference keeps
 # its old shading, contact oval and memory footprint.
-enum Surface { SKY, FLOOR, ROOM, CITY, OBJECT, CLOTH, SKIN, EYE }
+enum Surface { SKY, FLOOR, ROOM, CITY, OBJECT, CLOTH, SKIN, EYE, PANE }
 var depth_only := false
 var capture := false
 var geometric := false
@@ -27,6 +27,9 @@ var na := Vector3.ZERO
 var nb := Vector3.ZERO
 var nc := Vector3.ZERO
 var plane_normal := Vector3.ZERO
+const Relief = preload("res://editor/relief.gd")
+var relief := false
+var geometric_light := PackedFloat32Array()
 const Drape = preload("res://editor/drape.gd")
 var panels := {}
 var strain_buffer := PackedFloat32Array()
@@ -34,6 +37,7 @@ var strain_value := -10.0
 var local := Transform3D.IDENTITY
 
 func render(state: Dictionary, size := 640, shared := {}) -> Image:
+	relief = state.get("relief",false)
 	panels = shared
 	strain_value = -10.0
 	width = size
@@ -53,6 +57,8 @@ func render(state: Dictionary, size := 640, shared := {}) -> Image:
 		normals_buffer.fill(Vector3.ZERO)
 		surfaces.resize(width*height)
 		surfaces.fill(Surface.SKY)
+		geometric_light.resize(depth.size())
+		geometric_light.fill(1.0)
 		strain_buffer.resize(depth.size())
 		strain_buffer.fill(-10.0)
 	local = Transform3D.IDENTITY
@@ -113,6 +119,7 @@ func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDE
 					if capture:
 						normals_buffer[offset+x] = normal
 						surfaces[offset+x] = surface
+						geometric_light[offset+x] = 1.0
 						strain_buffer[offset+x] = -10.0
 			ray += dx
 
@@ -153,6 +160,7 @@ func triangle(a: Vector3,b: Vector3,c: Vector3,col: Color):
 					if capture:
 						normals_buffer[idx] = normal
 						surfaces[idx] = surface
+						geometric_light[idx] = plane_normal.dot(light) if smooth_facet else 1.0
 						strain_buffer[idx] = strain_value
 			idx += 1
 			s += ds
@@ -203,6 +211,11 @@ func setting(id: int):
 		for i in range(-6,7):
 			var h := 1.2+0.6*sin(i*3.4)
 			box(Vector3(i*1.1,h/2,-5.7),Vector3(1,h,1),Color("8090a3"))
+			if relief:
+				facade(i*1.1,h,-5.7,1.0)
+				var high := 2.8+1.3*sin(7.5*i)
+				box(Vector3(i*1.55,high/2,-8.2),Vector3(1.42,high,1),Color("a6b0bd"))
+				facade(i*1.55,high,-8.2,1.42)
 	if id == 2:
 		surface = Surface.OBJECT
 		var desk := Color("b2a696")
@@ -244,14 +257,29 @@ func figure(a: Dictionary):
 	var length := Model.face_value(a,"face_length")
 	var breadth := Model.face_value(a,"face_width")
 	var nose := Model.face_value(a,"nose_projection")
-	ellipsoid(skull,Model.skull_radii(a),col,head)
-	ellipsoid(skull+head*Vector3(0,-0.044*length,0.041),Vector3(0.086*Model.face_value(a,"jaw_width"),0.082*length,0.079),col,head)
-	ellipsoid(skull+head*Vector3(0,-0.018*length,0.111+0.008*nose),Vector3(0.018,0.03*length,0.022*nose),col,head)
+	if relief:
+		var key := "head"+str(a.color)
+		if not panels.has(key):
+			panels[key] = Relief.new(a)
+		head_mesh(panels[key],Transform3D(head,skull),col)
+	else:
+		ellipsoid(skull,Model.skull_radii(a),col,head)
+		ellipsoid(skull+head*Vector3(0,-0.044*length,0.041),Vector3(0.086*Model.face_value(a,"jaw_width"),0.082*length,0.079),col,head)
+		ellipsoid(skull+head*Vector3(0,-0.018*length,0.111+0.008*nose),Vector3(0.018,0.03*length,0.022*nose),col,head)
 	for sign_side: int in [-1,1]:
 		surface = Surface.SKIN
 		ellipsoid(skull+head*Vector3(0.099*sign_side*breadth,-0.012*length,0),Vector3(0.013,0.029,0.021),joint,head)
 		surface = Surface.EYE
-		ellipsoid(skull+head*Model.eye_offset(a,sign_side),Vector3(0.019,0.005,0.008),joint.darkened(0.43),head)
+		if relief:
+			var face_mesh: Relief = panels["head"+str(a.color)]
+			var start := skull+head*face_mesh.lid(sign_side,-1)
+			for j in range(1,9):
+				var t := j*.25-1
+				var end := skull+head*face_mesh.lid(sign_side,t)
+				limb(start,end,.001+.0012*(1-t*t),joint.darkened(.60))
+				start = end
+		else:
+			ellipsoid(skull+head*Model.eye_offset(a,sign_side),Vector3(0.019,0.005,0.008),joint.darkened(0.43),head)
 		surface = Surface.CLOTH
 		var leg := hip+Vector3(sign_side*0.092,0,0)
 		var foot := Vector3(leg.x,0.10,0)
@@ -315,12 +343,17 @@ func facet(a: Vector3,b: Vector3,c: Vector3,col: Color,n1: Vector3,n2: Vector3,n
 			return
 		plane_normal = camera.basis.transposed()*(n if n.dot(a) <= 0 else -n)
 	if maxf(a.z,maxf(b.z,c.z)) < -NEAR:
+		var pa := project(a)
+		var pb := project(b)
+		var pc := project(c)
+		if minf(pa.x,minf(pb.x,pc.x)) >= width or maxf(pa.x,maxf(pb.x,pc.x)) <= 0 or minf(pa.y,minf(pb.y,pc.y)) >= height or maxf(pa.y,maxf(pb.y,pc.y)) <= 0:
+			return
 		if not depth_only:
 			smooth_facet = true
 			na = soften(n1)
 			nb = soften(n2)
 			nc = soften(n3)
-		triangle(project(a),project(b),project(c),col)
+		triangle(pa,pb,pc,col)
 		smooth_facet = false
 	else:
 		face([a,b,c],shade(col,plane_normal))
@@ -329,3 +362,35 @@ func facet(a: Vector3,b: Vector3,c: Vector3,col: Color,n1: Vector3,n2: Vector3,n
 func soften(n: Vector3) -> Vector3:
 	var d := camera.basis.transposed()*n
 	return plane_normal.lerp(d,.86).normalized() if d.dot(plane_normal) > .40 else plane_normal
+
+func head_mesh(mesh: Relief, pose: Transform3D, col: Color):
+	var tr := camera*local*pose
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for i in mesh.points.size():
+		points.append(tr*mesh.points[i])
+		normals.append(tr.basis*mesh.normals[i])
+	for i in Relief.ROWS*Relief.SLICES:
+		var j := i+1 if (i+1)%Relief.SLICES else i+1-Relief.SLICES
+		var k := i+Relief.SLICES
+		var l := j+Relief.SLICES
+		if i >= Relief.SLICES:
+			facet(points[i],points[k],points[j],col,normals[i],normals[k],normals[j])
+		if l < Relief.ROWS*Relief.SLICES:
+			facet(points[j],points[k],points[l],col,normals[j],normals[k],normals[l])
+
+func facade(x: float, h: float, z: float, span: float):
+	# A building behind the lens or outside a narrow close-up needs no detail.
+	var c := camera*Vector3(x,h*.5,z)
+	var radius := maxf(span,h*.5)+.6
+	if c.z > radius or absf(c.x)-radius > (radius-c.z)*width*.5/lens or absf(c.y)-radius > (radius-c.z)*height*.5/lens:
+		return
+	box(Vector3(x,h,z),Vector3(span+.04,.05,1.04),Color("ced3d7"))
+	box(Vector3(x+.18,h+.1,z),Vector3(.32,.2,.4),Color("848f9b"))
+	for row in int(h/.43):
+		var y := h-.22-row*.43
+		box(Vector3(x,y-.13,z+.52),Vector3(span,.035,.065),Color("d4d7dd"))
+		surface = Surface.PANE
+		for i in 3:
+			box(Vector3(x+(i-1)*span*.31,y,z+.51),Vector3(span*.17,.19,.04),Color("485365"))
+		surface = Surface.CITY

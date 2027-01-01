@@ -36,6 +36,9 @@ const EXPOSURE := ["",
 const CITY := """Главный ориентир — первый образец пространства. Второй уточняет только технику штриха. Удержи контраст между воздушной глубиной и плотным ближним силуэтом. Ближний край темнее, в глубине тонкие линии и просветы, без серого тумана. В городе окна, крыши и опоры уменьшаются к общей точке схода своего ряда.
 Построй свет от одного источника. У окна оставь дальний город бумагой, кожу в контровом свете собери в спокойное серое пятно. Взгляд читай по тёмному верхнему веку и крошечному просвету, не выбеливай всё лицо. Свет на скуле обрывается у поворота плоскости. Чёлка затеняет лоб, нос отбрасывает короткую тень от света, челюсть — на шею. На рукаве свет огибает объём, под складкой темнее. Рама прерывает свет и на фигуре, и на полу. Сохрани направление и точки контакта даже при смене крупности."""
 
+const LIGHT_BREAK := """Излом света · 1. Веди взгляд через три разных плана. Вблизи — обрезанный тяжёлый край с одной деталью крепления. На среднем плане — самое точное перо у взгляда и у главного жеста. В глубине — всё более редкий тонкий контур и незаполненная бумага между группами окон. Сверяй высоту камеры и линию глаз с новой схемой, даже когда приложен стык.
+Повтори один и тот же излом света на разных материалах. На скуле он поворачивает у глазницы и носа, оставляя маленький клин бумаги со стороны источника. На ткани он ломается у шва и складки, на стене продолжается с учётом плоскости. Не рисуй клин как постоянную метку лица. Разомкни линию на освещённом крае. В контакте двух форм поставь короткий плотный штрих. Дай тени под челюстью пройти по шее на воротник. С внутренней стороны согнутого локтя собирай ткань, снаружи натягивай. Чистые плоскости важнее количества штрихов. Не добавляй предметы и части тела вне кадра."""
+
 static func light_note(name: String) -> String:
 	return name+" — схема объёма. Перенеси сторону света и падающие тени на реальные формы. Не переноси геометрию манекена, ступени тона и техническую обводку."
 
@@ -50,7 +53,7 @@ static func direction(version: int, plan: int, names: Array, city := false, expo
 		"Не заимствуй людей, лица, вещи, одежду, позы, текст или композицию из этих образцов. Геометрию бери из паспортов и постановки.",
 		RULES,detail])
 
-static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int, exposure := 0) -> bool:
+static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int, exposure := 0, relief := false) -> bool:
 	var version := int(owner.data.get("ink_active",0))
 	if not version:
 		return true
@@ -65,6 +68,9 @@ static func bind_job(owner, job: Dictionary, lines: PackedStringArray, plan: int
 	job.style_preset = ID
 	job.ink = {"version":version,"plan":plan,"city":true,"exposure":exposure}
 	lines.append(direction(version,plan,names,true,exposure))
+	if relief:
+		job.ink.relief = true
+		lines.append(LIGHT_BREAK)
 	return true
 
 # Called after generic file validation. The two samples cannot double as faces,
@@ -96,6 +102,8 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 			names[i] = ref.name
 		elif ref.view == "Стиль" or ref.sha256 in [pair[0].get_basename(),pair[1].get_basename()]:
 			return false
+	if not job.ink.get("relief",false) is bool or job.ink.get("relief",false) != job.prompt.contains(LIGHT_BREAK):
+		return false
 	var exposure = job.ink.get("exposure",0)
 	var city = job.ink.get("city",false)
 	if not city is bool or typeof(exposure) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(exposure) or exposure != int(exposure) or exposure < 0 or exposure >= EXPOSURE.size() or (exposure and not city):
@@ -124,11 +132,14 @@ static func valid_review(item: Dictionary, job: Dictionary) -> bool:
 	var proof = item.ink_check
 	if not proof is Dictionary or not Probe.valid(proof.get("guide_probes",{})):
 		return false
-	if proof.get("guide_probes",{}) and not job.files.any(func(f): return f.get("reference_role") == "ink_light"):
+	if not Probe.valid(proof.get("probes",{})):
+		return false
+	var placement := Probe.ALIGN.any(func(key): return proof.get("probes",{}).has(key))
+	if (placement or proof.get("guide_probes",{})) and not job.files.any(func(f): return f.get("reference_role") == "ink_light"):
 		return false
 	return job.has("ink") and proof.get("candidate") == item.id \
 		and proof.get("frame") == item.file and proof.get("job") == job.id \
-		and proof.get("version") == job.ink.version and Probe.valid(proof.get("probes",{})) and valid_marks(proof.get("marks")) \
+		and proof.get("version") == job.ink.version and valid_marks(proof.get("marks")) \
 		and (item.state != "accepted" or "fix" not in proof.marks)
 
 static func ready(item: Dictionary, job: Dictionary) -> bool:

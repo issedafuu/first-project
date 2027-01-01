@@ -765,6 +765,8 @@ func receive_stage(ref: Dictionary, state: Dictionary):
 	clear_stage()
 	var model = preload("res://editor/blocking.gd")
 	ref.figures = []
+	if state.get("relief",false):
+		ref.relief = true
 	for a in state.actors:
 		var color: String = model.COLORS[int(a.color)]
 		var figure := {"color":color,"key":a.key}

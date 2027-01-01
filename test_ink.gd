@@ -147,6 +147,7 @@ func run():
 	var stage = panel.open_blocking()
 	stage.apply_set(1)
 	stage.set_key(0)
+	stage.toggle_relief(true)
 	stage.set_fabric(2)
 	stage.sliders.ease.value = 3.25
 	stage.set_fabric(1)
@@ -160,6 +161,10 @@ func run():
 	panel.goal.text = "Кадр"
 	panel.export_task(temp)
 	assert(panel.current_job().ink.plan == 2)
+	assert(panel.current_job().ink.relief and panel.current_job().prompt.contains(Brief.Ink.LIGHT_BREAK))
+	var removed: Dictionary = panel.current_job().duplicate(true)
+	removed.ink.erase("relief")
+	assert(not Brief.Ink.valid_job(panel.book.data,removed))
 	assert(panel.current_job().prompt.contains("Поплин") and panel.current_job().prompt.contains("3.25 см"))
 	assert(Brief.new(root_dir).data.stages.start.actors[0].fabric.material == 1)
 	assert(panel.current_job().files[2].reference_role == "ink_light")
@@ -184,6 +189,11 @@ func run():
 	probe.guide_canvas.marks = [[210,170],[180,200]]
 	probe.changed()
 	assert(probe.value.text.contains("Схема"))
+	probe.select_part(5)
+	probe.canvas.marks = [[28,20],[80,40]]
+	probe.guide_canvas.marks = [[210,170],[280,200]]
+	probe.changed()
+	assert(probe.value.text.contains("пропорции"))
 	probe.confirmed.emit()
 	probe.hide()
 	assert(dialog.probes.has("Лицо") and dialog.guide_probes.has("Лицо"))

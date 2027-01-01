@@ -27,9 +27,12 @@ var pending := false
 var settle := Timer.new()
 var worker := Thread.new()
 const Volume = preload("res://editor/volume.gd")
+var relief := CheckBox.new()
 var fabrics := OptionButton.new()
 var volume_mode := OptionButton.new()
 var sample: Volume
+var revision := 0
+var geometry := {}
 
 func _init(parent):
 	panel = parent
@@ -114,6 +117,10 @@ func _init(parent):
 	var light = page(tabs,"Свет")
 	for key in Model.VIEW:
 		control(light if key in ["azimuth","altitude","power"] else camera,key,Model.VIEW[key])
+	relief.text = "Излом света · рельеф и глубина"
+	relief.tooltip_text = "Скулы и веки, контактные тени, штрих в сжатой ткани и дальние планы. Для новых заданий тушью."
+	light.add_child(relief)
+	relief.toggled.connect(toggle_relief)
 	panel.caption(light,"Просмотр и экспорт PNG")
 	options(light,volume_mode,Volume.MODES)
 	volume_mode.item_selected.connect(func(_i): request_preview())
@@ -162,6 +169,7 @@ func control(parent, key: String, spec: Array):
 	parent.add_child(slider)
 
 func sync():
+	relief.set_pressed_no_signal(state.get("relief",false))
 	eye_button.set_pressed_no_signal(following_eyes)
 	sets.select(state.set_id)
 	undo.disabled = previous.is_empty()
@@ -211,6 +219,14 @@ func change(value: float, key: String):
 		return
 	numbers[key].text = str(snappedf(value,0.01))
 	request_preview()
+
+func toggle_relief(enabled: bool):
+	if enabled:
+		state["relief"] = true
+	else:
+		state.erase("relief")
+	relief.set_pressed_no_signal(enabled)
+	display_mode(1)
 
 func set_fabric(i: int):
 	var actor: Dictionary = state.actors[selected]
@@ -418,20 +434,28 @@ func set_pose(i: int):
 	sync()
 
 # One render at a time. Dragging only replaces the pending snapshot.
-static func draw_preview(snapshot: Dictionary, size_px: int, display: int) -> Dictionary:
-	if not display:
-		return {"image":Renderer.new().render(snapshot,size_px)}
+static func draw_preview(snapshot: Dictionary, size_px: int, display: int, cache := {}, serial := 0) -> Dictionary:
+	# The solver and head mesh are independent of the light and camera.
+	# Keep only the previous pose, and copy the outer table before mutation.
+	var meshes := {}
+	if cache.get("actors") == snapshot.actors and cache.get("relief") == snapshot.get("relief",false):
+		meshes = cache.panels.duplicate()
 	var volume := Volume.new()
-	var image := volume.study(snapshot,size_px,display)
-	return {"image":image,"sample":volume if display in [1,4] else null}
+	var image := volume.study(snapshot,size_px,display,meshes) if display else volume.render(snapshot,size_px,meshes)
+	return {"image":image,"sample":volume if display in [1,4] else null,"serial":serial,
+		"cache":{"actors":snapshot.actors,"relief":snapshot.get("relief",false),"panels":volume.panels}}
 
 func install(result: Dictionary):
-	if pending:
+	geometry = result.cache
+	# A second pass at final quality may already be queued. Only a change
+	# of pose, light, view or mode invalidates the first preview.
+	if result.serial != revision:
 		return
 	preview.texture = ImageTexture.create_from_image(result.image)
 	sample = result.get("sample")
 
 func request_preview():
+	revision += 1
 	sample = null
 	pending = true
 	if is_inside_tree():
@@ -445,7 +469,7 @@ func _process(_delta):
 	if pending and visible:
 		pending = false
 		var size_px := 640 if settle.is_stopped() else 320
-		var task := draw_preview.bind(state.duplicate(true),size_px,volume_mode.selected)
+		var task := draw_preview.bind(state.duplicate(true),size_px,volume_mode.selected,geometry,revision)
 		if worker.start(task) != OK:
 			install(task.call())
 
@@ -476,7 +500,7 @@ func choose_folder():
 
 func export_png(folder: String, display := -1) -> String:
 	var path := folder.path_join("Stage-"+Brief.uid().left(12)+".png")
-	if not DirAccess.dir_exists_absolute(folder) or FileAccess.file_exists(path) or draw_preview(state,1280,volume_mode.selected if display < 0 else display).image.save_png(path) != OK:
+	if not DirAccess.dir_exists_absolute(folder) or FileAccess.file_exists(path) or draw_preview(state,1280,volume_mode.selected if display < 0 else display,geometry).image.save_png(path) != OK:
 		message("Не удалось записать PNG. Выберите другую папку.")
 		return ""
 	message("Кадр сохранён   "+path)
@@ -494,7 +518,7 @@ func send():
 		message(panel.book.error)
 		return
 	if panel.book.data.get("ink_active",0):
-		var guide: Dictionary = panel.book.save_image(Volume.new().study(state,640,1))
+		var guide: Dictionary = panel.book.save_image(draw_preview(state,640,1,geometry).image)
 		if guide.is_empty():
 			message(panel.book.error)
 			return

@@ -3,7 +3,7 @@ extends "res://editor/blocking_render.gd"
 # Per-pixel light study for the blocking geometry. Camera and shadow passes
 # share the exact same intersections, including ellipsoid normals and clipping.
 const Renderer = preload("res://editor/blocking_render.gd")
-const NAMES := ["Небо","Пол","Стена / окно","Дальний город","Предмет","Одежда","Лицо / кожа","Глаза"]
+const NAMES := ["Небо","Пол","Стена / окно","Дальний город","Предмет","Одежда","Лицо / кожа","Глаза","Дальнее окно"]
 const MODES := ["Постановка","Тон и тени","Глубина","Нормали","Натяжение ткани"]
 const LIGHTS := ["Город за окном","Свет сбоку","Высокий свет"]
 const KEYS := [[162,24,1.30],[-62,32,1.1],[30,72,1.25]]
@@ -11,10 +11,10 @@ var shadow := PackedByteArray()
 var near_limit := 0.0
 var far_limit := 0.0
 
-func study(state: Dictionary, size: int, mode: int) -> Image:
+func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 	capture = true
 	geometric = true
-	render(state,size)
+	render(state,size,shared)
 	shadow.resize(depth.size())
 	shadow.fill(0)
 	var source: Renderer
@@ -76,16 +76,20 @@ func study(state: Dictionary, size: int, mode: int) -> Image:
 		var tone := 1.0-.9*(d-near_limit)/ramp
 		if mode == 1:
 			var dot := normal.dot(light)
+			# Use the actual triangle slope for shadow bias, not its smooth
+			# shading normal. Otherwise grazing light stripes a flat panel.
+			var incidence := geometric_light[i]
 			var key := maxf(0,dot)
-			if key > 0.0:
+			if key > 0.0 and incidence > 0.0:
 				var pos := Vector3((x+.5-width*.5)*d/lens,(height*.5-y-.5)*d/lens,-d)
-				var slope := .60+.80/maxf(.08,key)
+				var slope := .60+.88/maxf(.025,minf(key,incidence))
 				shadow[i] = occlusion(source,relative*pos,bias*slope)
 				if shadow[i] == 3:
 					shadow[i] = occlusion(room,room_relative*pos,room_bias*slope)
 				if shadow[i] == 2:
 					key = 0.0
 			else:
+				key = 0.0
 				shadow[i] = 1 # turned away
 			# Neutral proxy materials. The reflected floor light keeps unlit
 			# faces legible, with a darker value under the jaw and sleeves.
@@ -104,7 +108,9 @@ func study(state: Dictionary, size: int, mode: int) -> Image:
 				tone = .055
 			elif kind == Surface.CITY:
 				tone = .83+.14*key
-			if (x > 0 and outline(i,i-1)) or (y > 0 and outline(i,i-width)):
+			if relief:
+				tone = ink_tone(i,x,y,tone)
+			elif (x > 0 and outline(i,i-1)) or (y > 0 and outline(i,i-width)):
 				tone = .38 if kind == Surface.CITY else .07
 		image.set_pixel(x,y,Color(tone,tone,tone))
 	return image
@@ -133,3 +139,56 @@ func inspect(point: Vector2i, tension := false) -> String:
 		return "Ткань · вдоль кроя %+.1f%% · синий — сжатие, красный — растяжение" % (strain_buffer[i]*100)
 	var label: String = ["Свет","Собственная тень","Падающая тень","Вне карты"][shadow[i]]
 	return "%s · глубина %.2f м · %s · угол %.0f°" % [NAMES[kind],depth[i],label,rad_to_deg(normals_buffer[i].angle_to(light))]
+
+# Restrict contact shade to neighbours above the tangent plane and within
+# a small world-space radius. A foreground arm cannot darken the skyline.
+const AXES := [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]
+
+func contact(i: int,x: int,y: int) -> float:
+	var n := camera.basis*normals_buffer[i]
+	var d := depth[i]
+	var radius := .024 if surfaces[i] == Surface.SKIN else .055
+	var step := clampi(roundi(.50*radius*lens/d),1,18)
+	var sum := 0.0
+	for offset: Vector2i in AXES:
+		var px: int = x+offset.x*step
+		var py: int = y+offset.y*step
+		if px < 0 or py < 0 or px >= width or py >= height:
+			continue
+		var other := depth[py*width+px]
+		if absf(other-d) >= radius:
+			continue
+		var delta := Vector3(((px+.5-width*.5)*other-(x+.5-width*.5)*d)/lens,
+			((height*.5-py-.5)*other-(height*.5-y-.5)*d)/lens,d-other)
+		var dist := delta.length()
+		if dist > .00001 and dist < radius:
+			sum += maxf(0,n.dot(delta)/dist-.10)*(1.0-dist/radius)
+	return minf(sum*.34,.25)
+
+func ink_tone(i: int,x: int,y: int,tone: float) -> float:
+	var kind := surfaces[i]
+	if kind == Surface.EYE:
+		return .025
+	var far_plane := smoothstep(2.5,10.0,depth[i])
+	var edge := (x>0 and outline(i,i-1)) or (y>0 and outline(i,i-width))
+	if kind == Surface.PANE:
+		return .48+.34*far_plane
+	if kind == Surface.CITY:
+		return .27+.46*far_plane if edge else .93+.05*far_plane
+	if edge:
+		return .045+.38*far_plane
+	var local_shade := contact(i,x,y)
+	var ink := tone-local_shade
+	if kind == Surface.SKIN:
+		# A broken wedge of paper on the lit plane and a legible half-tone.
+		ink = 1.0 if ink >= .90 else (.74 if ink >= .66 else ink)
+	elif kind == Surface.CLOTH:
+		ink = snappedf(ink,.12)
+		# Follow compression. Only short groups inside folds get ink.
+		var strain := strain_buffer[i]
+		if strain != -10 and strain < -.065 and ink < .58:
+			var n := camera.basis*normals_buffer[i]
+			var run := (x+y*signf(n.x*n.y))*640.0/width
+			if fposmod(run,4.0) < .85 and fposmod((x-y)*640.0/width,19.0) < 11.0:
+				ink -= .20
+	return lerpf(clampf(ink,.04,1.0),.92,.30*far_plane)

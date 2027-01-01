@@ -15,6 +15,8 @@ var probes := {}
 var guide_probes := {}
 var frame: Image
 var measure_button: Button
+var plane_button: Button
+var regions := {}
 
 func _init(owner_panel, candidate: Dictionary):
 	panel = owner_panel
@@ -90,10 +92,25 @@ func _init(owner_panel, candidate: Dictionary):
 	probes = entry.get("ink_check",{}).get("probes",{}).duplicate(true)
 	guide_probes = entry.get("ink_check",{}).get("guide_probes",{}).duplicate(true)
 	measure_button = add_button("Свет и поза · %d" % probes.size(),true,"probe")
-	custom_action.connect(func(_name): open_probe())
+	plane_button = add_button("Планы · %d" % regions.size(),true,"planes")
+	custom_action.connect(func(action):
+		if action == "planes":
+			open_planes()
+		elif action == "probe":
+			open_probe())
 	advice.text = "Подсказки по тону и резкости. Нажмите на рисунок для увеличения."
 	if worker.start(compute.bind(pictures)) != OK:
-		display(compute(pictures))
+		advice.text = "Замер недоступен. Сверьте рисунок вручную."
+
+func open_planes():
+	var window := preload("res://editor/ink_planes.gd").new(panel,frame,regions,job.ink,entry.state != "pending",title)
+	add_child(window)
+	window.confirmed.connect(func():
+		if entry.state == "pending":
+			regions = window.sheet.boxes.duplicate(true)
+			plane_button.text = "Планы · %d" % regions.size())
+	window.popup_centered(Vector2i(984,552))
+	return window
 
 func open_probe():
 	var eyes := {}
@@ -117,8 +134,8 @@ static func compute(images: Array) -> Array:
 func display(values: Array):
 	for i in values.size():
 		metrics[i].text = Proof.describe(values[i])
-	var hints := Proof.hints(values[1],values[0],values[2],int(job.ink.get("exposure",0)))
-	advice.text = " ".join(hints) if hints else "Явных отклонений тона и резкости не найдено. Сверьте рисунок вручную."
+	var hints := Proof.hints(values[1],values[0],values[2],int(job.ink.get("exposure",0)),int(job.ink.plan))
+	advice.text = " ".join(hints) if hints else "Сверьте рисунок вручную. В «Планах» можно сравнить участки внутри кадра."
 
 func _process(_delta):
 	if worker.is_started() and not worker.is_alive():

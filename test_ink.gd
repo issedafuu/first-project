@@ -32,7 +32,6 @@ func plane_measure():
 	var normal := window_panel(false)
 	var swapped := window_panel(true)
 	assert(Proof.measure(normal) == Proof.measure(swapped))
-	print("Same whole-page metrics ", Proof.measure(normal))
 	var before := normal.get_data()
 	var a := Proof.planes(Proof.page_copy(normal),REGIONS)
 	var b := Proof.planes(Proof.page_copy(swapped),REGIONS)
@@ -51,7 +50,13 @@ func plane_measure():
 	assert(not visible.has("far") and visible.near.paper == 100 and visible.near.edges == 0)
 	large.fill(Color(0,0,0,.94))
 	assert(Proof.planes(Proof.page_copy(large),REGIONS).is_empty())
-	print("Near/far edges ",a.near.edges," / ",a.far.edges)
+	assert(Proof.plane_hints(a,1,1).is_empty())
+	assert(Proof.plane_hints(b,1,1)[0].contains("крышами"))
+	assert(Proof.plane_hints(b,2,1).is_empty())
+	assert(Proof.plane_hints({"near":a.near,"focus":a.far},0,0).is_empty())
+	assert(Proof.plane_hints({"near":a.far,"far":{"black":85,"edges":1}},1,2).is_empty())
+	assert(Proof.plane_hints({"focus":a.far,"far":a.near},2,2)[0].contains("взгляд"))
+	assert(Proof.plane_hints({"focus":a.far,"far":a.near},3,0)[0].contains("предметом"))
 
 func measure():
 	plane_measure()
@@ -68,12 +73,61 @@ func measure():
 	dark.black = 65
 	assert(Proof.hints(dark,base,base,2).is_empty())
 	assert(Proof.hints(dark,base,base,1)[0].contains("города"))
+	dark.edges = 0
+	assert(Proof.hints(dark,base,base,1,2).is_empty())
+	assert(Proof.hints(dark,base,base,1,3).is_empty())
 	img.fill(Color("e5c4a0"))
 	assert(Proof.hints(Proof.measure(img),base,base).size() >= 3)
 	img.fill(Color(1,0,0,0))
 	assert(Proof.measure(img).is_empty())
 	img.fill_rect(Rect2i(0,0,400,420),Color.WHITE)
 	assert(Proof.measure(img).color == 0)
+
+func drag_region(sheet, start: Vector2, end: Vector2):
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = true
+	mouse.position = sheet.placement()*(start*sheet.artwork.get_size())
+	sheet._gui_input(mouse)
+	var motion := InputEventMouseMotion.new()
+	motion.position = sheet.placement()*(end*sheet.artwork.get_size())
+	sheet._gui_input(motion)
+	mouse.pressed = false
+	mouse.position = motion.position
+	sheet._gui_input(mouse)
+
+func check_planes(dialog):
+	var trial = dialog.open_planes()
+	await process_frame
+	drag_region(trial.sheet,Vector2(.1,.2),Vector2(.5,.8))
+	trial.hide()
+	await process_frame
+	assert(dialog.regions.is_empty())
+	var view = dialog.open_planes()
+	await process_frame
+	view.sheet.zoom = 1.1
+	view.sheet.shift = Vector2(8,5)
+	drag_region(view.sheet,Vector2(.4,.8),Vector2(.1,.1))
+	view.select_role(1)
+	drag_region(view.sheet,Vector2(.36,.2),Vector2(.61,.7))
+	view.select_role(2)
+	drag_region(view.sheet,Vector2(.75,.35),Vector2(.751,.36))
+	while view.worker.is_started():
+		await process_frame
+	assert(view.stats.size() == 2 and view.rows[2].text.contains("Мало данных"))
+	view.clear_active()
+	assert(not view.sheet.boxes.has("far"))
+	drag_region(view.sheet,Vector2(.68,.2),Vector2(.92,.6))
+	while view.worker.is_started():
+		await process_frame
+	assert(view.stats.size() == 3 and view.stats.far.black == 0)
+	assert(view.rows[1].text.contains("границы") and view.stats.focus.black > 50)
+	assert(is_equal_approx(view.sheet.boxes.near[0],.1))
+	assert(view.size.x <= 1070 and view.size.y <= 590)
+	view.confirmed.emit()
+	view.hide()
+	await process_frame
+	assert(dialog.regions.size() == 3 and dialog.plane_button.text.ends_with("3"))
 
 func run():
 	measure()
@@ -225,6 +279,7 @@ func run():
 	assert(dialog.size.x<=1070 and dialog.size.y<=590)
 	dialog.commit()
 	assert(dialog.visible and dialog.error.text != "")
+	await check_planes(dialog)
 	var probe = dialog.open_probe()
 	await process_frame
 	assert(probe.size.x <= 1070 and probe.size.y <= 590)

@@ -119,12 +119,17 @@ static func describe(m: Dictionary) -> String:
 
 # The two supplied examples bound a range. Only large departures warrant
 # a hint: the amount of ink in a close-up and a skyline legitimately differs.
-static func hints(m: Dictionary, a: Dictionary, b: Dictionary, exposure := 0) -> PackedStringArray:
+static func hints(m: Dictionary, a: Dictionary, b: Dictionary, exposure := 0, plan := 0) -> PackedStringArray:
 	var lines := PackedStringArray()
 	if not m or not a or not b:
 		return PackedStringArray(["Мало данных для сравнения. Проверьте вручную."])
 	if m.color > maxf(a.color,b.color)+2 or m.chroma > maxf(a.chroma,b.chroma)+7:
 		lines.append("Проверьте цветной оттенок бумаги и теней.")
+	# A skyline is no reference distribution for an eye or a small prop.
+	if plan >= 2:
+		if exposure == 2 and m.paper < 1:
+			lines.append("Проверьте, есть ли световой акцент в темноте.")
+		return lines
 	if m.span < minf(a.span,b.span)-40 or m.black < minf(a.black,b.black)*.15:
 		lines.append("Проверьте плотность туши и контраст.")
 	if exposure == 2:
@@ -140,4 +145,25 @@ static func hints(m: Dictionary, a: Dictionary, b: Dictionary, exposure := 0) ->
 		lines.append("Редкие резкие границы. Проверьте резкость пера.")
 	elif m.edges > maxf(a.edges,b.edges)*2.1:
 		lines.append("Проверьте лишнюю сетку и дробность штриха.")
+	return lines
+
+# Compare only the author's named regions within one image. A solid dark
+# silhouette can have very few edges, so don't treat it as a soft focus.
+static func plane_hints(stats: Dictionary, plan: int, exposure: int) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if not stats.has("far"):
+		return lines
+	var far: Dictionary = stats.far
+	if stats.has("focus"):
+		var focus: Dictionary = stats.focus
+		if far.edges > focus.edges * 1.4 + 2.0:
+			var action := "Ослабьте штрих за главным предметом." if plan == 3 else "Проверьте, не теряется ли взгляд или жест."
+			lines.append("Вдали больше резких границ, чем в центре внимания (+%.1f п. п.). %s" % [far.edges-focus.edges,action])
+	if plan < 2 and stats.has("near"):
+		var near: Dictionary = stats.near
+		if exposure != 2 and far.black > near.black + 8.0:
+			var action := "Проверьте просветы между крышами." if exposure == 1 else "Сверьте вес ближнего силуэта."
+			lines.append("Вдали больше туши, чем у края (+%.1f п. п.). %s" % [far.black-near.black,action])
+		elif far.edges > near.edges * 1.5 + 2.0 and far.black >= near.black:
+			lines.append("Вдали больше резких границ, чем у края (+%.1f п. п.). Проверьте частоту дальнего штриха." % (far.edges-near.edges))
 	return lines

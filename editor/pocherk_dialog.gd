@@ -22,6 +22,8 @@ var groups := []
 var picker := OptionButton.new()
 var current := -1
 var add_button: Button
+var observed: CheckBox
+var observed_yaw: SpinBox
 
 func _init(parent, who: Dictionary, number: int, record: Dictionary, image: Image, independent := false):
 	standalone=independent
@@ -37,6 +39,26 @@ func _init(parent, who: Dictionary, number: int, record: Dictionary, image: Imag
 	var body := VBoxContainer.new()
 	add_child(body)
 	panel.caption(body,"1. Две опорные точки по порядку.    2. Два края детали.    3. Добавьте отрезок и повторите шаг 2.")
+	if not standalone:
+		if slot>0:
+			observed=CheckBox.new()
+			observed_yaw=SpinBox.new()
+			var angle_row = panel.line(body)
+			observed.text="Наблюдаемый поворот носа по экрану"
+			observed.tooltip_text="Отметьте только вручную оценённый поворот на этом рисунке. Минус — нос влево, плюс — вправо. Запрошенный ракурс не считается наблюдением."
+			angle_row.add_child(observed)
+			observed_yaw.min_value=-90
+			observed_yaw.max_value=90
+			observed_yaw.step=0.5
+			observed_yaw.suffix="°"
+			observed_yaw.editable=false
+			observed_yaw.tooltip_text=observed.tooltip_text
+			angle_row.add_child(observed_yaw)
+			observed.toggled.connect(func(enabled): observed_yaw.editable=enabled)
+			var requested = Maps.requested_yaw(role)
+			panel.caption(angle_row,"Задано: %+.1f° (не наблюдение)" % requested if requested!=null else "Заданный угол неизвестен")
+		else:
+			panel.caption(body,Maps.angle_label(origin))
 	var row = panel.line(body)
 	row.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	canvas.measure_mode=true
@@ -205,6 +227,8 @@ func commit():
 		if panel.set_map(title_box.text.strip_edges(),map):
 			hide()
 		return
+	if slot>0:
+		origin.angle=Maps.result_angle(role,observed_yaw.value if observed.button_pressed else null)
 	var entry := Maps.save(panel.book,origin,title_box.text,map)
 	if not entry:
 		inform(panel.book.error)

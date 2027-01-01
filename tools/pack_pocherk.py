@@ -8,7 +8,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = (
-    "storage", "editor/face_canvas", "editor/pocherk", "editor/pocherk_book",
+    "storage", "editor/face", "editor/multiview", "editor/skin", "editor/blocking", "editor/face_canvas", "editor/pocherk", "editor/pocherk_book",
     "editor/pocherk_session", "editor/pocherk_dialog", "editor/pocherk_review", "tools/pocherk", "tools/pocherk_lab",
 )
 PROJECT = """config_version=5

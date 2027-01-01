@@ -131,7 +131,7 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 			error = "Проверьте владельца комплекта, состав и видимость вещей у героя №%d" % (i+1)
 			return {}
 		if role.has("pocherk"):
-			error = "Нужна действующая карта этой версии с видимыми деталями"
+			error = "Проверьте карту героя №%d: нужны детали этой версии, доступные в заданном ракурсе и комплекте. Выберите другую карту или снимите её." % (i+1)
 			if not role.pocherk is String:
 				return {}
 			var entry := Pocherk.for_id(data,role.pocherk)

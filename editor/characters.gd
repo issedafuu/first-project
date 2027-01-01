@@ -591,7 +591,7 @@ func pocherk_from_ref():
 		message("Выберите исходный рисунок утверждённой версии.")
 		return null
 	var role := {"key":Brief.key(look)}
-	var origin := {"key":role.key,"source":"","slot":0,"kit":"","file":ref.file}
+	var origin := {"key":role.key,"source":"","slot":0,"kit":"","file":ref.file,"angle":Maps.source_angle(look,ref.file)}
 	return show_map_dialog(MapEditor.new(self,role,0,origin,Image.load_from_file(book.folder.path_join(ref.file))))
 
 func map_options(key: String, exclude := "") -> Array:
@@ -631,7 +631,7 @@ func pocherk_from_result(compare_mode := false):
 	if item.state=="rejected":
 		message("Для карты нужен исходник без отметки об отказе.")
 		return null
-	var origin := {"key":role.key,"source":item.id,"slot":slot,"kit":role.get("kit",{}).get("id",""),"file":item.file}
+	var origin := {"key":role.key,"source":item.id,"slot":slot,"kit":role.get("kit",{}).get("id",""),"file":item.file,"angle":Maps.result_angle(role)}
 	return show_map_dialog(MapEditor.new(self,role,slot,origin,image))
 
 func choose_map():
@@ -655,7 +655,8 @@ func choose_map():
 	picker.add_item("Без карты")
 	for entry in options:
 		var tag := "Эталон" if not entry.source else "Кадр · №%d" % entry.slot
-		picker.add_item("%s · %s · %s" % [entry.title,tag,entry.id.left(6)])
+		picker.add_item("%s · %s · %s · %s" % [entry.title,tag,entry.id.left(6),Maps.angle_label(entry)])
+		picker.set_item_tooltip(picker.item_count-1,picker.get_item_text(picker.item_count-1))
 		if entry.id==role.get("pocherk"):
 			picker.select(picker.item_count-1)
 	var text:=TextEdit.new()
@@ -666,14 +667,20 @@ func choose_map():
 	var preview_map:=func(n):
 		text.text="Задание без измерений."
 		if n:
-			text.text=Maps.instruction(options[n-1],role,i+1)
-			if not text.text:
-				text.text="Нет видимых вещей этого комплекта."
+			var entry: Dictionary = options[n-1]
+			var instruction := Maps.instruction(entry,role,i+1)
+			var incompatible := not Maps.face_compatible(entry,Maps.requested_yaw(role))
+			text.text=Maps.angle_label(entry)+"\n"
+			if incompatible and entry.map.guides.any(func(line): return line.kind=="Лицо"):
+				text.text+="Ракурс лица несовместим. Меры лица исключены; фигура и видимые вещи этого комплекта могут остаться.\n"
+			text.text+=instruction if instruction else "Нет применимых мер. Выберите другую карту или продолжите без карты."
 		dialog.get_ok_button().disabled=n!=0 and not Maps.instruction(options[n-1],role,i+1)
 	picker.item_selected.connect(preview_map)
 	preview_map.call(picker.selected)
 	dialog.confirmed.connect(func():
 		if picker.selected:
+			if not Maps.instruction(options[picker.selected-1],role,i+1):
+				return
 			role.pocherk=options[picker.selected-1].id
 		else:
 			role.erase("pocherk")

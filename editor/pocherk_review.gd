@@ -31,6 +31,10 @@ var pairs := {}
 var group_picker := OptionButton.new()
 var skip: Button
 var current := 0
+var angle_info: Label
+var observed_known: CheckBox
+var observed_angle: SpinBox
+var angular_notes := []
 
 func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image, entries: Array, independent := false):
 	standalone=independent
@@ -75,6 +79,28 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 	panel.menu(bar,group_picker)
 	group_picker.item_selected.connect(select_group)
 	panel.host.action(bar,"Сбросить опору",clear_anchors)
+	if not standalone:
+		var angle_row = panel.line(body)
+		angle_info=Label.new()
+		angle_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		angle_info.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		angle_row.add_child(angle_info)
+		observed_known=CheckBox.new()
+		observed_known.text="Наблюдаемый поворот"
+		observed_known.tooltip_text="Отметьте фактический угол на готовом рисунке, не угол задания. Нос вправо по экрану: +. Нос влево: −. Угол сверки не сохраняется в JSON."
+		angle_row.add_child(observed_known)
+		observed_angle=SpinBox.new()
+		observed_angle.min_value=-90
+		observed_angle.max_value=90
+		observed_angle.step=0.5
+		observed_angle.suffix="°"
+		observed_angle.editable=false
+		observed_angle.tooltip_text=observed_known.tooltip_text
+		angle_row.add_child(observed_angle)
+		observed_known.toggled.connect(func(on):
+			observed_angle.editable=on
+			angle_changed())
+		observed_angle.value_changed.connect(func(_value): angle_changed())
 	var row = panel.line(body)
 	row.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	for canvas in [left,right]:
@@ -109,6 +135,7 @@ func select_map(index: int):
 	cancel_scan()
 	choices.select(index)
 	entry=choices.get_item_metadata(index)
+	refresh_angle_info()
 	list.clear()
 	group_picker.clear()
 	groups=P.frames(entry.map)
@@ -123,6 +150,7 @@ func select_map(index: int):
 	right.drag=-1
 	right.read_only=true
 	right.queue_redraw()
+	scan.disabled=true
 	if standalone:
 		source=panel.original_image
 	elif Maps.intact(panel.book,entry):
@@ -161,13 +189,60 @@ func select_group(index: int):
 func group_id(i: int) -> int:
 	return P.frame_index(entry.map.guides[i])
 
+func observed_yaw():
+	return observed_angle.value if not standalone and observed_known.button_pressed else null
+
+func refresh_angle_info():
+	if standalone:
+		return
+	var requested=Maps.requested_yaw(role)
+	var observed=observed_yaw()
+	angle_info.text="%s · запрошен: %s · наблюдаем: %s" % [Maps.angle_label(entry), "%+.1f°" % requested if requested!=null else "не указан", "%+.1f°" % observed if observed!=null else "не указан"]
+	angle_info.tooltip_text=angle_info.text+" · Наблюдаемый угол временный; не сохраняется в разметке сверки."
+	if not Maps.face_compatible(entry,observed):
+		angle_info.text+=" · лицо исключено"
+		angle_info.tooltip_text+=" Ракурсы лица несовместимы; меры других групп остаются доступными."
+
 func active(i: int) -> bool:
-	return source!=null and i>=0 and i<list.item_count and (standalone or Maps.enabled(entry,entry.map.guides[i],role))
+	return source!=null and i>=0 and i<list.item_count and (standalone or Maps.enabled(entry,entry.map.guides[i],role,observed_yaw(),false))
+
+func angle_changed():
+	refresh_angle_info()
+	if not source:
+		return
+	cancel_scan()
+	# The author may correct the observed angle. Face measurements and
+	# automatic hints established under the previous declaration are stale;
+	# other groups and independently annotated anchor positions remain.
+	for i in list.item_count:
+		if entry.map.guides[i].kind=="Лицо":
+			records.erase(i)
+	# A complete, byte-for-byte unchanged notes snapshot is the only safe
+	# automatic rollback. Otherwise keep the author's text and flag it for
+	# inspection; never remove a matching substring from an edited note.
+	var had_edited := false
+	for i in range(angular_notes.size()-1,-1,-1):
+		var snapshot: Dictionary=angular_notes[i]
+		if panel.current_result().get("id")==result.id and panel.notes.text==snapshot.after:
+			panel.notes.text=snapshot.before
+		else:
+			had_edited=true
+			break
+	angular_notes.clear()
+	show_line(list.selected)
+	if had_edited:
+		inform("Угол уточнён. Проверьте прежние замечания о лице вручную.")
 
 func cancel_scan():
 	serial+=1
-	scan.disabled=pairs.is_empty()
+	scan.disabled=not has_active_anchors()
 	add_note.disabled=true
+
+func has_active_anchors() -> bool:
+	for i in list.item_count:
+		if active(i) and pairs.has(group_id(i)):
+			return true
+	return false
 
 func clear_anchors():
 	if not source:
@@ -189,7 +264,7 @@ func marked():
 				return
 			cancel_scan()
 			pairs[current]=right.marks.duplicate(true)
-			scan.disabled=false
+			scan.disabled=not has_active_anchors()
 			show_line(list.selected)
 		return
 	var i := list.selected
@@ -205,6 +280,8 @@ func marked():
 
 func line_status(i:int) -> String:
 	if not active(i):
+		if not standalone and i>=0 and i<list.item_count and entry.map.guides[i].kind=="Лицо" and not Maps.face_compatible(entry,observed_yaw()):
+			return "Несовместимый ракурс лица"
 		return STATUS.hidden
 	var record: Dictionary=records.get(i,{})
 	if record:
@@ -244,6 +321,8 @@ func show_line(i: int):
 	describe(i)
 
 func measurement(i:int) -> Dictionary:
+	if not active(i) or not pairs.has(group_id(i)) or not records.get(i,{}).has("points"):
+		return {}
 	var n:=group_id(i)
 	return P.compare(groups[n].base,pairs[n],entry.map.guides[i].points,records[i].points)
 
@@ -268,6 +347,9 @@ func describe(i: int):
 		inform(label+". Укажите два края вручную или запустите поиск.")
 	else:
 		var m:=measurement(i)
+		if m.is_empty():
+			inform(label+" · Нужны опоры и края детали.")
+			return
 		inform(label+" · "+measure_text(m))
 		add_note.disabled=standalone or result.state!="pending" or records[i].status!="manual"
 		add_note.tooltip_text="Для замечания поставьте или уточните точки вручную."
@@ -335,13 +417,18 @@ func correction():
 	if add_note.disabled or not active(i) or panel.current_result().get("id")!=result.id:
 		return
 	var m:=measurement(i)
+	if m.is_empty():
+		return
 	var text: String="№%d · %s. При том же ракурсе сохрани размер %.3f от ориентира «%s»." % [slot,entry.map.guides[i].name,m.before,groups[current].anchor]
 	if m.range_1px[0]<=0 and m.range_1px[1]>=0:
 		text+=" Замер %.3f совместим с образцом при точности разметки ±1 пикс. Не меняй размер по этой разнице." % m.after
 	else:
 		text+=" Сейчас %.3f." % m.after
 	if not panel.notes.text.contains(text):
-		panel.notes.text=(panel.notes.text+" "+text).strip_edges()
+		var before: String=panel.notes.text
+		panel.notes.text=(before+" "+text).strip_edges()
+		if entry.map.guides[i].kind=="Лицо":
+			angular_notes.append({"before":before,"after":panel.notes.text})
 	inform("Добавлено в замечания. Проверьте текст перед экспортом исправления.")
 
 func demo():
@@ -356,6 +443,8 @@ func report() -> String:
 	if not pairs and not records:
 		return ""
 	var lines:=PackedStringArray(["Почерк · "+entry.title])
+	if not standalone:
+		lines.append(angle_info.text)
 	for n in groups.size():
 		lines.append("Ориентир · "+groups[n].anchor)
 		for i in list.item_count:
@@ -364,7 +453,8 @@ func report() -> String:
 			var info:String="%s · %s" % [entry.map.guides[i].name,line_status(i)]
 			if active(i) and records.get(i,{}).has("points"):
 				var m:=measurement(i)
-				info+=" · "+measure_text(m)
+				if not m.is_empty():
+					info+=" · "+measure_text(m)
 			lines.append(info)
 	return "\n".join(lines)
 
@@ -407,7 +497,7 @@ func save_session(path:String):
 	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,Session.pack(entry.map,source_id(),target_id(),pairs,records)):
 		inform("Выберите свободное имя в доступной папке.")
 		return
-	inform("Сохранены опоры, ручные измерения и скрытые детали. Поиск можно повторить.")
+	inform("Сохранены опоры, ручные измерения и скрытые детали. Поиск можно повторить." if standalone else "Сохранены опоры и меры, но не наблюдаемый угол. При повторном открытии проверьте его вручную.")
 
 func load_session(path:String):
 	if not source:
@@ -422,7 +512,7 @@ func load_session(path:String):
 	for i in records.keys():
 		if not active(i):
 			records.erase(i)
-	scan.disabled=pairs.is_empty()
+	scan.disabled=not has_active_anchors()
 	show_line(list.selected)
 
 func export_map(folder: String):

@@ -5,7 +5,7 @@ const Maps = preload("res://editor/pocherk_book.gd")
 const Canvas = preload("res://editor/face_canvas.gd")
 const Store = preload("res://storage.gd")
 const Session = preload("res://editor/pocherk_session.gd")
-const STATUS = {"outside_owner":"За пределами области владельца","displaced":"Совпадение далеко от прогноза","occluded":"Не видно","unverified":"Нет обратного совпадения","inconsistent":"Обратный поиск не совпал","section":"По краям","outside":"За границами кадра","size":"Нужна ручная сверка размера","texture":"Нет контрастного образца","weak":"Слабое совпадение","ambiguous":"Несколько совпадений","limit":"На границе поиска","anchors":"Проверьте опоры","hidden":"Другой комплект или вещь скрыта","suggested":"Подсказка","manual":"Вручную"}
+const STATUS = {"outside_owner":"За пределами области владельца","displaced":"Совпадение далеко от прогноза","occluded":"Не видно (перекрыта)","out_of_frame":"За кадром (отмечено)","expected_missing":"Ожидалась, но не нарисована","unknown":"Видимость неизвестна","removed":"Снята (отмечено)","unverified":"Нет обратного совпадения","inconsistent":"Обратный поиск не совпал","section":"По краям","outside":"За границами кадра","size":"Нужна ручная сверка размера","texture":"Нет контрастного образца","weak":"Слабое совпадение","ambiguous":"Несколько совпадений","limit":"На границе поиска","anchors":"Проверьте опоры","hidden":"Другой комплект или вещь скрыта","suggested":"Подсказка","manual":"Вручную"}
 var panel
 var standalone := false
 var role: Dictionary
@@ -30,6 +30,8 @@ var groups := []
 var pairs := {}
 var group_picker := OptionButton.new()
 var skip: Button
+var visibility_picker := OptionButton.new()
+const VISIBILITY_CHOICES = ["","occluded","out_of_frame","expected_missing","removed","unknown"]
 var current := 0
 var angle_info: Label
 var observed_known: CheckBox
@@ -85,28 +87,30 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 	panel.menu(bar,group_picker)
 	group_picker.item_selected.connect(select_group)
 	panel.host.action(bar,"Сбросить опору",clear_anchors)
-	if not standalone:
-		var angle_row = panel.line(body)
-		angle_info=Label.new()
-		angle_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		angle_info.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		angle_row.add_child(angle_info)
-		observed_known=CheckBox.new()
-		observed_known.text="Наблюдаемый поворот"
-		observed_known.tooltip_text="Отметьте фактический угол на готовом рисунке, не угол задания. Нос вправо по экрану: +. Нос влево: −. Угол сверки не сохраняется в JSON."
-		angle_row.add_child(observed_known)
-		observed_angle=SpinBox.new()
-		observed_angle.min_value=-90
-		observed_angle.max_value=90
-		observed_angle.step=0.5
-		observed_angle.suffix="°"
-		observed_angle.editable=false
-		observed_angle.tooltip_text=observed_known.tooltip_text
-		angle_row.add_child(observed_angle)
-		observed_known.toggled.connect(func(on):
-			observed_angle.editable=on
+	var angle_row = panel.line(body)
+	angle_info=Label.new()
+	angle_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	angle_info.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	angle_row.add_child(angle_info)
+	observed_known=CheckBox.new()
+	observed_known.text="Наблюдаемый поворот"
+	observed_known.tooltip_text="Отметьте фактический угол на готовом рисунке, не угол задания. Нос вправо по экрану: +. Нос влево: −. Наблюдаемый угол сохраняется с этой парой рисунков."
+	angle_row.add_child(observed_known)
+	observed_angle=SpinBox.new()
+	observed_angle.min_value=-90
+	observed_angle.max_value=90
+	observed_angle.step=0.0
+	observed_angle.custom_arrow_step=0.5
+	observed_angle.suffix="°"
+	observed_angle.editable=false
+	observed_angle.tooltip_text=observed_known.tooltip_text
+	angle_row.add_child(observed_angle)
+	observed_known.toggled.connect(func(on):
+		observed_angle.editable=on
+		angle_changed())
+	observed_angle.value_changed.connect(func(_value):
+		if observed_known.button_pressed:
 			angle_changed())
-		observed_angle.value_changed.connect(func(_value): angle_changed())
 	var owner_row = panel.line(body)
 	owner_button=panel.host.action(owner_row,"Область опоры…",begin_region)
 	owner_button.tooltip_text="Ограничьте поиск выделенной частью нужного героя на втором рисунке. Область не устанавливается автоматически."
@@ -129,6 +133,12 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 	panel.host.action(controls,"Вручную",manual)
 	skip=panel.host.action(controls,"Не видно",toggle_hidden)
 	skip.tooltip_text="Исключить закрытую деталь из поиска и измерений этого рисунка"
+	skip.hide() # legacy API; the explicit observation selector replaces the button.
+	controls.add_child(visibility_picker)
+	for value in VISIBILITY_CHOICES:
+		visibility_picker.add_item("Сверять" if value=="" else STATUS[value])
+	visibility_picker.tooltip_text="Ручное наблюдение этой детали на готовом рисунке, не результат поиска."
+	visibility_picker.item_selected.connect(func(index): set_visibility(VISIBILITY_CHOICES[index]))
 	add_note=panel.host.action(controls,"В замечания",correction)
 	add_note.visible=not standalone
 	for label in [status,readout]:
@@ -176,6 +186,7 @@ func select_map(index: int):
 	if not source:
 		scan.disabled=true
 		skip.disabled=true
+		visibility_picker.disabled=true
 		status.text=""
 		inform("Источник изменился. Верните исходный файл карты.")
 		return
@@ -212,6 +223,7 @@ func begin_region():
 		return
 	cancel_scan()
 	right.begin_owner_edit()
+	visibility_picker.disabled=true
 	scan.disabled=true
 	add_note.disabled=true
 	update_region_controls()
@@ -252,7 +264,7 @@ func set_region(polygon: Array):
 	if pairs.has(current) and not P.region_segment(polygon,pairs[current]):
 		pairs.erase(current)
 	for i in list.item_count:
-		if group_id(i)==current and records.get(i,{}).get("status")!="occluded":
+		if group_id(i)==current and not Session.is_visibility(records.get(i,{}).get("status")):
 			records.erase(i)
 	cancel_scan()
 	# Prior generated recommendations may refer to a now-excluded region.
@@ -280,21 +292,42 @@ func group_id(i: int) -> int:
 	return P.frame_index(entry.map.guides[i])
 
 func observed_yaw():
-	return observed_angle.value if not standalone and observed_known.button_pressed else null
+	return observed_angle.value if observed_known.button_pressed else null
 
 func refresh_angle_info():
+	var observed=observed_yaw()
 	if standalone:
+		angle_info.text="Ракурс эталона не записан · наблюдаем: %s" % ("%+.1f°" % observed if observed!=null else "не указан")
+		angle_info.tooltip_text=angle_info.text+" · Сходство ракурсов требует ручной проверки."
 		return
 	var requested=Maps.requested_yaw(role)
-	var observed=observed_yaw()
 	angle_info.text="%s · запрошен: %s · наблюдаем: %s" % [Maps.angle_label(entry), "%+.1f°" % requested if requested!=null else "не указан", "%+.1f°" % observed if observed!=null else "не указан"]
-	angle_info.tooltip_text=angle_info.text+" · Наблюдаемый угол временный; не сохраняется в разметке сверки."
+	angle_info.tooltip_text=angle_info.text+" · Наблюдаемый угол сохраняется в разметке сверки."
 	if not Maps.face_compatible(entry,observed):
 		angle_info.text+=" · лицо исключено"
 		angle_info.tooltip_text+=" Ракурсы лица несовместимы; меры других групп остаются доступными."
 
 func active(i: int) -> bool:
 	return source!=null and i>=0 and i<list.item_count and (standalone or Maps.enabled(entry,entry.map.guides[i],role,observed_yaw(),false))
+
+# Only a matching role and kit may carry wardrobe observations, even if the
+# item was intentionally removed or hidden in the brief. Missing is actionable
+# only for an expected, active detail.
+func visibility_allowed(i:int) -> bool:
+	if not source or i<0 or i>=list.item_count:
+		return false
+	if active(i):
+		return true
+	if standalone:
+		return false
+	var line: Dictionary=entry.map.guides[i]
+	var piece:=int(line.get("piece",0))-1
+	return line.kind=="Вещь" and role.key==entry.key and role.get("kit",{}).get("id")==entry.kit and piece>=0 and piece<role.get("wear",[]).size()
+
+func intended_visibility(i:int) -> String:
+	if standalone or i<0 or i>=list.item_count or entry.map.guides[i].kind!="Вещь" or not visibility_allowed(i):
+		return ""
+	return " · по заданию: "+str(role.wear[int(entry.map.guides[i].piece)-1].state)
 
 func angle_changed():
 	refresh_angle_info()
@@ -313,7 +346,7 @@ func angle_changed():
 	var had_edited := false
 	for i in range(angular_notes.size()-1,-1,-1):
 		var snapshot: Dictionary=angular_notes[i]
-		if panel.current_result().get("id")==result.id and panel.notes.text==snapshot.after:
+		if not standalone and panel.current_result().get("id")==result.id and panel.notes.text==snapshot.after:
 			panel.notes.text=snapshot.before
 		else:
 			had_edited=true
@@ -339,7 +372,7 @@ func clear_anchors():
 		return
 	pairs.erase(current)
 	for i in list.item_count:
-		if group_id(i)==current and records.get(i,{}).get("status")!="occluded":
+		if group_id(i)==current and not Session.is_visibility(records.get(i,{}).get("status")):
 			records.erase(i)
 	cancel_scan()
 	show_line(list.selected)
@@ -378,11 +411,13 @@ func marked():
 	describe(i)
 
 func line_status(i:int) -> String:
+	var record: Dictionary=records.get(i,{})
+	if visibility_allowed(i) and Session.is_visibility(record.get("status")):
+		return STATUS[record.status]+" (вручную)"+intended_visibility(i)
 	if not active(i):
 		if not standalone and i>=0 and i<list.item_count and entry.map.guides[i].kind=="Лицо" and not Maps.face_compatible(entry,observed_yaw()):
 			return "Несовместимый ракурс лица"
-		return STATUS.hidden
-	var record: Dictionary=records.get(i,{})
+		return STATUS.hidden+intended_visibility(i)
 	if record:
 		return STATUS[record.status]
 	return "Не измерено" if pairs.has(group_id(i)) else "Нужны опоры"
@@ -414,10 +449,14 @@ func show_line(i: int):
 	right.drag=-1
 	right.fixed_count=anchors.size()
 	right.marks=anchors.duplicate(true)
-	var omitted: bool=records.get(i,{}).get("status")=="occluded"
+	var state = records.get(i,{}).get("status")
+	var omitted: bool=Session.is_visibility(state)
 	right.read_only=not active(i) or omitted
 	skip.disabled=not active(i)
 	skip.text="Вернуть" if omitted else "Не видно"
+	visibility_picker.disabled=not visibility_allowed(i)
+	visibility_picker.set_item_disabled(VISIBILITY_CHOICES.find("expected_missing"),not active(i))
+	visibility_picker.select(VISIBILITY_CHOICES.find(state) if omitted else 0)
 	if anchors and not right.read_only:
 		right.guide=P.project(base,anchors,line.points)
 		right.marks.append_array(records.get(i,{}).get("points",[]).duplicate(true))
@@ -446,6 +485,10 @@ func describe(i: int):
 	status.tooltip_text=status.text
 	if right.read_only:
 		inform(label+". Эта деталь исключена из поиска.")
+		if active(i) and records.get(i,{}).get("status")=="expected_missing":
+			inform(label+". Проверьте, должна ли деталь быть видна с этого ракурса; размер не измерен.")
+			add_note.disabled=standalone or result.state!="pending"
+			add_note.tooltip_text="Добавить условное замечание об отсутствии, без вымышленного размера."
 	elif not anchors:
 		inform("Бирюзовый отрезок слева — ориентир. Жёлтый — выбранная мера.")
 	elif not records.get(i,{}).has("points"):
@@ -466,6 +509,22 @@ func manual():
 	cancel_scan()
 	records.erase(list.selected)
 	show_line(list.selected)
+
+func set_visibility(value: String):
+	var i:=list.selected
+	if right.owner_editing or not visibility_allowed(i) or (value!="" and not Session.is_visibility(value)) or (value=="expected_missing" and not active(i)):
+		if i>=0:
+			visibility_picker.select(VISIBILITY_CHOICES.find(records[i].status) if Session.is_visibility(records.get(i,{}).get("status")) else 0)
+		return
+	cancel_scan()
+	if value=="":
+		if Session.is_visibility(records.get(i,{}).get("status")):
+			records.erase(i)
+	else:
+		records[i]={"status":value}
+	show_line(i)
+	if owner_note_groups.has(current):
+		inform("Видимость уточнена. Проверьте прежние замечания по этой опоре вручную; текст не изменён.")
 
 func toggle_hidden():
 	var i:=list.selected
@@ -490,7 +549,7 @@ func scan_all():
 	scan.disabled=true
 	for i in list.item_count:
 		var n:=group_id(i)
-		if not active(i) or not pairs.has(n) or records.get(i,{}).get("status") in ["manual","occluded"]:
+		if not active(i) or not pairs.has(n) or (records.get(i,{}).get("status")=="manual" or Session.is_visibility(records.get(i,{}).get("status"))):
 			continue
 		inform("Поиск · %d / %d" % [i+1,list.item_count])
 		await get_tree().process_frame
@@ -519,16 +578,20 @@ func scan_all():
 
 func correction():
 	var i:=list.selected
-	if right.owner_editing or add_note.disabled or not active(i) or panel.current_result().get("id")!=result.id:
+	if standalone or right.owner_editing or add_note.disabled or not active(i) or panel.current_result().get("id")!=result.id:
 		return
-	var m:=measurement(i)
-	if m.is_empty():
-		return
-	var text: String="№%d · %s. При том же ракурсе сохрани размер %.3f от ориентира «%s»." % [slot,entry.map.guides[i].name,m.before,groups[current].anchor]
-	if m.range_1px[0]<=0 and m.range_1px[1]>=0:
-		text+=" Замер %.3f совместим с образцом при точности разметки ±1 пикс. Не меняй размер по этой разнице." % m.after
+	var text: String
+	if records.get(i,{}).get("status")=="expected_missing":
+		text="№%d · %s. Деталь ожидалась, но не нарисована (ручное наблюдение). Восстанови только если она действительно видима с этого ракурса и предусмотрена заданием; размер не измерен." % [slot,entry.map.guides[i].name]
 	else:
-		text+=" Сейчас %.3f." % m.after
+		var m:=measurement(i)
+		if m.is_empty():
+			return
+		text="№%d · %s. При том же ракурсе сохрани размер %.3f от ориентира «%s»." % [slot,entry.map.guides[i].name,m.before,groups[current].anchor]
+		if m.range_1px[0]<=0 and m.range_1px[1]>=0:
+			text+=" Замер %.3f совместим с образцом при точности разметки ±1 пикс. Не меняй размер по этой разнице." % m.after
+		else:
+			text+=" Сейчас %.3f." % m.after
 	if not panel.notes.text.contains(text):
 		var before: String=panel.notes.text
 		panel.notes.text=(before+" "+text).strip_edges()
@@ -548,10 +611,10 @@ func demo():
 		await scan_all()
 
 func report() -> String:
-	if not pairs and not records and not regions:
+	if not pairs and not records and not regions and observed_yaw()==null:
 		return ""
 	var lines:=PackedStringArray(["Почерк · "+entry.title])
-	if not standalone:
+	if not standalone or observed_yaw()!=null:
 		lines.append(angle_info.text)
 	for n in groups.size():
 		lines.append("Ориентир · "+groups[n].anchor+(" · область владельца задана" if regions.has(n) else " · без области владельца"))
@@ -597,15 +660,15 @@ func pick_session(save_file: bool):
 	picker.popup_centered_ratio(0.85)
 
 func save_session(path:String):
-	if not source or right.owner_editing or (not pairs and not records and not regions):
-		inform("Сначала отметьте ориентир или скрытую деталь.")
+	if not source or right.owner_editing or (not pairs and not records and not regions and observed_yaw()==null):
+		inform("Сначала отметьте ориентир, видимость детали или наблюдаемый угол.")
 		return
 	if not path.to_lower().ends_with(".json"):
 		path+=".json"
-	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,Session.pack(entry.map,source_id(),target_id(),pairs,records,regions)):
+	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,Session.pack(entry.map,source_id(),target_id(),pairs,records,regions,observed_yaw())):
 		inform("Выберите свободное имя в доступной папке.")
 		return
-	inform("Сохранены опоры, области, ручные измерения и скрытые детали. Поиск можно повторить." if standalone else "Сохранены опоры, области и меры, но не наблюдаемый угол. При повторном открытии проверьте его вручную.")
+	inform("Сохранены опоры, области, ручные наблюдения и угол (если указан). Поиск можно повторить.")
 
 func load_session(path:String):
 	if not source:
@@ -617,17 +680,25 @@ func load_session(path:String):
 	cancel_scan()
 	pairs=restored.pairs
 	var changed_regions: bool=regions!=restored.regions
-	if changed_regions:
+	var saved_yaw = restored.get("observed_yaw")
+	var changed_angle: bool=observed_yaw()!=saved_yaw
+	# Restore without emitting callbacks that erase loaded face records or
+	# remove existing author notes. Old sessions deliberately reset to unknown.
+	observed_known.set_pressed_no_signal(saved_yaw!=null)
+	observed_angle.set_value_no_signal(saved_yaw if saved_yaw!=null else 0)
+	observed_angle.editable=saved_yaw!=null
+	refresh_angle_info()
+	if changed_regions or changed_angle:
 		angular_notes.clear()
 	regions=restored.regions
 	records=restored.records
 	for i in records.keys():
-		if not active(i):
+		if not active(i) and (not visibility_allowed(i) or not Session.is_visibility(records[i].get("status")) or records[i].status=="expected_missing"):
 			records.erase(i)
 	scan.disabled=not has_active_anchors()
 	show_line(list.selected)
-	if changed_regions and not owner_note_groups.is_empty():
-		inform("Области изменены при загрузке. Проверьте прежние замечания вручную.")
+	if (changed_regions or changed_angle) and not owner_note_groups.is_empty():
+		inform("Область или ракурс изменены при загрузке. Проверьте прежние замечания вручную.")
 
 func export_map(folder: String):
 	if not source or not Maps.intact(panel.book,entry):

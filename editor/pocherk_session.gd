@@ -3,6 +3,15 @@ extends RefCounted
 # A session stores user observations only. Never trust a saved score, target
 # geometry from a search, or an approval flag on reopening.
 const P = preload("res://editor/pocherk.gd")
+const VISIBILITY = ["occluded","out_of_frame","expected_missing","unknown","removed"]
+const REQUIRED = ["version","map","source","target","anchors","manual","skip"]
+const OPTIONAL = ["regions","visibility","observed_yaw"]
+
+static func is_visibility(status) -> bool:
+	return status is String and status in VISIBILITY
+
+static func valid_yaw(value) -> bool:
+	return P.finite(value) and value>=-90.0 and value<=90.0
 
 static func stamp(map: Dictionary) -> String:
 	# Round-trip before sorting, so a JSON integer and the float read back
@@ -10,11 +19,12 @@ static func stamp(map: Dictionary) -> String:
 	var parsed = JSON.parse_string(JSON.stringify(map,"",true,true))
 	return JSON.stringify(parsed,"",true,true).sha256_text()
 
-static func pack(map: Dictionary, source: String, target: String, pairs: Dictionary, records: Dictionary, regions := {}) -> Dictionary:
+static func pack(map: Dictionary, source: String, target: String, pairs: Dictionary, records: Dictionary, regions := {}, observed_yaw = null) -> Dictionary:
 	var groups := P.frames(map)
 	var observations := {}
 	var manual := {}
 	var skip := []
+	var visibility := {}
 	for i in groups.size():
 		if pairs.has(i):
 			observations[groups[i].anchor] = pairs[i].duplicate(true)
@@ -24,6 +34,8 @@ static func pack(map: Dictionary, source: String, target: String, pairs: Diction
 			manual[map.guides[i].name] = rec.points.duplicate(true)
 		elif rec.get("status")=="occluded":
 			skip.append(map.guides[i].name)
+		elif is_visibility(rec.get("status")):
+			visibility[map.guides[i].name]=rec.status
 	var packed := {"version":1,"map":stamp(map),"source":source,"target":target,
 		"anchors":observations,"manual":manual,"skip":skip}
 	if not regions.is_empty():
@@ -32,11 +44,35 @@ static func pack(map: Dictionary, source: String, target: String, pairs: Diction
 			if regions.has(i):
 				areas[groups[i].anchor] = regions[i].duplicate(true)
 		packed.regions = areas
+	if not visibility.is_empty():
+		packed.visibility=visibility
+	if observed_yaw!=null:
+		if not valid_yaw(observed_yaw):
+			return {}
+		packed.observed_yaw=observed_yaw
 	return packed
 
 static func unpack(data, map: Dictionary, source: String, target: String, size: Vector2i) -> Dictionary:
-	if not data is Dictionary or (data.size()!=7 and data.size()!=8) or (data.size()==8 and not data.has("regions")) or (data.size()==7 and data.has("regions")) or data.get("version")!=1 or data.get("map")!=stamp(map):
+	if not data is Dictionary or not P.finite(data.get("version")) or data.get("version")!=1 or data.get("map")!=stamp(map):
 		return {}
+	for key in REQUIRED:
+		if not data.has(key):
+			return {}
+	for key in data:
+		if key not in REQUIRED and key not in OPTIONAL:
+			return {}
+	if data.has("observed_yaw") and not valid_yaw(data.observed_yaw):
+		return {}
+	var visibility := {}
+	if data.has("visibility"):
+		if not data.visibility is Dictionary or data.visibility.is_empty():
+			return {}
+		visibility=data.visibility
+		for state in visibility.values():
+			# Occlusion remains in the legacy skip list. Do not allow two
+			# spellings of the same state or silently accept unknown states.
+			if not is_visibility(state) or state=="occluded":
+				return {}
 	if data.get("source")!=source or data.get("target")!=target:
 		return {}
 	if not data.get("anchors") is Dictionary or not data.get("manual") is Dictionary or not data.get("skip") is Array:
@@ -72,6 +108,13 @@ static func unpack(data, map: Dictionary, source: String, target: String, size: 
 			if not pairs.has(P.frame_index(line)) or not P.segment(data.manual[line.name],size) or not P.region_segment(regions.get(P.frame_index(line),[]),data.manual[line.name]):
 				return {}
 			records[i]={"status":"manual","points":data.manual[line.name].duplicate(true)}
-	if records.size()!=data.manual.size()+data.skip.size():
+		elif visibility.has(line.name):
+			records[i]={"status":visibility[line.name]}
+	# Counting all entries also rejects duplicate skips, unknown guide names
+	# and any overlap between manual measurements, skips and observations.
+	if records.size()!=data.manual.size()+data.skip.size()+visibility.size():
 		return {}
-	return {"pairs":pairs,"records":records,"regions":regions}
+	var restored := {"pairs":pairs,"records":records,"regions":regions}
+	if data.has("observed_yaw"):
+		restored.observed_yaw=data.observed_yaw
+	return restored

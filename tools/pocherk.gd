@@ -36,6 +36,7 @@ static func run(args: PackedStringArray) -> Dictionary:
 	var pairs:={}
 	var records:={}
 	var owner_regions:={}
+	var observed_yaw = null
 	if args.size()==4:
 		var session:=Session.unpack(Store.read(args[3]),map,digest,candidate,target.get_size())
 		if not session:
@@ -43,6 +44,7 @@ static func run(args: PackedStringArray) -> Dictionary:
 		pairs=session.pairs
 		records=session.records
 		owner_regions=session.get("regions",{})
+		observed_yaw=session.get("observed_yaw")
 	else:
 		if args.size()!=3+4*groups.size():
 			return {"error":"Expected four coordinates per reference pair"}
@@ -56,6 +58,11 @@ static func run(args: PackedStringArray) -> Dictionary:
 				return {"error":"Check target anchors"}
 			pairs[n]=points
 	var report: Dictionary={"version":map.version,"source":digest,"target":candidate,"results":[]}
+	# The exported map lacks a signed source angle and intended wardrobe.
+	# Never treat the observer's target angle as requested or compatible.
+	if observed_yaw!=null:
+		report.observed_yaw=observed_yaw
+		report.angle_compatibility="unverified: signed source angle unavailable"
 	report.anchors=pairs.get(0,[]) if map.version==1 else Session.pack(map,digest,candidate,pairs,{}).anchors
 	if not owner_regions.is_empty():
 		report.owner_regions=Session.pack(map,digest,candidate,pairs,records,owner_regions).regions
@@ -65,6 +72,12 @@ static func run(args: PackedStringArray) -> Dictionary:
 		var match_info:Dictionary=records.get(i,{})
 		if match_info.get("status")=="manual":
 			match_info.measurement=P.compare(groups[n].base,pairs[n],line.points,match_info.points)
+		elif Session.is_visibility(match_info.get("status","")):
+			# The reviewer chose a visibility state, so no search or geometry.
+			# An expected absence comes from the human, not a weak match.
+			match_info.observation="manual"
+			if match_info.status=="expected_missing":
+				match_info.advice="Restore only if intended and visible at this angle; check wardrobe and framing."
 		elif not match_info:
 			match_info=P.search(source,target,groups[n].base,pairs[n],line,owner_regions.get(n,[])) if pairs.has(n) else {"status":"anchors"}
 		match_info.name=line.name

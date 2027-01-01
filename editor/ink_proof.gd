@@ -11,6 +11,56 @@ static func measure(source: Image) -> Dictionary:
 	if factor < 1:
 		img.resize(maxi(1,roundi(img.get_width()*factor)),maxi(1,roundi(img.get_height()*factor)),Image.INTERPOLATE_LANCZOS)
 	img.convert(Image.FORMAT_RGBA8)
+	return summarize(img,224)
+
+const ROLES := ["near","focus","far"]
+
+# Rectangles are half-open in page UV. The right/bottom endpoints may be 1.
+static func valid_regions(regions) -> bool:
+	if not regions is Dictionary or regions.size() > ROLES.size():
+		return false
+	for key in regions:
+		var box = regions[key]
+		if key not in ROLES or not box is Array or box.size() != 4:
+			return false
+		for c in box:
+			if typeof(c) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(c) or c < 0 or c > 1:
+				return false
+		if box[0] >= box[2] or box[1] >= box[3]:
+			return false
+	return true
+
+# Filter once at page scale. Premultiplication keeps invisible RGB out of
+# the mip chain. Never enlarge an individual crop or count its outer border.
+static func page_copy(source: Image) -> Image:
+	if not source or source.is_empty():
+		return null
+	var page := source.duplicate() as Image
+	page.clear_mipmaps()
+	page.convert(Image.FORMAT_RGBA8)
+	var scale := float(EDGE)/maxi(page.get_width(),page.get_height())
+	if scale < 1:
+		if page.detect_alpha() != Image.ALPHA_NONE:
+			page.premultiply_alpha()
+		page.resize(maxi(1,roundi(page.get_width()*scale)),maxi(1,roundi(page.get_height()*scale)),Image.INTERPOLATE_TRILINEAR)
+	return page
+
+static func planes(page: Image, regions: Dictionary) -> Dictionary:
+	var result := {}
+	if not page or not valid_regions(regions):
+		return result
+	var size := page.get_size()
+	for key in regions:
+		var box: Array = regions[key]
+		var start := Vector2i(roundi(box[0]*size.x),roundi(box[1]*size.y))
+		var end := Vector2i(roundi(box[2]*size.x),roundi(box[3]*size.y))
+		if end.x-start.x >= 8 and end.y-start.y >= 8:
+			var stats := summarize(page.get_region(Rect2i(start,end-start)),243)
+			if stats:
+				result[key] = stats
+	return result
+
+static func summarize(img: Image, minimum_alpha: int) -> Dictionary:
 	var pixels := img.get_data()
 	var hist := PackedInt32Array()
 	hist.resize(256)
@@ -27,7 +77,7 @@ static func measure(source: Image) -> Dictionary:
 	var w := img.get_width()
 	for i in values.size():
 		var p := i*4
-		if pixels[p+3] < 224:
+		if pixels[p+3] < minimum_alpha:
 			continue
 		var r := pixels[p]
 		var g := pixels[p+1]

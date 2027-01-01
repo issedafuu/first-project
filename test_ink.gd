@@ -14,8 +14,47 @@ func clean(path: String):
 		clean(path.path_join(d))
 	assert(DirAccess.remove_absolute(path) == OK)
 
+const Proof = preload("res://editor/ink_proof.gd")
+const REGIONS := {"near":[0.0,0.0,0.375,1.0],"far":[0.625,0.0,1.0,1.0]}
+
+func window_panel(reverse: bool) -> Image:
+	var page := Image.create_empty(384,192,false,Image.FORMAT_RGBA8)
+	page.fill(Color.WHITE)
+	page.fill_rect(Rect2i(164,0,12,192),Color.BLACK)
+	page.fill_rect(Rect2i(176,0,40,192),Color("bbbbbb"))
+	for side in 2:
+		var step := 6 if (side == 0) != reverse else 24
+		for x in range(12,132,step):
+			page.fill_rect(Rect2i(side*240+x,12,2,168),Color.BLACK)
+	return page
+
+func plane_measure():
+	var normal := window_panel(false)
+	var swapped := window_panel(true)
+	assert(Proof.measure(normal) == Proof.measure(swapped))
+	print("Same whole-page metrics ", Proof.measure(normal))
+	var before := normal.get_data()
+	var a := Proof.planes(Proof.page_copy(normal),REGIONS)
+	var b := Proof.planes(Proof.page_copy(swapped),REGIONS)
+	assert(a.near == b.far and a.far == b.near)
+	assert(a.near.edges > a.far.edges and a.near.black > a.far.black)
+	var large := normal.duplicate() as Image
+	large.resize(768,384,Image.INTERPOLATE_NEAREST)
+	var pixels := large.get_data()
+	var c := Proof.planes(Proof.page_copy(large),REGIONS)
+	assert(c == a and normal.get_data() == before and large.get_data() == pixels)
+	assert(Proof.planes(normal,{"near":[.1,.1,.11,.11]}).is_empty())
+	assert(Proof.planes(normal,{"far":[.9,.2,1.0,1.0]}).has("far"))
+	large.fill(Color(1,0,1,0))
+	large.fill_rect(Rect2i(0,0,288,384),Color.WHITE)
+	var visible := Proof.planes(Proof.page_copy(large),REGIONS)
+	assert(not visible.has("far") and visible.near.paper == 100 and visible.near.edges == 0)
+	large.fill(Color(0,0,0,.94))
+	assert(Proof.planes(Proof.page_copy(large),REGIONS).is_empty())
+	print("Near/far edges ",a.near.edges," / ",a.far.edges)
+
 func measure():
-	const Proof = preload("res://editor/ink_proof.gd")
+	plane_measure()
 	var img := Image.create_empty(800,420,false,Image.FORMAT_RGBA8)
 	img.fill(Color.WHITE)
 	for x in range(0,800,16):

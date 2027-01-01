@@ -1,9 +1,9 @@
 # Художественная постановка · T15/T16
 Текущая карточка — A01
 Сделано до ТЗ — паспорта, «Почерк» 0.2, две опоры туши, 3D-рельеф, статическая ткань, сравнение позы. У двух портретов линия глаз выше схемы на 7,4% и 10,9%. Это пробы, без приёмки.
-Дальше — A01.1, тест на одинаковый общий тон при разной детализации планов. Код A01 ещё не начат. Нужны ручная приёмка и Windows GUI.
+A01.1 готов. В test_ink.gd перестановка меняет границы 12,37 ↔ 3,09% при равном общем тоне. Проверены удвоение, альфа и малые области, --focus ink прошёл. Далее A01.2 — ручные области в Studio, фоновый расчёт и подсказки для разных планов. Нужны ручная приёмка и Windows GUI.
 Вход — python tools/context.py --art · docs/ART_PLAN.md. T12 готов, T13–T14 отложены. Подробности до ТЗ — git show 402c616:WORK_CHECKPOINT.md.
-PASS Linux headless · 5dc575f1021bab9e
+PASS Linux headless · 5db4d6fe577b1c49
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 drape · Физика ткани и объём — editor/guide_marks.gd editor/drape.gd editor/relief.gd editor/ink_probe.gd editor/blocking.gd editor/blocking_render.gd editor/volume.gd editor/blocking_dialog.gd editor/brief.gd editor/characters.gd → test_relief test_drape test_volume test_ink test_blocking
 ink · Тушь и планы — editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd → test_relief test_drape test_volume test_ink test_identity test_identity_generation test_identity_review test_publish

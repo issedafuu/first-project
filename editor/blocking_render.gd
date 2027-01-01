@@ -11,11 +11,14 @@ var lens: float
 var camera: Transform3D
 var light: Vector3
 var power: float
+var rim := Vector3.ZERO
+var rim_power := 0.0
+var reflected := 0.0
 var depth := PackedFloat32Array()
 var image: Image
 # Opt-in buffers for the light study. The ordinary colour reference keeps
 # its old shading, contact oval and memory footprint.
-enum Surface { SKY, FLOOR, ROOM, CITY, OBJECT, CLOTH, SKIN, EYE, PANE }
+enum Surface { SKY, FLOOR, ROOM, CITY, OBJECT, CLOTH, SKIN, EYE, PANE, FRAME }
 var depth_only := false
 var capture := false
 var geometric := false
@@ -51,9 +54,16 @@ func render(state: Dictionary, size := 640, shared := {}) -> Image:
 	camera = Transform3D(axes,aim+axes.z*view.distance).inverse()
 	light = Basis(Vector3.UP,deg_to_rad(view.azimuth))*Basis(Vector3.RIGHT,-deg_to_rad(view.altitude))*Vector3.BACK
 	power = view.power
+	var rig := Model.light_snapshot(state)
+	rim_power = rig.power2
+	rim = Basis(Vector3.UP,deg_to_rad(rig.azimuth2))*Basis(Vector3.RIGHT,-deg_to_rad(rig.altitude2))*Vector3.BACK
+	reflected = rig.bounce*(power*light.y+rim_power*rim.y)
 	image = Image.create_empty(width,height,false,Image.FORMAT_RGB8)
 	depth.resize(width*height)
 	depth.fill(1e6)
+	if depth_only:
+		surfaces.resize(depth.size())
+		surfaces.fill(Surface.SKY)
 	if capture:
 		normals_buffer.resize(width*height)
 		normals_buffer.fill(Vector3.ZERO)
@@ -82,6 +92,7 @@ func render(state: Dictionary, size := 640, shared := {}) -> Image:
 
 func shade(col: Color, normal: Vector3) -> Color:
 	var brightness := 0.34+0.12*normal.y+maxf(0,normal.dot(light))*power*0.78
+	brightness += maxf(0,normal.dot(rim))*rim_power*.78+reflected*.35*(1-normal.y)
 	return (col*brightness+Color(0.035,0.045,0.071)).clamp()
 
 func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDENTITY):
@@ -120,7 +131,9 @@ func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDE
 				if t > NEAR and t < depth[offset+x]:
 					depth[offset+x] = t
 					var normal := (normals*(o+ray*t)).normalized()
-					if not depth_only:
+					if depth_only:
+						surfaces[offset+x] = surface
+					else:
 						image.set_pixel(x,y,shade(color,normal))
 					if capture:
 						normals_buffer[offset+x] = normal
@@ -164,6 +177,8 @@ func triangle(a: Vector3,b: Vector3,c: Vector3,col: Color):
 						image.set_pixel(x,y,shade(col,normal))
 					elif not depth_only:
 						image.set_pixel(x,y,col)
+					else:
+						surfaces[idx] = surface
 					if capture:
 						normals_buffer[idx] = normal
 						surfaces[idx] = surface
@@ -214,6 +229,8 @@ func setting(id: int):
 		for side in [-1,1]:
 			box(Vector3(side*2.35,1.65,-1.32),Vector3(2.3,1.5,0.18),wall)
 		box(Vector3(0,0.92,-1.2),Vector3(2.7,0.055,0.38),Color("ded9cd"))
+		if depth_only:
+			surface = Surface.FRAME
 		box(Vector3(0,1.65,-1.32),Vector3(0.055,1.5,0.07),Color("dcd6c8"))
 		surface = Surface.CITY
 		for i in range(-6,7):

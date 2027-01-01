@@ -3,10 +3,13 @@ extends "res://editor/blocking_render.gd"
 # Per-pixel light study for the blocking geometry. Camera and shadow passes
 # share the exact same intersections, including ellipsoid normals and clipping.
 const Renderer = preload("res://editor/blocking_render.gd")
-const NAMES := ["Небо","Пол","Стена / окно","Дальний город","Предмет","Одежда","Лицо / кожа","Глаза","Дальнее окно"]
+const NAMES := ["Небо","Пол","Стена / окно","Дальний город","Предмет","Одежда","Лицо / кожа","Глаза","Дальнее окно","Переплёт"]
 const MODES := ["Постановка","Тон и тени","Глубина","Нормали","Натяжение ткани"]
 const LIGHTS := ["Город за окном","Свет сбоку","Высокий свет"]
 const KEYS := [[162,24,1.30],[-62,32,1.1],[30,72,1.25]]
+const LightMap = preload("res://editor/light_map.gd")
+var primary: LightMap
+var secondary: LightMap
 var shadow := PackedByteArray()
 var near_limit := 0.0
 var far_limit := 0.0
@@ -15,37 +18,18 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 	capture = true
 	geometric = true
 	render(state,size,shared)
+	primary = null
+	secondary = null
+	shadow = PackedByteArray()
 	shadow.resize(depth.size())
-	shadow.fill(0)
-	var source: Renderer
-	var relative := Transform3D.IDENTITY
-	var bias := 0.0
-	var room: Renderer
-	var room_relative := Transform3D.IDENTITY
-	var room_bias := 0.0
 	if mode == 1:
-		# A long lens near-parallel to the key. Frame a smaller light map around
-		# the camera aim on close-ups, preserving the nose and brow shadows.
-		var v: Dictionary = state.view
-		var span := clampf(2.6*v.distance*tan(deg_to_rad(v.fov)*.5),.40,6.0)
-		var stage := state.duplicate(true)
-		stage.view.merge({"orbit":v.azimuth,"elevation":v.altitude,"roll":0.0,
-			"distance":32.0,"fov":rad_to_deg(2*atan(span/64.0))},true)
-		source = Renderer.new()
-		source.geometric = true
-		source.depth_only = true
-		source.render(stage,clampi(size,320,960),panels)
-		relative = source.camera*camera.inverse()
-		bias = span/source.height
-		# Wide fallback for the floor and walls outside the facial map.
-		stage.view.merge({"aim_x":0.0,"aim_y":1.5,"aim_z":0.0,
-			"distance":96.0,"fov":rad_to_deg(2*atan(30.0/192.0))},true)
-		room = Renderer.new()
-		room.depth_only = true
-		room.geometric = true
-		room.render(stage,clampi(size,384,960),panels)
-		room_relative = room.camera*camera.inverse()
-		room_bias = 30.0/room.height
+		var rig := Model.light_snapshot(state)
+		primary = LightMap.new(self,state,rig,"")
+		shadow = primary.shadow
+		if rim_power > 0:
+			secondary = LightMap.new(self,state,rig,"2")
+	var inv := camera.inverse()
+	var energy := maxf(.0001,power+rim_power)
 	near_limit = 1e6
 	far_limit = 0.0
 	for d in depth:
@@ -75,22 +59,13 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 			continue
 		var tone := 1.0-.9*(d-near_limit)/ramp
 		if mode == 1:
-			var dot := normal.dot(light)
-			# Use the actual triangle slope for shadow bias, not its smooth
-			# shading normal. Otherwise grazing light stripes a flat panel.
-			var incidence := facets[i].dot(light)
-			var key := maxf(0,dot)
-			if key > 0.0 and incidence > 0.0:
-				var pos := Vector3((x+.5-width*.5)*d/lens,(height*.5-y-.5)*d/lens,-d)
-				var slope := minf(key,incidence)
-				shadow[i] = slope_occlusion(source,relative*pos,bias,facets[i],slope)
-				if shadow[i] == 3:
-					shadow[i] = slope_occlusion(room,room_relative*pos,room_bias,facets[i],slope,true)
-				if shadow[i] == 2:
-					key = 0.0
-			else:
-				key = 0.0
-				shadow[i] = 1 # turned away
+			var pos := Vector3((x+.5-width*.5)*d/lens,(height*.5-y-.5)*d/lens,-d)
+			var key := primary.sample(i,pos,normal,facets[i]) if power else 0.0
+			var direct := key*power
+			var blocked := primary.coverage[i]*power if power else 0.0
+			if secondary:
+				direct += secondary.sample(i,pos,normal,facets[i])*rim_power
+				blocked += secondary.coverage[i]*rim_power
 			# Neutral proxy materials. The reflected floor light keeps unlit
 			# faces legible, with a darker value under the jaw and sleeves.
 			var fill := .45+.10*normal.y
@@ -100,36 +75,27 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 				fill -= .07
 			elif kind == Surface.ROOM:
 				fill -= .18
-			if shadow[i] == 2:
-				fill -= .13
-			tone = clampf(fill+key*power*.54,.08,.98)
+			fill -= .13*blocked/(255*energy)
+			# One diffuse floor bounce, modulated by hemisphere and height.
+			# The original ambient term is still present when both lamps are off.
+			if reflected > 0:
+				fill += .32*reflected*(1-normal.y)/(1+maxf(0,(inv*pos).y)*.55)
+			tone = clampf(fill+direct*.54,.08,.98)
 			tone = snappedf(tone,.08)
 			if kind == Surface.EYE:
 				tone = .055
 			elif kind == Surface.CITY:
-				tone = .83+.14*key
+				tone = .83+.14*(direct/energy if secondary else key)
 			if relief:
 				tone = ink_tone(i,x,y,tone)
 			elif (x > 0 and outline(i,i-1)) or (y > 0 and outline(i,i-width)):
 				tone = .38 if kind == Surface.CITY else .07
 		image.set_pixel(x,y,Color(tone,tone,tone))
+	if primary:
+		primary.maps.clear()
+	if secondary:
+		secondary.maps.clear()
 	return image
-
-# Our shadow lens is long, but not orthographic. Near the edge it
-# can even see the wrong side of a wall. Retry in the wider map.
-static func slope_occlusion(source: Renderer, point: Vector3, bias: float, normal: Vector3, incidence: float, last := false) -> int:
-	var cosine := (source.camera.basis*normal).dot(-point.normalized())
-	if cosine <= .0001:
-		return 0 if last else 3
-	return occlusion(source,point,bias*(.60+.88/maxf(.001,minf(incidence,cosine))))
-
-static func occlusion(source: Renderer, point: Vector3, bias: float) -> int:
-	var uv := source.project(point)
-	var u := floori(uv.x)
-	var v := floori(uv.y)
-	if u < 0 or v < 0 or u >= source.width or v >= source.height:
-		return 3
-	return 2 if -point.z > source.depth[v*source.width+u]+bias else 0
 
 func outline(a: int,b: int) -> bool:
 	return surfaces[a] != surfaces[b] or absf(depth[a]-depth[b]) > maxf(.015,depth[a]*.025) or normals_buffer[a].dot(normals_buffer[b]) < .58
@@ -145,8 +111,12 @@ func inspect(point: Vector2i, tension := false) -> String:
 		if strain_buffer[i] == -10.0:
 			return NAMES[kind]+" · вне сетки ткани"
 		return "Ткань · вдоль кроя %+.1f%% · синий — сжатие, красный — растяжение" % (strain_buffer[i]*100)
-	var label: String = ["Свет","Собственная тень","Падающая тень","Вне карты"][shadow[i]]
-	return "%s · глубина %.2f м · %s · угол %.0f°" % [NAMES[kind],depth[i],label,rad_to_deg(normals_buffer[i].angle_to(light))]
+	var label := "%s · глубина %.2f м" % [NAMES[kind],depth[i]]
+	if primary:
+		label += " · I: "+primary.describe(i,NAMES)+" · угол %.0f°" % rad_to_deg(normals_buffer[i].angle_to(light))
+	if secondary:
+		label += " · II: "+secondary.describe(i,NAMES)
+	return label
 
 # Restrict contact shade to neighbours above the tangent plane and within
 # a small world-space radius. A foreground arm cannot darken the skyline.

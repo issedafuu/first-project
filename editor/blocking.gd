@@ -17,8 +17,64 @@ const VIEW = {
 	"aim_z":["Цель Z",-4,4,0.01,0],
 	"azimuth":["Сторона света, °",-180,180,1,-45],
 	"altitude":["Высота света, °",5,90,1,48],
-	"power":["Яркость",0.1,1.6,0.05,1]
+	"power":["Яркость",0,1.6,0.05,1]
 }
+# Optional on v1 stages. The original source stays in view so existing
+# camera bookmarks and single-source workspaces can open the same shots.
+const LIGHT := {
+	"radius":["Радиус I, °",0,12,.25,0],
+	"bounce":["Отражение пола",0,1,.05,0],
+	"azimuth2":["Сторона II, °",-180,180,1,55],
+	"altitude2":["Высота II, °",1,90,1,25],
+	"power2":["Яркость II",0,1.6,.05,0],
+	"radius2":["Радиус II, °",0,12,.25,0]
+}
+const SCENARIOS := ["Облачное окно","Ночной экран","Фары"]
+
+static func set_light(state: Dictionary, i: int, phase := .5):
+	var rig := defaults(LIGHT)
+	var v: Dictionary = state.view
+	match i:
+		0:
+			v.merge({"azimuth":162,"altitude":24,"power":1.15},true)
+			rig.merge({"radius":9,"bounce":.65},true)
+		1:
+			v.merge({"azimuth":-8,"altitude":5,"power":.85},true)
+			rig.merge({"radius":6,"bounce":.05,"azimuth2":124,"altitude2":42,"power2":.2,"radius2":2},true)
+		2:
+			var u := clampf(phase,0,1)
+			v.merge({"azimuth":-135,"altitude":42,"power":.15},true)
+			rig.merge({"radius":3,"bounce":.2,"azimuth2":roundi(lerpf(-78,78,u)),
+				"altitude2":6,"power2":snappedf(.25+1.35*sin(PI*u),.05),"radius2":1},true)
+		_: return
+	state.light = rig
+
+static func light_snapshot(state: Dictionary) -> Dictionary:
+	var rig: Dictionary = state.get("light",defaults(LIGHT)).duplicate()
+	for k in ["azimuth","altitude","power"]:
+		rig[k] = state.view[k]
+	return rig
+
+static func valid_light(rig) -> bool:
+	if not fields(rig,LIGHT) or rig.size()!=LIGHT.size()+3:
+		return false
+	for k in ["azimuth","altitude","power"]:
+		if not number(rig.get(k),VIEW[k][1],VIEW[k][2]):
+			return false
+	return true
+
+static func light_direction(rig: Dictionary) -> String:
+	var lines := PackedStringArray(["Свет 3D-площадки · азимут от +Z к +X, высота над полом."])
+	for k in ["","2"]:
+		var title := "I" if k=="" else "II"
+		if rig["power"+k] > 0:
+			lines.append("%s · %+.1f° / %.1f° · мощность %.2f · угловой радиус %.2f°." % [
+				title,rig["azimuth"+k],rig["altitude"+k],rig["power"+k],rig["radius"+k]])
+		else:
+			lines.append(title+" выключен.")
+	lines.append("Отражение от пола %.0f%%. Перенеси тени каждого включённого источника по схеме." % (100*rig.bounce))
+	return " ".join(lines)
+
 const BODY = {
 	"x":["Влево / вправо",-3,3,0.01,0],
 	"z":["Ближе / дальше",-3,3,0.01,0],
@@ -145,6 +201,8 @@ static func fields(values, schema: Dictionary) -> bool:
 
 static func valid(state, links: Dictionary) -> bool:
 	if not state is Dictionary or state.get("version") != 1 or not fields(state.get("view"),VIEW):
+		return false
+	if state.has("light") and (not fields(state.light,LIGHT) or state.light.size()!=LIGHT.size()):
 		return false
 	if not state.get("relief",false) is bool:
 		return false

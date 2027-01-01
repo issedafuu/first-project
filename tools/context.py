@@ -10,7 +10,7 @@ os.chdir(root)
 # Labels keep the offline handoff useful even when there is no shell.
 TOPICS = {
     "drape": ("Физика ткани и объём", "editor/guide_marks.gd editor/drape.gd editor/relief.gd editor/ink_probe.gd editor/blocking.gd editor/blocking_render.gd editor/volume.gd editor/blocking_dialog.gd editor/brief.gd editor/characters.gd", "test_relief test_drape test_volume test_ink test_blocking"),
-    "ink": ("Тушь и планы", "editor/ink_planes.gd editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_relief test_drape test_volume test_ink test_identity test_identity_generation test_identity_review test_publish"),
+    "ink": ("Тушь и планы", "tools/ink_style.py editor/ink_planes.gd editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_relief test_drape test_volume test_ink test_identity test_identity_generation test_identity_review test_publish"),
     "pocherk": ("Почерк · пропорции и поиск деталей", "editor/pocherk.gd editor/pocherk_session.gd editor/pocherk_portable.gd editor/pocherk_book.gd editor/pocherk_dialog.gd editor/pocherk_review.gd editor/face_canvas.gd editor/identity.gd editor/brief.gd editor/characters.gd tools/pocherk.gd tools/pocherk_lab.gd tools/pocherk_benchmark.gd tools/pack_pocherk.py tools/pocherk_trial.py tools/test_pocherk_trial.py", "test_pocherk test_pocherk_lab test_pocherk_frames test_pocherk_workflow test_pocherk_angles test_pocherk_owner test_pocherk_visibility test_pocherk_portable test_wardrobe test_face test_identity test_identity_history test_identity_generation test_identity_review test_blocking test_publish"),
     "wardrobe": ("Гардероб и проверка вещей", "editor/wardrobe.gd editor/wardrobe_dialog.gd editor/wardrobe_scale.gd editor/accessory_patch.gd editor/face_canvas.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_wardrobe test_face test_identity test_identity_generation test_identity_history test_identity_review test_identity_review_drafts test_blocking test_publish"),
     "skin": ("Кожа и ракурсы", "editor/spot_alignment.gd editor/skin.gd editor/skin_dialog.gd editor/face_dialog.gd editor/face_canvas.gd editor/multiview.gd editor/multiview_calibration.gd editor/multiview_dialog.gd editor/landmark_alignment.gd editor/landmark_review_dialog.gd editor/mark_patch.gd editor/mark_patch_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_spot_alignment test_skin test_face test_identity_generation test_multiview test_multiview_calibration test_multiview_holdout test_multiview_holdout_ui test_landmark_alignment test_identity_landmark_input test_landmark_review_dialog test_landmark_review_entry test_mark_patch test_identity_mark_patch_integrity test_mark_patch_workflow test_mark_patch_dialog test_multiview_calibration_ui test_identity_calibration test_identity_multiview_calibration_prompt test_identity_calibration_exchange test_multiview_dialog test_identity_multiview test_identity_multiview_generation test_identity_multiview_exchange test_identity_source_context test_identity_derivative_integrity test_identity_manual_review test_identity_projection_prompt test_identity_face_integrity test_identity_history test_identity_review test_identity_review_drafts test_blocking test_publish"),
@@ -39,7 +39,21 @@ parser.add_argument("--art", nargs="?", const="current", metavar="ID",
 parser.add_argument("--affected", metavar="FILE", help="transitive users and headless tests for res:// file")
 parser.add_argument("--jobs", type=int, default=3 if sys.platform.startswith("linux") else 1)
 parser.add_argument("--focus", choices=TOPICS, help="run focused tests without recording a global PASS")
+parser.add_argument("--style", nargs="?", const="medium", choices=["medium","wide","close","detail"],
+                    help="verify character references and show generation instructions")
+parser.add_argument("--light", choices=["scene","city","dark"])
 args = parser.parse_args()
+if args.style:
+    if args.art is not None or args.query or args.verify or args.focus or args.affected or args.brief:
+        parser.error("--style is a standalone lookup")
+    import ink_style
+    try:
+        print("\n".join(ink_style.instructions(ink_style.verified(), args.style, args.light or "scene")))
+    except (OSError, ValueError) as exc:
+        sys.exit(f"Проверьте оригиналы в art/ink_v1. {exc}")
+    sys.exit(0)
+if args.light:
+    parser.error("--light requires --style")
 if args.art is not None and (args.query or args.verify or args.focus or args.affected or args.brief):
     parser.error("--art is a standalone lookup")
 if args.focus and args.verify:
@@ -64,14 +78,18 @@ def inputs():
                             {".godot", ".git", "build", "__pycache__", "assets"})
         for name in sorted(names):
             p = Path(path) / name
-            if not p.is_symlink() and p.suffix in {".gd", ".tscn", ".godot", ".json", ".tres", ".py", ".cfg", ".uid", ".gdshader", ".svg", ".import", ".txt"}:
+            if p.parent == Path("art/ink_v1") and p.suffix == ".png" and not p.is_symlink():
+                yield p
+            elif not p.is_symlink() and p.suffix in {".gd", ".tscn", ".godot", ".json", ".tres", ".py", ".cfg", ".uid", ".gdshader", ".svg", ".import", ".txt"}:
                 yield p
 
 
 def signature():
     h = hashlib.sha256()
     for p in inputs():
-        data = p.read_bytes().replace(b"\r\n", b"\n")
+        data = p.read_bytes()
+        if p.suffix != ".png":
+            data = data.replace(b"\r\n", b"\n")
         h.update(p.as_posix().encode() + b"\0" + hashlib.sha256(data).digest())
     return h.hexdigest()[:16]
 
@@ -190,6 +208,10 @@ def art_task(checkpoint, request):
 
 
 def verify():
+    if args.focus in (None, "ink", "release"):
+        import ink_style
+        ink_style.verified()
+        print("Verified ink-characters-v1 and three PNG originals")
     checks = [
         ("test_relief.gd", [], "PASS relief"),
         ("test_drape.gd", [], "PASS drape"),

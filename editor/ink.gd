@@ -1,6 +1,7 @@
 extends RefCounted
 
 # V1 is immutable: re-exports must still reproduce the original direction.
+const Guide = preload("res://editor/guide_marks.gd")
 const Probe = preload("res://editor/ink_probe.gd")
 const ID := "ink-city-v1"
 const TITLE := "Тушь · Город и линия"
@@ -79,7 +80,7 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 	if job.has("ink_correction") and (not job.has("ink") or not job.ink_correction is String or not job.get("wardrobe_correction","") is String or not job.ink_correction.begins_with(FIX) or not job.prompt.ends_with(job.ink_correction+job.get("wardrobe_correction",""))):
 		return false
 	if not job.has("ink"):
-		return job.get("style_preset") != ID and not job.files.any(func(f): return f.get("reference_role") in TAGS)
+		return job.get("style_preset") != ID and not job.files.any(func(f): return f.has("eyes") or f.get("reference_role") in TAGS)
 	if job.get("style_preset") != ID or job.get("style",0) or not job.ink is Dictionary:
 		return false
 	for field in ["version","plan"]:
@@ -92,7 +93,12 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 		return false
 	var pair: Array = book.ink_editions[v-1]
 	var names := ["",""]
+	var has_marks := false
 	for ref in job.files:
+		if ref.has("eyes"):
+			if has_marks or ref.get("reference_role") != "ink_light" or not Guide.valid(ref.eyes) or not job.prompt.contains(Guide.direction(ref.eyes)):
+				return false
+			has_marks = true
 		if ref.get("reference_role") == "ink_light" and (ref.slot != 0 or ref.view != "Композиция" or not job.prompt.contains(light_note(ref.name))):
 			return false
 		var i := TAGS.find(ref.get("reference_role"))
@@ -102,6 +108,8 @@ static func valid_job(book: Dictionary, job: Dictionary) -> bool:
 			names[i] = ref.name
 		elif ref.view == "Стиль" or ref.sha256 in [pair[0].get_basename(),pair[1].get_basename()]:
 			return false
+	if has_marks != job.prompt.contains(Guide.TITLE) or (has_marks and not job.ink.get("relief",false)):
+		return false
 	if not job.ink.get("relief",false) is bool or job.ink.get("relief",false) != job.prompt.contains(LIGHT_BREAK):
 		return false
 	var exposure = job.ink.get("exposure",0)

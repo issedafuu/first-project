@@ -192,3 +192,6 @@ func ink_tone(i: int,x: int,y: int,tone: float) -> float:
 			if fposmod(run,4.0) < .85 and fposmod((x-y)*640.0/width,19.0) < 11.0:
 				ink -= .20
 	return lerpf(clampf(ink,.04,1.0),.92,.30*far_plane)
+
+func visible_eyes() -> Dictionary:
+	return preload("res://editor/guide_marks.gd").visible(eye_ids,Vector2i(width,height))

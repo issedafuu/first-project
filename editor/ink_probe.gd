@@ -3,6 +3,8 @@ extends AcceptDialog
 const Canvas = preload("res://editor/face_canvas.gd")
 const ALIGN := ["Линия глаз","Плечи","Локоть → манжета"]
 const PARTS := ["Лицо","Одежда","Комната","Предмет","Дальний план"] + ALIGN
+const Guide = preload("res://editor/guide_marks.gd")
+var take_eyes := OptionButton.new()
 var hint_line := Label.new()
 var canvas := Canvas.new()
 var part := OptionButton.new()
@@ -75,10 +77,14 @@ static func agreement(img: Image, pair: Array, reference: Image, marks: Array) -
 
 # Points remain in each image's UV space. Compare lengths in units of
 # frame height, and only compare framing if the aspect ratios agree.
+static func same_format(frame_size: Vector2i, guide_size: Vector2i) -> bool:
+	var relative := frame_size.x*float(guide_size.y)/(frame_size.y*float(guide_size.x))
+	return absf(relative-1) <= .01
+
 static func framing(frame_size: Vector2i, pair: Array, guide_size: Vector2i, marks: Array) -> Dictionary:
 	var ratio := float(frame_size.x)/frame_size.y
 	var ref_ratio := float(guide_size.x)/guide_size.y
-	if absf(ratio/ref_ratio-1) > .01:
+	if not same_format(frame_size,guide_size):
 		return {"error":"Разные пропорции кадров. Сверьте обрезку перед замером."}
 	var a := Vector2(pair[0][0],pair[0][1])
 	var b := Vector2(pair[1][0],pair[1][1])
@@ -96,10 +102,12 @@ static func framing(frame_size: Vector2i, pair: Array, guide_size: Vector2i, mar
 static func describe_frame(result: Dictionary) -> String:
 	if result.has("error"):
 		return result.error
-	return "Центр вправо %+.1f%%, вниз %+.1f%%   ·   Длина %+.1f%%   ·   Поворот %+.1f°" % [
-		result.offset.x,result.offset.y,result.scale,result.angle]
+	var x: float = result.offset.x
+	var y: float = result.offset.y
+	return "Центр %s %.1f%%, %s %.1f%%   ·   Длина %+.1f%%   ·   Поворот %+.1f°" % [
+		"влево" if x < 0 else "вправо",absf(x),"вверх" if y < 0 else "вниз",absf(y),result.scale,result.angle]
 
-func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String, anchors: Dictionary):
+func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String, anchors: Dictionary, eyes := {}):
 	title = "Объём · свет и совмещение"
 	frame = image
 	points = saved.duplicate(true)
@@ -128,6 +136,14 @@ func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String, 
 	if not guide_image:
 		for key in ALIGN:
 			part.set_item_disabled(PARTS.find(key),true)
+	if guide_image and not readonly:
+		take_eyes.add_item("Веки со схемы…")
+		for color in eyes:
+			if eyes[color].size()==2:
+				take_eyes.add_item(color)
+				take_eyes.set_item_metadata(take_eyes.item_count-1,eyes[color])
+		take_eyes.item_selected.connect(use_eyes)
+		panel.menu(top,take_eyes)
 	if guide_image:
 		panel.caption(body,"Слева рисунок, справа схема. Отметьте одни и те же места в том же порядке.")
 	elif guide:
@@ -151,6 +167,12 @@ func _init(panel, image: Image, saved: Dictionary, locked: bool, guide: String, 
 	canvas.show_image(frame,[])
 	select_part(0)
 
+func use_eyes(i: int):
+	if i>0 and not readonly and guide_canvas:
+		guide_points[ALIGN[0]] = Guide.pair(take_eyes.get_item_metadata(i))
+		take_eyes.select(0)
+		select_part(PARTS.find(ALIGN[0]))
+
 func fit():
 	canvas.fit()
 	if guide_canvas:
@@ -163,9 +185,12 @@ func clear_pair():
 
 func select_part(i: int):
 	part.select(i)
+	take_eyes.visible = PARTS[i] == ALIGN[0] and take_eyes.item_count > 1
 	var hint := "1 — свет    2 — тень"
 	if PARTS[i] in ALIGN:
 		hint = "1 — локоть    2 — манжета" if PARTS[i] == ALIGN[2] else "Обе опоры слева направо по экрану"
+	if PARTS[i] in ALIGN:
+		hint += "    ·    Розовый пунктир — цель"
 	hint_line.text = hint+"    ·    Колесо — масштаб    ПКМ — сдвиг"
 	restore(canvas,frame,points.get(PARTS[i],[]))
 	if guide_canvas:
@@ -193,6 +218,12 @@ func changed():
 	record(canvas,frame,points)
 	if guide_canvas:
 		record(guide_canvas,guide_image,guide_points)
+	canvas.guide = []
+	if key in ALIGN and guide_image and guide_points.has(key):
+		if same_format(frame.get_size(),guide_image.get_size()):
+			for p in guide_points[key]:
+				canvas.guide.append([p[0]*frame.get_width(),p[1]*frame.get_height()])
+	canvas.queue_redraw()
 	if key in ALIGN:
 		if guide_canvas and points.has(key) and guide_points.has(key):
 			value.text = describe_frame(framing(frame.get_size(),points[key],guide_image.get_size(),guide_points[key]))

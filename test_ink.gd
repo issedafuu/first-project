@@ -155,12 +155,18 @@ func run():
 	assert(stage.state.actors[0].fabric.ease == 3.25)
 	stage.set_key(0)
 	assert(stage.volume_mode.selected==1 and stage.state.view.azimuth==162)
+	stage.focus(false)
 	stage.send()
 	await process_frame
 	assert(panel.extras.size()==1 and panel.extras[0].has("light_guide"))
 	panel.goal.text = "Кадр"
 	panel.export_task(temp)
 	assert(panel.current_job().ink.plan == 2)
+	assert(panel.current_job().files[2].eyes["Охра"].size()==2)
+	assert(panel.current_job().prompt.contains(Brief.Ink.Guide.TITLE))
+	var wrong_eyes: Dictionary = panel.current_job().duplicate(true)
+	wrong_eyes.files[2].eyes["Охра"][0][0] += 5
+	assert(not Brief.Ink.valid_job(panel.book.data,wrong_eyes))
 	assert(panel.current_job().ink.relief and panel.current_job().prompt.contains(Brief.Ink.LIGHT_BREAK))
 	var removed: Dictionary = panel.current_job().duplicate(true)
 	removed.ink.erase("relief")
@@ -190,10 +196,24 @@ func run():
 	probe.changed()
 	assert(probe.value.text.contains("Схема"))
 	probe.select_part(5)
+	assert(probe.take_eyes.visible)
+	probe.use_eyes(1)
+	assert(probe.guide_canvas.marks.size()==2)
+	await process_frame
+	assert(probe.size.x <= 1070)
 	probe.canvas.marks = [[28,20],[80,40]]
 	probe.guide_canvas.marks = [[210,170],[280,200]]
 	probe.changed()
-	assert(probe.value.text.contains("пропорции"))
+	assert(probe.value.text.contains("пропорции") and probe.canvas.guide.is_empty())
+	var old_frame: Image = probe.frame
+	probe.frame = Image.create(1280,720,false,Image.FORMAT_RGBA8)
+	probe.changed()
+	assert(probe.canvas.guide.size()==2)
+	assert(is_equal_approx(probe.canvas.guide[0][0],210.0*1280/probe.guide_image.get_width()))
+	probe.select_part(0)
+	assert(probe.canvas.guide.is_empty())
+	probe.frame = old_frame
+	probe.select_part(0)
 	probe.confirmed.emit()
 	probe.hide()
 	assert(dialog.probes.has("Лицо") and dialog.guide_probes.has("Лицо"))

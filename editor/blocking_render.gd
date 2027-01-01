@@ -29,6 +29,8 @@ var nc := Vector3.ZERO
 var plane_normal := Vector3.ZERO
 const Relief = preload("res://editor/relief.gd")
 var relief := false
+var eye_ids := PackedByteArray()
+var eye_id := 0
 var geometric_light := PackedFloat32Array()
 const Drape = preload("res://editor/drape.gd")
 var panels := {}
@@ -57,6 +59,8 @@ func render(state: Dictionary, size := 640, shared := {}) -> Image:
 		normals_buffer.fill(Vector3.ZERO)
 		surfaces.resize(width*height)
 		surfaces.fill(Surface.SKY)
+		eye_ids.resize(depth.size())
+		eye_ids.fill(0)
 		geometric_light.resize(depth.size())
 		geometric_light.fill(1.0)
 		strain_buffer.resize(depth.size())
@@ -119,6 +123,7 @@ func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDE
 					if capture:
 						normals_buffer[offset+x] = normal
 						surfaces[offset+x] = surface
+						eye_ids[offset+x] = eye_id
 						geometric_light[offset+x] = 1.0
 						strain_buffer[offset+x] = -10.0
 			ray += dx
@@ -160,6 +165,7 @@ func triangle(a: Vector3,b: Vector3,c: Vector3,col: Color):
 					if capture:
 						normals_buffer[idx] = normal
 						surfaces[idx] = surface
+						eye_ids[idx] = 0
 						geometric_light[idx] = plane_normal.dot(light) if smooth_facet else 1.0
 						strain_buffer[idx] = strain_value
 			idx += 1
@@ -270,6 +276,7 @@ func figure(a: Dictionary):
 		surface = Surface.SKIN
 		ellipsoid(skull+head*Vector3(0.099*sign_side*breadth,-0.012*length,0),Vector3(0.013,0.029,0.021),joint,head)
 		surface = Surface.EYE
+		eye_id = 1+2*int(a.color)+int(sign_side>0)
 		if relief:
 			var face_mesh: Relief = panels["head"+str(a.color)]
 			var start := skull+head*face_mesh.lid(sign_side,-1)
@@ -280,6 +287,7 @@ func figure(a: Dictionary):
 				start = end
 		else:
 			ellipsoid(skull+head*Model.eye_offset(a,sign_side),Vector3(0.019,0.005,0.008),joint.darkened(0.43),head)
+		eye_id = 0
 		surface = Surface.CLOTH
 		var leg := hip+Vector3(sign_side*0.092,0,0)
 		var foot := Vector3(leg.x,0.10,0)

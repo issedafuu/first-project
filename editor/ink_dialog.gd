@@ -96,11 +96,13 @@ func _init(owner_panel, candidate: Dictionary):
 		display(compute(pictures))
 
 func open_probe():
+	var eyes := {}
 	var guide := ""
 	for ref in job.files:
 		if ref.get("reference_role") == "ink_light":
 			guide = ref.file
-	var probe := Ink.Probe.new(panel,frame,probes,entry.state != "pending",guide,guide_probes)
+			eyes = ref.get("eyes",{})
+	var probe := Ink.Probe.new(panel,frame,probes,entry.state != "pending",guide,guide_probes,eyes)
 	add_child(probe)
 	probe.confirmed.connect(func():
 		probes = probe.points.duplicate(true)

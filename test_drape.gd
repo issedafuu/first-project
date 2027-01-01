@@ -50,6 +50,19 @@ func _initialize():
 		for panel in Drape.solve(a):
 			for p in panel.points:
 				assert(p.is_finite() and p.length() < 3)
+	# At full flexion pushing away from one segment alone can bury the
+	# sleeve in the other one, especially with thick cloth.
+	for material in [1,2,3]:
+		var raised := Model.actor(0)
+		raised.le = 145
+		raised.fabric = Model.fabric_settings(material)
+		var sleeve: Drape = Drape.solve(raised)[2]
+		var b := sleeve.arm_pose
+		for i in sleeve.points.size():
+			var p := sleeve.points[i]
+			assert(p.distance_to(Geometry3D.get_closest_point_to_segment(p,b.root,b.joint)) >= .066-.00005)
+			assert(p.distance_to(Geometry3D.get_closest_point_to_segment(p,b.joint,b.end)) >= .054-.00005)
+			assert(sleeve.strain[i] < .45)
 	stage = baseline
 	var v := Volume.new()
 	var tone := v.study(stage,192,1)

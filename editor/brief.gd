@@ -330,6 +330,12 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 				return {}
 			var guide := append_file(job,lines,{"file":extra.light_guide,"view":"Композиция"},0,"ink_light")
 			lines.append(Ink.light_note(guide))
+			if extra.has("eyes"):
+				if not Ink.Guide.valid(extra.eyes):
+					error = "Обновите ориентиры глаз на 3D-площадке"
+					return {}
+				job.files.back().eyes = extra.eyes.duplicate(true)
+				lines.append(Ink.Guide.direction(extra.eyes))
 		if extra.has("figures"):
 			if not extra.figures is Array:
 				error = "Проверьте метки 3D-постановки"

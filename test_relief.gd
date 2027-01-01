@@ -6,6 +6,12 @@ const Relief = preload("res://editor/relief.gd")
 const Probe = preload("res://editor/ink_probe.gd")
 
 func _initialize():
+	const Guide = preload("res://editor/guide_marks.gd")
+	var marks := Guide.visible(PackedByteArray([2,2,2,0,1,1,1,0,3,3,0,0,4,4,4,0]),Vector2i(8,2))
+	assert(Guide.valid(marks) and marks.size()==2)
+	assert(marks["Охра"]==[[1875,2500],[6875,2500]] and marks["Бирюзовый"].size()==1)
+	assert(not Guide.valid({"Охра":[[20,0],[10,0]]}) and not Guide.valid({"x":[[10,20]]}))
+	assert(Guide.visible(PackedByteArray([0,2,2,0]),Vector2i(2,2)).is_empty())
 	var stage := Model.preset(1)
 	var v := Volume.new()
 	stage["relief"] = 1
@@ -32,6 +38,10 @@ func _initialize():
 		Model.focus(stage,0,false,angle)
 		v.study(stage,224,1)
 		assert(v.surfaces.has(Volume.Surface.EYE))
+		if angle == 0:
+			assert(v.visible_eyes()["Охра"].size()==2)
+		if angle == 90:
+			assert(v.visible_eyes()["Охра"].size()==1)
 		assert(v.surfaces.has(Volume.Surface.SKIN))
 		for i in v.depth.size():
 			if v.depth[i]<1e6:

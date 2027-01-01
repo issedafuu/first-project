@@ -518,10 +518,15 @@ func send():
 		message(panel.book.error)
 		return
 	if panel.book.data.get("ink_active",0):
-		var guide: Dictionary = panel.book.save_image(draw_preview(state,640,1,geometry).image)
+		var pass_result := draw_preview(state,640,1,geometry)
+		var guide: Dictionary = panel.book.save_image(pass_result.image)
 		if guide.is_empty():
 			message(panel.book.error)
 			return
 		ref.light_guide = guide.file
+		if state.get("relief",false):
+			var visible_eyes: Dictionary = pass_result.sample.visible_eyes()
+			if visible_eyes:
+				ref.eyes = visible_eyes
 	panel.receive_stage(ref,state)
 	hide()

@@ -70,6 +70,13 @@ func build(a: Dictionary, part: int):
 	anchors = points.duplicate()
 	constrain(f)
 	relax(f)
+	if side:
+		clear_elbow()
+		# Distribute exceptional stretch near the hinge over adjacent rings.
+		# Below this threshold do not disturb already settled cloth.
+		var bend: float = arm_pose.upper.y.angle_to(arm_pose.lower.y)
+		if bend > 2.10:
+			limit_hinge(rest_length(f)*lerpf(2.5,1.32,smoothstep(2.10,2.52,bend)))
 	strain.resize(points.size())
 	for i in points.size():
 		var j := i+sides if i < rows*sides else i-sides
@@ -214,3 +221,43 @@ func outside(i: int, centre: Vector3, radius: float) -> Vector3:
 	if d.length_squared() >= radius*radius:
 		return points[i]
 	return centre+(d.normalized() if d.length_squared() > 1e-10 else outward[i])*radius
+
+
+# At maximum flexion the forearm can push a projected sample back into the
+# upper-arm capsule. Both segment axes lie in one plane. Moving along its
+# normal keeps the closest locations fixed and clears both radii at once.
+func clear_elbow():
+	var b := arm_pose
+	var axis: Vector3 = b.upper.y.cross(b.lower.y)
+	if axis.length_squared() < .000001:
+		return
+	axis = axis.normalized()
+	for i in points.size():
+		if fixed[i]:
+			continue
+		var p := points[i]
+		var upper := Geometry3D.get_closest_point_to_segment(p,b.root,b.joint)
+		var lower := Geometry3D.get_closest_point_to_segment(p,b.joint,b.end)
+		var slack := maxf(.066*.066-p.distance_squared_to(upper),
+			.054*.054-p.distance_squared_to(lower))
+		if slack <= .0000001:
+			continue
+		var d := axis.dot(p-b.joint)
+		var direction := signf(d) if absf(d)>.0001 else (1.0 if axis.dot(outward[i])>=0 else -1.0)
+		points[i] += axis*(direction*sqrt(d*d+slack)-d)
+
+func limit_hinge(limit: float):
+	for sweep in 12:
+		for k in rows*sides:
+			var i := k if sweep%2 else rows*sides-1-k
+			var j := i+sides
+			var delta := points[j]-points[i]
+			var length := delta.length()
+			if length <= limit:
+				continue
+			var shift := delta*((length-limit)/length/(2-fixed[i]-fixed[j]))
+			if not fixed[i]:
+				points[i] += shift
+			if not fixed[j]:
+				points[j] -= shift
+		clear_elbow()

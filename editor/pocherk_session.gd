@@ -5,7 +5,7 @@ extends RefCounted
 const P = preload("res://editor/pocherk.gd")
 const VISIBILITY = ["occluded","out_of_frame","expected_missing","unknown","removed"]
 const REQUIRED = ["version","map","source","target","anchors","manual","skip"]
-const OPTIONAL = ["regions","visibility","observed_yaw"]
+const OPTIONAL = ["regions","visibility","observed_yaw","role_scope","expression"]
 
 static func is_visibility(status) -> bool:
 	return status is String and status in VISIBILITY
@@ -23,6 +23,7 @@ static func pack(map: Dictionary, source: String, target: String, pairs: Diction
 	var groups := P.frames(map)
 	var observations := {}
 	var manual := {}
+	var expression := []
 	var skip := []
 	var visibility := {}
 	for i in groups.size():
@@ -32,12 +33,16 @@ static func pack(map: Dictionary, source: String, target: String, pairs: Diction
 		var rec: Dictionary = records.get(i,{})
 		if rec.get("status")=="manual":
 			manual[map.guides[i].name] = rec.points.duplicate(true)
+			if rec.get("expression")==true and map.guides[i].kind=="Лицо":
+				expression.append(map.guides[i].name)
 		elif rec.get("status")=="occluded":
 			skip.append(map.guides[i].name)
 		elif is_visibility(rec.get("status")):
 			visibility[map.guides[i].name]=rec.status
 	var packed := {"version":1,"map":stamp(map),"source":source,"target":target,
 		"anchors":observations,"manual":manual,"skip":skip}
+	if expression:
+		packed.expression=expression
 	if not regions.is_empty():
 		var areas := {}
 		for i in groups.size():
@@ -63,6 +68,10 @@ static func unpack(data, map: Dictionary, source: String, target: String, size: 
 			return {}
 	if data.has("observed_yaw") and not valid_yaw(data.observed_yaw):
 		return {}
+	if data.has("role_scope"):
+		var token = data.role_scope
+		if not token is String or token.length()!=64 or not token.is_valid_hex_number(false) or token.begins_with("-") or token.begins_with("+"):
+			return {}
 	var visibility := {}
 	if data.has("visibility"):
 		if not data.visibility is Dictionary or data.visibility.is_empty():
@@ -114,7 +123,21 @@ static func unpack(data, map: Dictionary, source: String, target: String, size: 
 	# and any overlap between manual measurements, skips and observations.
 	if records.size()!=data.manual.size()+data.skip.size()+visibility.size():
 		return {}
+	if data.has("expression"):
+		if not data.expression is Array or not data.expression or data.expression.size()>data.manual.size():
+			return {}
+		var marked := 0
+		for i in map.guides.size():
+			if map.guides[i].name in data.expression:
+				if map.guides[i].kind!="Лицо" or records.get(i,{}).get("status")!="manual":
+					return {}
+				records[i].expression=true
+				marked+=1
+		if marked!=data.expression.size():
+			return {}
 	var restored := {"pairs":pairs,"records":records,"regions":regions}
+	if data.has("role_scope"):
+		restored.role_scope=data.role_scope
 	if data.has("observed_yaw"):
 		restored.observed_yaw=data.observed_yaw
 	return restored

@@ -138,6 +138,84 @@ func click(view, point:Vector2):
 	event.pressed=false
 	view._gui_input(event)
 
+func group_review(host, role, entry, temp):
+	var original: Dictionary=entry.duplicate(true)
+	var who: Dictionary=role.duplicate(true)
+	who.wear[0].state="Виден"
+	var names:=["Родинка справа","Силуэт плеч","Асимметрия брови","Локоть","Застёжка слева","Манжета"]
+	for i in names.size():
+		original.map.guides[i].name=names[i]
+	var img:=Image.load_from_file(temp+"/"+host.candidate.file)
+	var one:=Review.new(host,who,1,host.candidate,img,[original],false,2)
+	host.add_child(one)
+	one.popup_centered(Vector2i(980,540))
+	await process_frame
+	one.observed_angle.value=25
+	one.observed_known.button_pressed=true
+	one.right.marks=BASE.duplicate(true)
+	one.marked()
+	assert(one.scan.disabled and one.owner_hint.visible)
+	one.set_region(REGION)
+	assert(not one.scan.disabled)
+	one.show_line(0)
+	one.set_visibility("occluded")
+	one.show_line(4)
+	one.set_visibility("out_of_frame")
+	one.show_line(2)
+	one.right.marks.append_array(POINTS)
+	one.marked()
+	assert(not one.add_note.disabled and one.expression.visible)
+	one.expression.button_pressed=true
+	assert(one.add_note.disabled and one.measurement(2) and one.report().contains("Мимика"))
+	one.show_line(1)
+	assert(not one.expression.visible)
+	one.right.marks.append_array([[170,135],[269,135]])
+	one.marked()
+	assert(not one.records.has(1) and one.add_note.disabled)
+	assert(one.report().contains("Роль №1") and one.report().contains("вручную"))
+	var path:String=temp+"/slot.json"
+	one.save_session(path)
+	one.hide()
+	await process_frame
+	# Same source, target, key and calibration. Only the slot differs.
+	var two:=Review.new(host,who,2,host.candidate,img,[original],false,2)
+	host.add_child(two)
+	two.popup_centered(Vector2i(980,540))
+	await process_frame
+	two.load_session(path)
+	assert(two.records.is_empty() and two.pairs.is_empty() and two.readout.text.contains("другой роли"))
+	two.hide()
+	await process_frame
+	var back:=Review.new(host,who,1,host.candidate,img,[original],false,2)
+	host.add_child(back)
+	back.popup_centered(Vector2i(980,540))
+	await process_frame
+	back.load_session(path)
+	assert(back.records[0].status=="occluded" and back.records[4].status=="out_of_frame")
+	assert(back.measurement(0).is_empty() and back.measurement(4).is_empty() and back.measurement(2))
+	var old:Dictionary=Store.read(path)
+	back.show_line(2)
+	assert(back.expression.button_pressed and back.add_note.disabled)
+	back.expression.button_pressed=false
+	assert(not back.add_note.disabled)
+	for bad in [["Силуэт плеч"],["Застёжка слева"],["Асимметрия брови","Асимметрия брови"],[null],{}]:
+		var broken:Dictionary=old.duplicate(true)
+		broken.expression=bad
+		assert(not Session.unpack(broken,original.map,back.source_id(),back.target_id(),SIZE))
+	old.erase("role_scope")
+	assert(Store.write(temp+"/unbound.json",old))
+	back.load_session(temp+"/unbound.json")
+	assert(back.regions.is_empty() and back.scan.disabled and back.readout.text.contains("без номера"))
+	back.show_line(2)
+	assert(back.add_note.disabled)
+	back.hide()
+	await process_frame
+	var other: Dictionary=who.duplicate(true)
+	other.key="lookalike"
+	for line in original.map.guides:
+		assert(not Review.Maps.owns(original,line,other))
+	assert(host.candidate.state=="pending")
+
 func signed_ui(map:Dictionary,temp:String):
 	var host := SignedHost.new()
 	host.book.folder=temp
@@ -197,6 +275,7 @@ func signed_ui(map:Dictionary,temp:String):
 	assert(host.notes.text==authored)
 	review.hide()
 	await process_frame
+	await group_review(host,role,entry,temp)
 	role.kit={"id":"other"}
 	var wrong:=Review.new(host,role,1,host.candidate,Image.load_from_file(temp+"/"+target_file),[entry])
 	host.add_child(wrong)

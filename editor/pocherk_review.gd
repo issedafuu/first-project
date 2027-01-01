@@ -9,6 +9,9 @@ const Portable = preload("res://editor/pocherk_portable.gd")
 const STATUS = {"outside_owner":"За пределами области владельца","displaced":"Совпадение далеко от прогноза","occluded":"Не видно (перекрыта)","out_of_frame":"За кадром (отмечено)","expected_missing":"Ожидалась, но не нарисована","unknown":"Видимость неизвестна","removed":"Снята (отмечено)","unverified":"Нет обратного совпадения","inconsistent":"Обратный поиск не совпал","section":"По краям","outside":"За границами кадра","size":"Нужна ручная сверка размера","texture":"Нет контрастного образца","weak":"Слабое совпадение","ambiguous":"Несколько совпадений","limit":"На границе поиска","anchors":"Проверьте опоры","hidden":"Другой комплект или вещь скрыта","suggested":"Подсказка","manual":"Вручную"}
 var panel
 var standalone := false
+var shared_frame := false
+var owner_hint := Label.new()
+var expression := CheckBox.new()
 var role: Dictionary
 var slot: int
 var result: Dictionary
@@ -45,7 +48,8 @@ var owner_cancel: Button
 var owner_clear: Button
 var owner_note_groups := {}
 
-func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image, entries: Array, independent := false):
+func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image, entries: Array, independent := false, cast_size := 1):
+	shared_frame = not independent and cast_size > 1
 	standalone=independent
 	panel=parent
 	role=who
@@ -118,6 +122,14 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 	owner_apply=panel.host.action(owner_row,"Применить",apply_region)
 	owner_cancel=panel.host.action(owner_row,"Отмена",cancel_region)
 	owner_clear=panel.host.action(owner_row,"Очистить область",clear_region)
+	owner_hint.visible=shared_frame
+	owner_hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	owner_hint.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	owner_row.add_child(owner_hint)
+	expression.text="Мимика"
+	expression.tooltip_text="Отметьте намеренное изменение выражения. Длина останется в отчёте без предложения исправить пропорцию."
+	owner_row.add_child(expression)
+	expression.toggled.connect(mark_expression)
 	var row = panel.line(body)
 	row.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	for canvas in [left,right]:
@@ -205,7 +217,19 @@ func select_map(index: int):
 	show_line(first)
 
 
+func needs_owner(n: int) -> bool:
+	return shared_frame and not regions.has(n)
+
+func role_scope() -> String:
+	if standalone:
+		return ""
+	return JSON.stringify([result.get("job",""),result.id,slot,role.key,role.get("kit",{}).get("id",""),entry.id]).sha256_text()
+
 func update_region_controls():
+	if shared_frame:
+		var action := "Обведите только этого героя для поиска и замечаний." if needs_owner(current) else "Сверьте сторону и принадлежность детали вручную."
+		owner_hint.text="№%d · %s" % [slot,action]
+		owner_hint.tooltip_text=owner_hint.text
 	var editing: bool=right.owner_editing
 	owner_button.visible=not editing
 	owner_button.disabled=source==null
@@ -224,6 +248,7 @@ func begin_region():
 		return
 	cancel_scan()
 	right.begin_owner_edit()
+	expression.hide()
 	visibility_picker.disabled=true
 	scan.disabled=true
 	add_note.disabled=true
@@ -383,7 +408,7 @@ func cancel_scan():
 
 func has_active_anchors() -> bool:
 	for i in list.item_count:
-		if active(i) and pairs.has(group_id(i)):
+		if active(i) and pairs.has(group_id(i)) and not needs_owner(group_id(i)):
 			return true
 	return false
 
@@ -424,22 +449,38 @@ func marked():
 			show_line(i)
 			inform("Края детали должны лежать в области владельца.")
 			return
+		var expressive:bool=records.get(i,{}).get("expression",false)
 		records[i]={"status":"manual","points":right.marks.slice(2).duplicate(true)}
+		if expressive:
+			records[i].expression=true
 	else:
 		records.erase(i)
 	refresh_labels()
 	describe(i)
 
+func mark_expression(on:bool):
+	var i:=list.selected
+	if i<0 or right.owner_editing or not active(i) or entry.map.guides[i].kind!="Лицо" or records.get(i,{}).get("status")!="manual":
+		return
+	if on:
+		records[i].expression=true
+	else:
+		records[i].erase("expression")
+	refresh_labels()
+	describe(i)
+	if owner_note_groups.has(current):
+		inform("Мимика уточнена. Проверьте прежние замечания вручную.")
+
 func line_status(i:int) -> String:
 	var record: Dictionary=records.get(i,{})
 	if visibility_allowed(i) and Session.is_visibility(record.get("status")):
-		return STATUS[record.status]+" (вручную)"+intended_visibility(i)+(" · Несовместимый ракурс лица" if angle_excluded(i) else "")
+		return STATUS[record.status]+(" · Мимика" if record.get("expression",false) else "")+" (вручную)"+intended_visibility(i)+(" · Несовместимый ракурс лица" if angle_excluded(i) else "")
 	if not active(i):
 		if angle_excluded(i):
 			return "Несовместимый ракурс лица"
 		return STATUS.hidden+intended_visibility(i)
 	if record:
-		return STATUS[record.status]
+		return STATUS[record.status]+(" · Мимика" if record.get("expression",false) else "")
 	return "Не измерено" if pairs.has(group_id(i)) else "Нужны опоры"
 
 func refresh_labels():
@@ -506,6 +547,8 @@ func measure_text(m:Dictionary) -> String:
 	return info
 
 func describe(i: int):
+	expression.visible=active(i) and entry.map.guides[i].kind=="Лицо" and records.get(i,{}).get("status")=="manual"
+	expression.set_pressed_no_signal(records.get(i,{}).get("expression",false))
 	add_note.disabled=true
 	var label := line_status(i)
 	status.text="Ориентир · "+groups[current].anchor
@@ -532,8 +575,13 @@ func describe(i: int):
 		add_note.tooltip_text="Для замечания поставьте или уточните точки вручную."
 		status.text+=" · "+framing_text(m)
 		status.tooltip_text=status.text+" · X вправо, Y вниз. Пунктир показывает прогноз. Другая обрезка тоже сдвигает опору."
-		if not m.independent:
+		if not m.independent or expression.button_pressed:
 			add_note.disabled=true
+			add_note.tooltip_text="Для поправки нужна независимая мера при сопоставимой мимике."
+
+	if needs_owner(current):
+		add_note.disabled=true
+		add_note.tooltip_text="Проверьте владельца. Обведите область выбранной роли."
 
 func manual():
 	if right.owner_editing or not active(list.selected) or not anchors or right.read_only:
@@ -581,7 +629,7 @@ func scan_all():
 	scan.disabled=true
 	for i in list.item_count:
 		var n:=group_id(i)
-		if not active(i) or not pairs.has(n) or (records.get(i,{}).get("status")=="manual" or Session.is_visibility(records.get(i,{}).get("status"))):
+		if not active(i) or needs_owner(n) or not pairs.has(n) or (records.get(i,{}).get("status")=="manual" or Session.is_visibility(records.get(i,{}).get("status"))):
 			continue
 		inform("Поиск · %d / %d" % [i+1,list.item_count])
 		await get_tree().process_frame
@@ -610,7 +658,7 @@ func scan_all():
 
 func correction():
 	var i:=list.selected
-	if standalone or right.owner_editing or add_note.disabled or not active(i) or panel.current_result().get("id")!=result.id:
+	if standalone or needs_owner(current) or right.owner_editing or add_note.disabled or not active(i) or panel.current_result().get("id")!=result.id:
 		return
 	var text: String
 	if records.get(i,{}).get("status")=="expected_missing":
@@ -646,6 +694,10 @@ func report() -> String:
 	if not pairs and not records and not regions and observed_yaw()==null:
 		return ""
 	var lines:=PackedStringArray(["Почерк · "+entry.title])
+	if not standalone:
+		lines.append("Роль №%d · %s" % [slot,panel.label_for(panel.book.find(role.key))])
+	if shared_frame:
+		lines.append("Несколько героев. Проверьте владельца каждого признака и его сторону вручную.")
 	lines.append(angle_info.text)
 	for n in groups.size():
 		lines.append("Ориентир · "+groups[n].anchor+(" · область владельца задана" if regions.has(n) else " · без области владельца"))
@@ -696,7 +748,10 @@ func save_session(path:String):
 		return
 	if not path.to_lower().ends_with(".json"):
 		path+=".json"
-	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,Session.pack(entry.map,source_id(),target_id(),pairs,records,regions,observed_yaw())):
+	var packed:=Session.pack(entry.map,source_id(),target_id(),pairs,records,regions,observed_yaw())
+	if not standalone:
+		packed.role_scope=role_scope()
+	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,packed):
 		inform("Выберите свободное имя в доступной папке.")
 		return
 	inform("Сохранены опоры, области, ручные наблюдения и угол (если указан). Поиск можно повторить.")
@@ -708,6 +763,10 @@ func load_session(path:String):
 	if not restored:
 		inform("Нужна разметка именно этой карты и пары рисунков.")
 		return
+	if not standalone and restored.has("role_scope") and restored.role_scope!=role_scope():
+		inform("Разметка относится к другой роли, карте или заданию. Текущие точки сохранены.")
+		return
+	var unbound := shared_frame and not restored.has("role_scope")
 	cancel_scan()
 	pairs=restored.pairs
 	var changed_regions: bool=regions!=restored.regions
@@ -721,14 +780,16 @@ func load_session(path:String):
 	refresh_angle_info()
 	if changed_regions or changed_angle:
 		angular_notes.clear()
-	regions=restored.regions
+	regions={} if unbound else restored.regions
 	records=restored.records
 	for i in records.keys():
 		if not active(i) and (not visibility_allowed(i) or not Session.is_visibility(records[i].get("status")) or (records[i].status=="expected_missing" and not angle_excluded(i))):
 			records.erase(i)
 	scan.disabled=not has_active_anchors()
 	show_line(list.selected)
-	if (changed_regions or changed_angle) and not owner_note_groups.is_empty():
+	if unbound:
+		inform("Старая разметка без номера роли. Сверьте точки и видимость вручную, заново обведите владельца.")
+	elif (changed_regions or changed_angle) and not owner_note_groups.is_empty():
 		inform("Область или ракурс изменены при загрузке. Проверьте прежние замечания вручную.")
 
 func export_map(folder: String):

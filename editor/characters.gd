@@ -646,7 +646,7 @@ func pocherk_from_result(compare_mode := false):
 		if entries.is_empty():
 			message("Сначала создайте карту этого облика на другом рисунке или эталоне.")
 			return null
-		return show_map_dialog(MapReview.new(self,role,slot,item,image,entries))
+		return show_map_dialog(MapReview.new(self,role,slot,item,image,entries,false,current_job().cast.size()))
 	if item.state=="rejected":
 		message("Для карты нужен исходник без отметки об отказе.")
 		return null

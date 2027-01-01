@@ -2,6 +2,7 @@ extends RefCounted
 
 # V1 is immutable: re-exports must still reproduce the original direction.
 const Guide = preload("res://editor/guide_marks.gd")
+const Proof = preload("res://editor/ink_proof.gd")
 const Probe = preload("res://editor/ink_probe.gd")
 const ID := "ink-city-v1"
 const TITLE := "Тушь · Город и линия"
@@ -140,7 +141,7 @@ static func valid_review(item: Dictionary, job: Dictionary) -> bool:
 	var proof = item.ink_check
 	if not proof is Dictionary or not Probe.valid(proof.get("guide_probes",{})):
 		return false
-	if not Probe.valid(proof.get("probes",{})):
+	if not Probe.valid(proof.get("probes",{})) or not Proof.valid_regions(proof.get("regions",{})):
 		return false
 	var placement := Probe.ALIGN.any(func(key): return proof.get("probes",{}).has(key))
 	if (placement or proof.get("guide_probes",{})) and not job.files.any(func(f): return f.get("reference_role") == "ink_light"):

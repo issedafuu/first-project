@@ -1,9 +1,9 @@
 # Художественная постановка · T15/T16
 Текущая карточка — A01
-Сделано до ТЗ — паспорта, «Почерк» 0.2, две опоры туши, 3D-рельеф, статическая ткань, сравнение позы. У двух портретов линия глаз выше схемы на 7,4% и 10,9%. Это пробы, без приёмки.
-A01.1–2 готовы. Планы в «Сверить тушь» считают на копии в потоке, --focus ink прошёл. Пока разметка живёт только до закрытия сверки. Дальше A01.3 — сохранить области в ink_check, проверить привязку, старую серию, перенос и выпуск. Нужны ручная приёмка и Windows GUI.
+A01.1–3 завершены. «Сверить тушь → Планы», фоновый замер и сохранение в ink_check. Перестановка меняет границы 12,37 ↔ 3,09%. Проверены --focus ink и project, перенос и выпуск рисунка у окна, Studio и Player PCK в Godot 4.8 Linux headless. Подробности в docs/INK.md.
+Остановка до согласования A02. После согласования начать A02.1 с теста сдвига при неизменной геометрии. A01 не повторять. Нужны ручная приёмка и Windows GUI. Два прежних портрета с линией глаз выше схемы на 7,4% и 10,9% остаются пробами.
 Вход — python tools/context.py --art · docs/ART_PLAN.md. T12 готов, T13–T14 отложены. Подробности до ТЗ — git show 402c616:WORK_CHECKPOINT.md.
-PASS Linux headless · c630d3e5c9499c93
+PASS Linux headless · db5c0896405399fc
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 drape · Физика ткани и объём — editor/guide_marks.gd editor/drape.gd editor/relief.gd editor/ink_probe.gd editor/blocking.gd editor/blocking_render.gd editor/volume.gd editor/blocking_dialog.gd editor/brief.gd editor/characters.gd → test_relief test_drape test_volume test_ink test_blocking
 ink · Тушь и планы — editor/ink_planes.gd editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd → test_relief test_drape test_volume test_ink test_identity test_identity_generation test_identity_review test_publish

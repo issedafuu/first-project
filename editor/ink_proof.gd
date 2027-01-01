@@ -51,7 +51,8 @@ static func planes(page: Image, regions: Dictionary) -> Dictionary:
 		return result
 	var size := page.get_size()
 	for key in regions:
-		var box: Array = regions[key]
+		# Restore the same precision as the canvas after JSON round trips.
+		var box := PackedFloat32Array(regions[key])
 		var start := Vector2i(roundi(box[0]*size.x),roundi(box[1]*size.y))
 		var end := Vector2i(roundi(box[2]*size.x),roundi(box[3]*size.y))
 		if end.x-start.x >= 8 and end.y-start.y >= 8:

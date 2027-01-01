@@ -32,6 +32,11 @@ func plane_measure():
 	var normal := window_panel(false)
 	var swapped := window_panel(true)
 	assert(Proof.measure(normal) == Proof.measure(swapped))
+	# One JSON rounding step just below a half-pixel must not cut off a column.
+	var half := {"near":[0,0,.375,1]}
+	var below := {"near":[0,0,.37499999999999994,1]}
+	var odd := normal.get_region(Rect2i(0,0,380,192))
+	assert(Proof.planes(odd,half) == Proof.planes(odd,below))
 	var before := normal.get_data()
 	var a := Proof.planes(Proof.page_copy(normal),REGIONS)
 	var b := Proof.planes(Proof.page_copy(swapped),REGIONS)
@@ -128,6 +133,53 @@ func check_planes(dialog):
 	view.hide()
 	await process_frame
 	assert(dialog.regions.size() == 3 and dialog.plane_button.text.ends_with("3"))
+
+func same_regions(boxes: Dictionary, original: Dictionary) -> bool:
+	if boxes.size() != original.size():
+		return false
+	for key in original:
+		if not boxes.has(key) or PackedFloat32Array(boxes[key]) != PackedFloat32Array(original[key]):
+			return false
+	return true
+
+func check_reopen(panel, original: Dictionary):
+	var reopened = panel.inspect_ink()
+	await process_frame
+	assert(reopened.job.ink.version == 1 and same_regions(reopened.regions,original))
+	assert(reopened.controls.size() == 6 and reopened.controls[3].selected == 2)
+	var inspect = reopened.open_planes()
+	while inspect.worker.is_started():
+		await process_frame
+	assert(inspect.stats.size() == 3 and inspect.stats.focus.black > 50)
+	inspect.select_role(2)
+	inspect.clear_active()
+	inspect.hide()
+	await process_frame
+	assert(same_regions(reopened.regions,original))
+	reopened.hide()
+	await process_frame
+
+func check_release(publisher, projects, id, temp, item):
+	var art := Brief.asset(item)
+	var scene := {"start":{"text":"A","shot":{"back":art}}}
+	var out: String = publisher.publish(temp,projects,id,scene)
+	assert(not out.is_empty(),publisher.error)
+	var folder := out+"/novel"
+	assert(DirAccess.get_files_at(out).size() == Publisher.FILES.size())
+	assert(DirAccess.get_directories_at(out) == PackedStringArray(["novel"]))
+	assert(DirAccess.get_directories_at(folder) == PackedStringArray(["art"]))
+	assert(DirAccess.get_files_at(folder).size() == 2)
+	assert(DirAccess.get_files_at(folder+"/art") == PackedStringArray([art]))
+	assert(Projects.Storage.read(folder+"/story.json") == scene)
+	assert(not FileAccess.get_file_as_string(folder+"/project.json").contains("ink_check"))
+	var reader = preload("res://reader/standalone.tscn").instantiate()
+	reader.folder = folder
+	root.add_child(reader)
+	await process_frame
+	assert(reader.story and reader.picture.layers() == [art])
+	reader.mixer.reset()
+	reader.queue_free()
+	await process_frame
 
 func run():
 	measure()
@@ -315,12 +367,37 @@ func run():
 		menu.select(1)
 	dialog.controls[3].select(2)
 	dialog.controls[5].select(3)
+	var original: Dictionary = dialog.regions.duplicate(true)
 	panel.notes.text = "draft"
 	dialog.commit()
 	await process_frame
 	assert(panel.notes.text == "draft")
 	assert(is_equal_approx(Brief.new(root_dir).data.results.back().ink_check.probes["Лицо"][1][1],40.0/120))
 	assert(Brief.new(root_dir).data.results.back().ink_check.guide_probes.has("Лицо"))
+	var pending := Brief.new(root_dir)
+	var saved: Dictionary = pending.data.results.back().ink_check
+	assert(same_regions(saved.regions,original) and saved.version == 1 and saved.candidate == result)
+	assert(Proof.planes(page,saved.regions) == Proof.planes(page,original))
+	assert(saved.marks == ["ok","ok","ok","fix","ok","hidden"])
+	# Replacing one sample creates a new edition. Review stays on the job's pair.
+	panel.set_ink_sample(a,0)
+	panel.set_ink_sample(temp+"/2.png",1)
+	panel.pin_ink()
+	assert(panel.book.data.ink_active == 3)
+	await check_reopen(panel,original)
+	panel.switch_ink(1)
+	for invalid_regions in [[],{"other":[0,0,1,1]},{"near":[0,0,1,1.1]},{"focus":[0,0,0,1]},
+			{"far":[.1,.2,.3]},{"focus":[0,"0",1,1]},{"near":[0,0,NAN,1]},{"far":[0,.8,.9,.4]}]:
+		var broken: Dictionary = panel.book.data.duplicate(true)
+		broken.results.back().ink_check.regions = invalid_regions
+		assert(not Brief.valid(broken))
+	for key in ["candidate","frame","version","job"]:
+		var broken: Dictionary = panel.book.data.duplicate(true)
+		if key == "version":
+			broken.results.back().ink_check.version = 2
+		else:
+			broken.results.back().ink_check[key] = "wrong"
+		assert(not Brief.valid(broken))
 	var wrong: Dictionary = panel.book.data.duplicate(true)
 	wrong.results.back().ink_check.probes["Лицо"][0][0] = -1
 	assert(not Brief.valid(wrong))
@@ -341,9 +418,36 @@ func run():
 	assert(panel.book.confirm_ink(current,ok))
 	var loaded := Brief.new(root_dir)
 	assert(loaded.data.results.back().ink_check.marks == ok)
+	assert(not loaded.data.results.back().ink_check.has("regions"))
+	assert(not loaded.confirm_ink(current,ok,{},{},{"near":[0,0,2,1]}))
+	assert(loaded.confirm_ink(current,ok,{},{},original))
+	assert(loaded.confirm_ink(current,ok,{},{},{}))
+	assert(not Brief.new(root_dir).data.results.back().ink_check.has("regions"))
+	assert(loaded.confirm_ink(current,ok,{},{},original))
 	assert(loaded.review(current,true,""))
+	assert(not loaded.confirm_ink(current,ok))
+	var locked = preload("res://editor/ink_dialog.gd").new(panel,loaded.data.results.back())
+	panel.add_child(locked)
+	locked.popup_centered(Vector2i(992,562))
+	var frozen = locked.open_planes()
+	await process_frame
+	assert(frozen.sheet.read_only and not frozen.erase.visible)
+	drag_region(frozen.sheet,Vector2(.1,.1),Vector2(.9,.9))
+	frozen.clear_active()
+	assert(same_regions(frozen.sheet.boxes,original))
+	frozen.hide()
+	locked.hide()
+	await process_frame
+	nodes.start.shot = {"back":Brief.asset(loaded.data.results.back())}
 	var checked := projects.send(temp,"Checked",nodes,root_dir)
 	assert(not checked.is_empty() and Brief.new(checked).data.results.back().state == "accepted")
+	var received := projects.receive(checked+"/project.json")
+	assert(not received.is_empty())
+	var transferred := Brief.new(projects.folder_for(received))
+	assert(same_regions(transferred.data.results.back().ink_check.regions,original))
+	var prior: Dictionary = transferred.data.results[-2].ink_check
+	assert(same_regions(prior.regions,saved.regions) and prior.version == 1 and prior.marks == saved.marks)
+	await check_release(publisher,projects,received,temp,transferred.data.results.back())
 	var missing := Brief.new(checked)
 	assert(DirAccess.remove_absolute(missing.folder.path_join(pair[0])) == OK)
 	assert(not missing.confirm_ink(result,ok))

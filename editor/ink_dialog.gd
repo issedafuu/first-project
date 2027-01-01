@@ -89,6 +89,7 @@ func _init(owner_panel, candidate: Dictionary):
 			label.text = "—"
 		return
 	frame = pictures[1]
+	regions = entry.get("ink_check",{}).get("regions",{}).duplicate(true)
 	probes = entry.get("ink_check",{}).get("probes",{}).duplicate(true)
 	guide_probes = entry.get("ink_check",{}).get("guide_probes",{}).duplicate(true)
 	measure_button = add_button("Свет и поза · %d" % probes.size(),true,"probe")
@@ -149,7 +150,7 @@ func _exit_tree():
 func commit():
 	if entry.state == "pending":
 		var marks := controls.map(func(menu): return Ink.VALUES[menu.selected])
-		if not panel.book.confirm_ink(entry.id,marks,probes,guide_probes):
+		if not panel.book.confirm_ink(entry.id,marks,probes,guide_probes,regions):
 			error.text = panel.book.error
 			return
 		panel.fill_results()

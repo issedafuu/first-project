@@ -629,8 +629,11 @@ func ink_intact(job: Dictionary, item: Dictionary) -> bool:
 			return false
 	return true
 
-func confirm_ink(id: String, marks: Array, probes := {}, guide_probes := {}) -> bool:
+func confirm_ink(id: String, marks: Array, probes := {}, guide_probes := {}, regions := {}) -> bool:
 	error = "Укажите решение для каждого пункта"
+	if not Ink.Proof.valid_regions(regions):
+		error = "Проверьте границы выбранных участков"
+		return false
 	if not Ink.valid_marks(marks) or not Ink.Probe.valid(probes) or not Ink.Probe.valid(guide_probes):
 		return false
 	var next := data.duplicate(true)
@@ -643,6 +646,8 @@ func confirm_ink(id: String, marks: Array, probes := {}, guide_probes := {}) -> 
 			error = "Нет точной копии кадра или образцов туши"
 			return false
 		item.ink_check = {"candidate":id,"frame":item.file,"job":job.id,"version":job.ink.version,"marks":marks.duplicate(),"probes":probes.duplicate(true),"guide_probes":guide_probes.duplicate(true)}
+		if regions:
+			item.ink_check.regions = regions.duplicate(true)
 		return save(next)
 	return false
 

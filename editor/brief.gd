@@ -339,6 +339,11 @@ func build(project: String, scene: String, goal: String, cast: Array, extras := 
 				if not figure is Dictionary or not figure.get("color") is String or not figure.get("key") is String:
 					error = "Проверьте метки 3D-постановки"
 					return {}
+				if figure.has("fabric"):
+					if not preload("res://editor/blocking.gd").valid_fabric(figure.fabric):
+						error = "Обновите модель ткани на площадке"
+						return {}
+					lines.append(figure.color+" — "+preload("res://editor/drape.gd").note(figure.fabric))
 				if not figure.key:
 					lines.append(figure.color+" — фигура без привязки к портрету.")
 					continue

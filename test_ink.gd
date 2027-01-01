@@ -147,6 +147,12 @@ func run():
 	var stage = panel.open_blocking()
 	stage.apply_set(1)
 	stage.set_key(0)
+	stage.set_fabric(2)
+	stage.sliders.ease.value = 3.25
+	stage.set_fabric(1)
+	stage.display_mode(4)
+	assert(stage.state.actors[0].fabric.ease == 3.25)
+	stage.set_key(0)
 	assert(stage.volume_mode.selected==1 and stage.state.view.azimuth==162)
 	stage.send()
 	await process_frame
@@ -154,6 +160,8 @@ func run():
 	panel.goal.text = "Кадр"
 	panel.export_task(temp)
 	assert(panel.current_job().ink.plan == 2)
+	assert(panel.current_job().prompt.contains("Поплин") and panel.current_job().prompt.contains("3.25 см"))
+	assert(Brief.new(root_dir).data.stages.start.actors[0].fabric.material == 1)
 	assert(panel.current_job().files[2].reference_role == "ink_light")
 	assert(panel.current_job().prompt.contains(Brief.Ink.light_note(panel.current_job().files[2].name)))
 	panel.submit(temp+"/3.png")

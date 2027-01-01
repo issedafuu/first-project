@@ -4,7 +4,7 @@ extends "res://editor/blocking_render.gd"
 # share the exact same intersections, including ellipsoid normals and clipping.
 const Renderer = preload("res://editor/blocking_render.gd")
 const NAMES := ["Небо","Пол","Стена / окно","Дальний город","Предмет","Одежда","Лицо / кожа","Глаза"]
-const MODES := ["Постановка","Тон и тени","Глубина","Нормали"]
+const MODES := ["Постановка","Тон и тени","Глубина","Нормали","Натяжение ткани"]
 const LIGHTS := ["Город за окном","Свет сбоку","Высокий свет"]
 const KEYS := [[162,24,1.30],[-62,32,1.1],[30,72,1.25]]
 var shadow := PackedByteArray()
@@ -34,7 +34,7 @@ func study(state: Dictionary, size: int, mode: int) -> Image:
 		source = Renderer.new()
 		source.geometric = true
 		source.depth_only = true
-		source.render(stage,clampi(size,320,960))
+		source.render(stage,clampi(size,320,960),panels)
 		relative = source.camera*camera.inverse()
 		bias = span/source.height
 		# Wide fallback for the floor and walls outside the facial map.
@@ -43,7 +43,7 @@ func study(state: Dictionary, size: int, mode: int) -> Image:
 		room = Renderer.new()
 		room.depth_only = true
 		room.geometric = true
-		room.render(stage,clampi(size,384,960))
+		room.render(stage,clampi(size,384,960),panels)
 		room_relative = room.camera*camera.inverse()
 		room_bias = 30.0/room.height
 	near_limit = 1e6
@@ -61,6 +61,13 @@ func study(state: Dictionary, size: int, mode: int) -> Image:
 		var kind := surfaces[i]
 		if kind == Surface.SKY:
 			image.set_pixel(x,y,Color.WHITE if mode == 1 else Color.BLACK)
+			continue
+		if mode == 4:
+			var strain := strain_buffer[i]
+			var color := Color("39414b")
+			if strain != -10.0:
+				color = Color("efe8d9").lerp(Color("cf4022") if strain > 0 else Color("2852ad"),clampf(absf(strain)*4,0,1))
+			image.set_pixel(x,y,color)
 			continue
 		if mode == 3:
 			var n := camera.basis*normal
@@ -113,12 +120,16 @@ static func occlusion(source: Renderer, point: Vector3, bias: float) -> int:
 func outline(a: int,b: int) -> bool:
 	return surfaces[a] != surfaces[b] or absf(depth[a]-depth[b]) > maxf(.015,depth[a]*.025) or normals_buffer[a].dot(normals_buffer[b]) < .58
 
-func inspect(point: Vector2i) -> String:
+func inspect(point: Vector2i, tension := false) -> String:
 	if not Rect2i(0,0,width,height).has_point(point):
 		return ""
 	var i := point.y*width+point.x
 	var kind := surfaces[i]
 	if kind == Surface.SKY:
 		return NAMES[kind]
+	if tension:
+		if strain_buffer[i] == -10.0:
+			return NAMES[kind]+" · вне сетки ткани"
+		return "Ткань · вдоль кроя %+.1f%% · синий — сжатие, красный — растяжение" % (strain_buffer[i]*100)
 	var label: String = ["Свет","Собственная тень","Падающая тень","Вне карты"][shadow[i]]
 	return "%s · глубина %.2f м · %s · угол %.0f°" % [NAMES[kind],depth[i],label,rad_to_deg(normals_buffer[i].angle_to(light))]

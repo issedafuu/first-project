@@ -767,7 +767,10 @@ func receive_stage(ref: Dictionary, state: Dictionary):
 	ref.figures = []
 	for a in state.actors:
 		var color: String = model.COLORS[int(a.color)]
-		ref.figures.append({"color":color,"key":a.key})
+		var figure := {"color":color,"key":a.key}
+		if a.has("fabric"):
+			figure.fabric = a.fabric.duplicate(true)
+		ref.figures.append(figure)
 		if not a.key or cast.any(func(role): return role.key == a.key):
 			continue
 		var look: Dictionary = book.find(a.key)

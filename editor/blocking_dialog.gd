@@ -27,6 +27,7 @@ var pending := false
 var settle := Timer.new()
 var worker := Thread.new()
 const Volume = preload("res://editor/volume.gd")
+var fabrics := OptionButton.new()
 var volume_mode := OptionButton.new()
 var sample: Volume
 
@@ -100,6 +101,15 @@ func _init(parent):
 		control(face,key,Model.FACE[key])
 	panel.host.action(face,"Взять форму этого облика",reuse_face)
 	panel.host.action(face,"Сбросить форму",reset_face)
+	var fabric = page(tabs,"Ткань")
+	options(fabric,fabrics,Model.FABRICS)
+	fabrics.item_selected.connect(set_fabric)
+	for key in Model.CUT:
+		control(fabric,key,Model.CUT[key])
+	panel.host.action(fabric,"Показать натяжение",display_mode.bind(4))
+	panel.host.action(fabric,"Вернуться к свету",display_mode.bind(1))
+	var fabric_hint: Label = panel.host.label_at(fabric,"Синий — сжатие, красный — растяжение вдоль кроя. Серый — вне сетки. Наведите мышь для замера. Расчёт для верха с длинными рукавами.")
+	fabric_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var camera = page(tabs,"Камера")
 	var light = page(tabs,"Свет")
 	for key in Model.VIEW:
@@ -170,7 +180,14 @@ func sync():
 	palette.select(current.color)
 	poses.select(current.pose)
 	sliders.stride.editable = current.pose != 2
+	fabrics.select(current.get("fabric",{}).get("material",0))
 	for key in sliders:
+		if key in Model.CUT:
+			var parameter = current.get("fabric",{}).get(key,Model.CUT[key][4])
+			sliders[key].editable = current.has("fabric")
+			sliders[key].set_value_no_signal(parameter)
+			numbers[key].text = str(snappedf(parameter,.01))
+			continue
 		var value = Model.face_value(current,key) if key in Model.FACE else (state.view[key] if key in Model.VIEW else current[key])
 		sliders[key].set_value_no_signal(value)
 		numbers[key].text = str(snappedf(value,0.01))
@@ -178,6 +195,10 @@ func sync():
 
 func change(value: float, key: String):
 	var target: Dictionary = state.view if key in Model.VIEW else state.actors[selected]
+	if key in Model.CUT:
+		if not target.has("fabric"):
+			return
+		target = target.fabric
 	if key in Model.FACE:
 		target = target.get_or_add("face",Model.defaults(Model.FACE))
 	target[key] = value
@@ -189,6 +210,20 @@ func change(value: float, key: String):
 		sync()
 		return
 	numbers[key].text = str(snappedf(value,0.01))
+	request_preview()
+
+func set_fabric(i: int):
+	var actor: Dictionary = state.actors[selected]
+	if i == 0:
+		actor.erase("fabric")
+	else:
+		actor.get_or_add("fabric",Model.fabric_settings(i)).material = i
+	if volume_mode.selected == 4 and i == 0:
+		volume_mode.select(1)
+	sync()
+
+func display_mode(i: int):
+	volume_mode.select(i)
 	request_preview()
 
 func set_key(i: int):
@@ -203,7 +238,7 @@ func orbit(event):
 		var factor := minf(preview.size.x/dims.x,preview.size.y/dims.y)
 		if factor > 0:
 			var point: Vector2 = (event.position-preview.size*.5)/factor+dims*.5
-			message(sample.inspect(Vector2i(point.floor())))
+			message(sample.inspect(Vector2i(point.floor()),volume_mode.selected == 4))
 		return
 	var view: Dictionary = state.view
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
@@ -388,7 +423,7 @@ static func draw_preview(snapshot: Dictionary, size_px: int, display: int) -> Di
 		return {"image":Renderer.new().render(snapshot,size_px)}
 	var volume := Volume.new()
 	var image := volume.study(snapshot,size_px,display)
-	return {"image":image,"sample":volume if display == 1 else null}
+	return {"image":image,"sample":volume if display in [1,4] else null}
 
 func install(result: Dictionary):
 	if pending:

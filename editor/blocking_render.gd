@@ -22,10 +22,20 @@ var geometric := false
 var normals_buffer := PackedVector3Array()
 var surfaces := PackedByteArray()
 var surface := Surface.SKY
+var smooth_facet := false
+var na := Vector3.ZERO
+var nb := Vector3.ZERO
+var nc := Vector3.ZERO
 var plane_normal := Vector3.ZERO
+const Drape = preload("res://editor/drape.gd")
+var panels := {}
+var strain_buffer := PackedFloat32Array()
+var strain_value := -10.0
 var local := Transform3D.IDENTITY
 
-func render(state: Dictionary, size := 640) -> Image:
+func render(state: Dictionary, size := 640, shared := {}) -> Image:
+	panels = shared
+	strain_value = -10.0
 	width = size
 	height = roundi(size*9.0/16.0)
 	var view: Dictionary = state.view
@@ -43,6 +53,8 @@ func render(state: Dictionary, size := 640) -> Image:
 		normals_buffer.fill(Vector3.ZERO)
 		surfaces.resize(width*height)
 		surfaces.fill(Surface.SKY)
+		strain_buffer.resize(depth.size())
+		strain_buffer.fill(-10.0)
 	local = Transform3D.IDENTITY
 	for y in height:
 		var col := Color("242e40").lerp(Color("8795a2"),float(y)/height)
@@ -51,6 +63,11 @@ func render(state: Dictionary, size := 640) -> Image:
 	for actor in state.actors:
 		local = Transform3D(Basis(Vector3.UP,deg_to_rad(actor.turn)).scaled(Vector3.ONE*(actor.height/1.78)),Vector3(actor.x,0,actor.z))
 		figure(actor)
+		if actor.has("fabric"):
+			if not panels.has(actor.color):
+				panels[actor.color] = Drape.solve(actor)
+			for panel in panels[actor.color]:
+				clothing(panel,Color(PALETTE[int(actor.color)]))
 	return image
 
 func shade(col: Color, normal: Vector3) -> Color:
@@ -96,6 +113,7 @@ func ellipsoid(center: Vector3, radii: Vector3, color: Color, basis := Basis.IDE
 					if capture:
 						normals_buffer[offset+x] = normal
 						surfaces[offset+x] = surface
+						strain_buffer[offset+x] = -10.0
 			ray += dx
 
 func project(p: Vector3) -> Vector3:
@@ -124,11 +142,18 @@ func triangle(a: Vector3,b: Vector3,c: Vector3,col: Color):
 				var distance := 1.0/maxf(0.000001,a.z+s*u.z+t*v.z)
 				if distance < depth[idx]:
 					depth[idx] = distance
-					if not depth_only:
+					var normal := plane_normal
+					if smooth_facet:
+						normal = (na*((1-s-t)*a.z)+nb*(s*b.z)+nc*(t*c.z)).normalized()
+						if normal.is_zero_approx():
+							normal = plane_normal
+						image.set_pixel(x,y,shade(col,normal))
+					elif not depth_only:
 						image.set_pixel(x,y,col)
 					if capture:
-						normals_buffer[idx] = plane_normal
+						normals_buffer[idx] = normal
 						surfaces[idx] = surface
+						strain_buffer[idx] = strain_value
 			idx += 1
 			s += ds
 			t += dt
@@ -239,15 +264,68 @@ func figure(a: Dictionary):
 		ellipsoid(knee,Vector3.ONE*0.068,joint)
 		limb(knee,foot,0.067,col)
 		ellipsoid(foot+Vector3(0,-0.042,0.074),Vector3(0.063,0.058,0.145),joint)
-		var shoulder := hip+trunk*Vector3(sign_side*0.207,0.46,0)
-		var prefix := "l" if sign_side==1 else "r"
-		var upper := trunk*Basis(Vector3.BACK,sign_side*deg_to_rad(a[prefix+"a"]))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"s"]))
-		var lower := upper*Basis(Vector3.UP,-sign_side*deg_to_rad(81 if a.pose == 4 else 9))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"e"]))
-		var elbow := shoulder-upper.y*0.302
-		var wrist := elbow-lower.y*0.26
-		ellipsoid(shoulder,Vector3.ONE*0.076,col)
+		var arm := Drape.arm(a,sign_side)
+		var shoulder: Vector3 = arm.root
+		var elbow: Vector3 = arm.joint
+		var wrist: Vector3 = arm.end
+		var lower: Basis = arm.lower
+		var cap := .076
+		if a.has("fabric"):
+			cap = .081+float(Drape.MATERIALS[int(a.fabric.material)-1][4])+a.fabric.ease*.0065
+		ellipsoid(shoulder,Vector3.ONE*cap,col)
 		limb(shoulder,elbow,0.066,col)
 		ellipsoid(elbow,Vector3.ONE*0.052,joint)
 		limb(elbow,wrist,0.054,col)
 		surface = Surface.SKIN
 		ellipsoid(wrist-lower.y*0.058,Vector3(0.041,0.088,0.036),col,lower)
+
+# All passes, including the two shadow passes, rasterize the same settled
+# triangles. Recompute just the projection, never the simulation, per pass.
+func clothing(panel: Drape, col: Color):
+	surface = Surface.CLOTH
+	var tr := camera*local
+	var view := PackedVector3Array()
+	for p in panel.points:
+		view.append(tr*p)
+	var normals := PackedVector3Array()
+	normals.resize(view.size())
+	if not depth_only:
+		for i in view.size():
+			var before := i-1 if i%panel.sides else i+panel.sides-1
+			var after := i+1 if (i+1)%panel.sides else i+1-panel.sides
+			var up := i-panel.sides if i >= panel.sides else i
+			var down := i+panel.sides if i < panel.rows*panel.sides else i
+			normals[i] = (view[after]-view[before]).cross(view[down]-view[up]).normalized()
+	for i in panel.rows*panel.sides:
+		var j := i+1 if (i+1)%panel.sides else i+1-panel.sides
+		var k := i+panel.sides
+		var l := j+panel.sides
+		strain_value = .5*(panel.strain[i]+panel.strain[j])
+		var dye := col.darkened(.22) if i/panel.sides == panel.rows-1 else col
+		facet(view[i],view[j],view[k],dye,normals[i],normals[j],normals[k])
+		facet(view[j],view[l],view[k],dye,normals[j],normals[l],normals[k])
+	strain_value = -10.0
+
+func facet(a: Vector3,b: Vector3,c: Vector3,col: Color,n1: Vector3,n2: Vector3,n3: Vector3):
+	if minf(a.z,minf(b.z,c.z)) >= -NEAR:
+		return
+	if not depth_only:
+		var n := (b-a).cross(c-a).normalized()
+		if n.is_zero_approx():
+			return
+		plane_normal = camera.basis.transposed()*(n if n.dot(a) <= 0 else -n)
+	if maxf(a.z,maxf(b.z,c.z)) < -NEAR:
+		if not depth_only:
+			smooth_facet = true
+			na = soften(n1)
+			nb = soften(n2)
+			nc = soften(n3)
+		triangle(project(a),project(b),project(c),col)
+		smooth_facet = false
+	else:
+		face([a,b,c],shade(col,plane_normal))
+
+# Smooth light around tubes without smoothing away hard fold reversals.
+func soften(n: Vector3) -> Vector3:
+	var d := camera.basis.transposed()*n
+	return plane_normal.lerp(d,.86).normalized() if d.dot(plane_normal) > .40 else plane_normal

@@ -46,6 +46,20 @@ const FACE = {
 	"nose_projection":["Выступ носа",0.8,1.25,0.01,1.0]
 }
 
+const FABRICS := ["Без ткани","Поплин","Трикотаж","Плотное сукно"]
+const CUT := {
+	"ease":["Свобода, см",0,6,.25,2.5],
+	"length":["Напуск у манжеты, см",0,9,.5,4],
+	"wind":["Ветер вдоль плеч",-1,1,.05,0]
+}
+static func fabric_settings(material: int) -> Dictionary:
+	var f := defaults(CUT)
+	f.material = material
+	return f
+
+static func valid_fabric(f) -> bool:
+	return fields(f,CUT) and f.size() == CUT.size()+1 and option(f.get("material"),FABRICS.size()) and f.material > 0
+
 static func face_value(a: Dictionary, key: String) -> float:
 	return float(a.get("face",{}).get(key,FACE[key][4]))
 
@@ -139,6 +153,8 @@ static func valid(state, links: Dictionary) -> bool:
 		if not fields(a,BODY) or not option(a.get("pose"),POSES.size()) or not option(a.get("color"),COLORS.size()):
 			return false
 		if a.has("face") and (not fields(a.face,FACE) or a.face.size() != FACE.size()):
+			return false
+		if a.has("fabric") and not valid_fabric(a.fabric):
 			return false
 		if colors.has(int(a.color)):
 			return false

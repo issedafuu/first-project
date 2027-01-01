@@ -488,12 +488,21 @@ func measurement(i:int) -> Dictionary:
 	if not active(i) or not pairs.has(group_id(i)) or not records.get(i,{}).has("points"):
 		return {}
 	var n:=group_id(i)
-	return P.compare(groups[n].base,pairs[n],entry.map.guides[i].points,records[i].points)
+	return P.diagnostic(groups[n].base,pairs[n],entry.map.guides[i].points,records[i].points,source.get_size(),target.get_size())
+
+func framing_text(m:Dictionary) -> String:
+	if not m.framing:
+		return "Разные форматы · положение в кадре не сравнивается"
+	var shift: Array = m.framing.offset_pct
+	return "Центр опоры в кадре X %+.1f%% · Y %+.1f%% · масштаб ×%.2f" % [shift[0],shift[1],m.framing.scale]
 
 func measure_text(m:Dictionary) -> String:
-	var info:="%.3f → %.3f (%+.1f %%) · сдвиг центра в %% опоры (%+.1f, %+.1f)" % [m.before,m.after,m.change,m.offset[0],m.offset[1]]
-	if m.range_1px[0]<=0 and m.range_1px[1]>=0:
-		info+=" · разница в пределах разметки ±1 пикс."
+	if not m.independent:
+		return "Мера совпадает с опорой. Для проверки пропорции выберите другую опору."
+	var info:="Размер %.3f → %.3f (%+.1f%%)" % [m.before,m.after,m.change]
+	if not m.size_resolved:
+		info+=" · в пределах ±1 пикс."
+	info+=" · центр относительно опоры (%+.1f%%, %+.1f%%)" % [m.offset[0],m.offset[1]]
 	return info
 
 func describe(i: int):
@@ -521,7 +530,10 @@ func describe(i: int):
 		inform(label+" · "+measure_text(m))
 		add_note.disabled=standalone or result.state!="pending" or records[i].status!="manual"
 		add_note.tooltip_text="Для замечания поставьте или уточните точки вручную."
-		status.text+=" · пунктир прогнозирует положение, жёлтый показывает результат"
+		status.text+=" · "+framing_text(m)
+		status.tooltip_text=status.text+" · X вправо, Y вниз. Пунктир показывает прогноз. Другая обрезка тоже сдвигает опору."
+		if not m.independent:
+			add_note.disabled=true
 
 func manual():
 	if right.owner_editing or not active(list.selected) or not anchors or right.read_only:
@@ -644,7 +656,7 @@ func report() -> String:
 			if active(i) and records.get(i,{}).has("points"):
 				var m:=measurement(i)
 				if not m.is_empty():
-					info+=" · "+measure_text(m)
+					info+=" · "+framing_text(m)+" · "+measure_text(m)
 			lines.append(info)
 	return "\n".join(lines)
 

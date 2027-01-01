@@ -91,8 +91,6 @@ static func run(args: PackedStringArray) -> Dictionary:
 			else:
 				match_info={"status":"incompatible_angle"}
 			match_info.angle_compatibility="incompatible"
-		elif match_info.get("status")=="manual":
-			match_info.measurement=P.compare(groups[n].base,pairs[n],line.points,match_info.points)
 		elif Session.is_visibility(match_info.get("status","")):
 			# The reviewer chose a visibility state, so no search or geometry.
 			# An expected absence comes from the human, not a weak match.
@@ -101,6 +99,8 @@ static func run(args: PackedStringArray) -> Dictionary:
 				match_info.advice="Restore only if intended and visible at this angle; check wardrobe and framing."
 		elif not match_info:
 			match_info=P.search(source,target,groups[n].base,pairs[n],line,owner_regions.get(n,[])) if pairs.has(n) else {"status":"anchors"}
+		if match_info.has("points"):
+			match_info.measurement=P.diagnostic(groups[n].base,pairs[n],line.points,match_info.points,source.get_size(),target.get_size())
 		match_info.name=line.name
 		match_info.kind=line.kind
 		match_info.anchor=groups[n].anchor

@@ -18,7 +18,27 @@ static func stamp(img: Image, center: Vector2i, radius: int):
 static func sample() -> Dictionary:
 	return {"version":1,"size":[320,256],"anchor":"Окно","base":[[80,80],[180,80]],"guides":[{"kind":"Окружение","piece":0,"points":[[105,155],[145,155]],"name":"Вывеска"}]}
 
+func check_geometry():
+	var dims := Vector2i(400,300)
+	var jaw := [[100,150],[260,150]]
+	var eyes := [[140,90],[220,90]]
+	var moved := [[120,120],[280,120]]
+	var translation := P.diagnostic(jaw,moved,eyes,[[160,60],[240,60]],dims,dims)
+	assert(P.pair(translation.framing.offset_pct).is_equal_approx(Vector2(5,-10)))
+	assert(is_zero_approx(translation.change) and not translation.size_resolved)
+	assert(P.pair(translation.offset).length()<.001)
+	var wider := P.diagnostic(jaw,jaw,eyes,[[130,90],[230,90]],dims,dims)
+	assert(wider.framing.offset_pct==[0.0,0.0] and wider.size_resolved)
+	assert(is_equal_approx(wider.change,25) and P.pair(wider.offset).length()<.001)
+	var local := P.diagnostic(jaw,jaw,eyes,[[150,90],[230,90]],dims,dims)
+	assert(not local.size_resolved and is_equal_approx(local.offset[0],6.25))
+	assert(not P.independent(jaw,[[260,150],[100,150]]))
+	var scaled := P.diagnostic(jaw,[[200,300],[520,300]],eyes,[[280,180],[440,180]],dims,dims*2)
+	assert(scaled.framing.scale==1 and scaled.framing.offset_pct==[0.0,0.0] and not scaled.size_resolved)
+	assert(P.framing(jaw,moved,dims,Vector2i(400,400)).is_empty())
+
 func _initialize():
+	check_geometry()
 	var map:=sample()
 	var source:=canvas()
 	stamp(source,Vector2i(125,155),20)

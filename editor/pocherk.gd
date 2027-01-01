@@ -172,6 +172,28 @@ static func project(base: Array, target: Array, points: Array) -> Array:
 	var tr := basis(target)*basis(base).affine_inverse()
 	return [coordinates(tr*pair(points[0])),coordinates(tr*pair(points[1]))]
 
+# The anchor center is a framing observation. Local ratios are independent
+# of this translation. Don't infer a camera move across different crops.
+static func framing(base: Array, target: Array, source_size: Vector2i, target_size: Vector2i) -> Dictionary:
+	var a := Vector2(source_size)
+	var b := Vector2(target_size)
+	if minf(minf(a.x,a.y),minf(b.x,b.y)) <= 0 or absf(a.aspect()/b.aspect()-1.0) > .01:
+		return {}
+	var shift := midpoint(target)/b-midpoint(base)/a
+	return {"offset_pct":coordinates(shift*100.0),"scale":distance(target)*a.y/(distance(base)*b.y)}
+
+static func independent(base: Array, measure: Array) -> bool:
+	# Two identical endpoints, in either order, force a constant ratio.
+	return not (pair(base[0]).is_equal_approx(pair(measure[0])) and pair(base[1]).is_equal_approx(pair(measure[1]))) \
+		and not (pair(base[0]).is_equal_approx(pair(measure[1])) and pair(base[1]).is_equal_approx(pair(measure[0])))
+
+static func diagnostic(base: Array, target: Array, points: Array, found: Array, source_size: Vector2i, target_size: Vector2i) -> Dictionary:
+	var m := compare(base,target,points,found)
+	m.framing = framing(base,target,source_size,target_size)
+	m.independent = independent(base,points)
+	m.size_resolved = m.independent and (m.range_1px[0] > 0 or m.range_1px[1] < 0)
+	return m
+
 static func compare(base: Array, target: Array, points: Array, found: Array) -> Dictionary:
 	var ref := distance(base)
 	var now := distance(target)

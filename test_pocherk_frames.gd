@@ -118,6 +118,7 @@ func run():
 	d.save_session(temp+"/manual")
 	var manual:=temp+"/manual.json"
 	assert(d.measurement(1).change==0 and d.report().contains("±1"))
+	assert(d.report().contains("Центр опоры в кадре") and d.report().contains("центр относительно опоры"))
 	check_session(manual,map)
 	d.clear_anchors()
 	d.load_session(manual)

@@ -5,7 +5,7 @@ const Maps = preload("res://editor/pocherk_book.gd")
 const Canvas = preload("res://editor/face_canvas.gd")
 const Store = preload("res://storage.gd")
 const Session = preload("res://editor/pocherk_session.gd")
-const STATUS = {"displaced":"Совпадение далеко от прогноза","occluded":"Не видно","unverified":"Нет обратного совпадения","inconsistent":"Обратный поиск не совпал","section":"По краям","outside":"За границами кадра","size":"Нужна ручная сверка размера","texture":"Нет контрастного образца","weak":"Слабое совпадение","ambiguous":"Несколько совпадений","limit":"На границе поиска","anchors":"Проверьте опоры","hidden":"Другой комплект или вещь скрыта","suggested":"Подсказка","manual":"Вручную"}
+const STATUS = {"outside_owner":"За пределами области владельца","displaced":"Совпадение далеко от прогноза","occluded":"Не видно","unverified":"Нет обратного совпадения","inconsistent":"Обратный поиск не совпал","section":"По краям","outside":"За границами кадра","size":"Нужна ручная сверка размера","texture":"Нет контрастного образца","weak":"Слабое совпадение","ambiguous":"Несколько совпадений","limit":"На границе поиска","anchors":"Проверьте опоры","hidden":"Другой комплект или вещь скрыта","suggested":"Подсказка","manual":"Вручную"}
 var panel
 var standalone := false
 var role: Dictionary
@@ -35,6 +35,12 @@ var angle_info: Label
 var observed_known: CheckBox
 var observed_angle: SpinBox
 var angular_notes := []
+var regions := {}
+var owner_button: Button
+var owner_apply: Button
+var owner_cancel: Button
+var owner_clear: Button
+var owner_note_groups := {}
 
 func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image, entries: Array, independent := false):
 	standalone=independent
@@ -101,6 +107,12 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 			observed_angle.editable=on
 			angle_changed())
 		observed_angle.value_changed.connect(func(_value): angle_changed())
+	var owner_row = panel.line(body)
+	owner_button=panel.host.action(owner_row,"Область опоры…",begin_region)
+	owner_button.tooltip_text="Ограничьте поиск выделенной частью нужного героя на втором рисунке. Область не устанавливается автоматически."
+	owner_apply=panel.host.action(owner_row,"Применить",apply_region)
+	owner_cancel=panel.host.action(owner_row,"Отмена",cancel_region)
+	owner_clear=panel.host.action(owner_row,"Очистить область",clear_region)
 	var row = panel.line(body)
 	row.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	for canvas in [left,right]:
@@ -109,6 +121,7 @@ func _init(parent, who: Dictionary, number: int, item: Dictionary, image: Image,
 	left.read_only=true
 	right.show_image(target,[])
 	right.changed.connect(marked)
+	right.owner_changed.connect(region_drafted)
 	var controls = panel.line(body)
 	panel.menu(controls,list)
 	list.item_selected.connect(show_line)
@@ -139,7 +152,11 @@ func select_map(index: int):
 	list.clear()
 	group_picker.clear()
 	groups=P.frames(entry.map)
+	angular_notes.clear()
 	pairs={}
+	regions={}
+	right.end_owner_edit()
+	right.set_owner_region([])
 	anchors=[]
 	records={}
 	source=null
@@ -151,6 +168,7 @@ func select_map(index: int):
 	right.read_only=true
 	right.queue_redraw()
 	scan.disabled=true
+	update_region_controls()
 	if standalone:
 		source=panel.original_image
 	elif Maps.intact(panel.book,entry):
@@ -173,6 +191,78 @@ func select_map(index: int):
 			first=i
 			break
 	show_line(first)
+
+
+func update_region_controls():
+	var editing: bool=right.owner_editing
+	owner_button.visible=not editing
+	owner_button.disabled=source==null
+	owner_button.text="Область опоры ✓" if regions.has(current) else "Область опоры…"
+	owner_apply.visible=editing
+	owner_apply.disabled=not editing or not P.valid_region(right.owner_draft,target.get_size())
+	owner_cancel.visible=editing
+	owner_clear.visible=editing or regions.has(current)
+	owner_clear.text="Сброс контура" if editing else "Очистить область"
+
+func region_drafted():
+	update_region_controls()
+
+func begin_region():
+	if not source or right.owner_editing:
+		return
+	cancel_scan()
+	right.begin_owner_edit()
+	scan.disabled=true
+	add_note.disabled=true
+	update_region_controls()
+	inform("Справа обведите 3–8 вершинами выпуклую область нужного героя. Не включайте соседнего героя или перекрывающие предметы.")
+
+func cancel_region():
+	right.end_owner_edit()
+	scan.disabled=not has_active_anchors()
+	show_line(list.selected)
+
+func apply_region():
+	if not right.owner_editing or not P.valid_region(right.owner_draft,target.get_size()):
+		inform("Нужен выпуклый многоугольник из 3–8 разных точек в пределах рисунка.")
+		return
+	var polygon: Array=right.owner_draft.duplicate(true)
+	right.end_owner_edit()
+	set_region(polygon)
+
+func clear_region():
+	if not source:
+		return
+	if right.owner_editing:
+		right.clear_owner_draft()
+	else:
+		set_region([])
+
+func set_region(polygon: Array):
+	if not source or (not polygon.is_empty() and not P.valid_region(polygon,target.get_size())):
+		return
+	var previous: Array=regions.get(current,[])
+	if previous==polygon:
+		show_line(list.selected)
+		return
+	if polygon.is_empty():
+		regions.erase(current)
+	else:
+		regions[current]=polygon.duplicate(true)
+	if pairs.has(current) and not P.region_segment(polygon,pairs[current]):
+		pairs.erase(current)
+	for i in list.item_count:
+		if group_id(i)==current and records.get(i,{}).get("status")!="occluded":
+			records.erase(i)
+	cancel_scan()
+	# Prior generated recommendations may refer to a now-excluded region.
+	# Keep author text and prevent subsequent angular rollback of stale snapshots.
+	angular_notes.clear()
+	show_line(list.selected)
+	if owner_note_groups.has(current):
+		inform("Область изменена. Проверьте прежние замечания по этой опоре вручную; текст не изменён.")
+	else:
+		inform("Область изменена. Измерения этой опоры сброшены; повторите поиск.")
 
 func select_group(index: int):
 	var first: int = -1
@@ -255,12 +345,16 @@ func clear_anchors():
 	show_line(list.selected)
 
 func marked():
-	if not source:
+	if not source or right.owner_editing:
 		return
 	if anchors.is_empty():
 		if right.marks.size()==2:
 			if not P.segment(right.marks,target.get_size(),12.0):
 				inform("Раздвиньте точки ориентира минимум на 12 пикселей.")
+				return
+			if not P.region_segment(regions.get(current,[]),right.marks):
+				show_line(list.selected)
+				inform("Обе точки опоры должны лежать в отмеченной области владельца.")
 				return
 			cancel_scan()
 			pairs[current]=right.marks.duplicate(true)
@@ -272,6 +366,11 @@ func marked():
 		return
 	cancel_scan()
 	if right.marks.size()==4 and P.segment(right.marks.slice(2),target.get_size()):
+		if not P.region_segment(regions.get(current,[]),right.marks.slice(2)):
+			records.erase(i)
+			show_line(i)
+			inform("Края детали должны лежать в области владельца.")
+			return
 		records[i]={"status":"manual","points":right.marks.slice(2).duplicate(true)}
 	else:
 		records.erase(i)
@@ -292,13 +391,19 @@ func refresh_labels():
 	for i in list.item_count:
 		list.set_item_text(i,entry.map.guides[i].name+" · "+line_status(i))
 	for n in groups.size():
-		group_picker.set_item_text(n,("✓ " if pairs.has(n) else "○ ")+groups[n].anchor)
+		group_picker.set_item_text(n,("✓ " if pairs.has(n) else "○ ")+groups[n].anchor+(" · область" if regions.has(n) else ""))
 
 func show_line(i: int):
 	if not source or i<0:
 		return
 	list.select(i)
 	current=group_id(i)
+	var cancelled_edit: bool=right.owner_editing
+	right.end_owner_edit()
+	if cancelled_edit:
+		scan.disabled=not has_active_anchors()
+	right.set_owner_region(regions.get(current,[]))
+	update_region_controls()
 	group_picker.select(current)
 	anchors=pairs.get(current,[])
 	var line: Dictionary = entry.map.guides[i]
@@ -356,7 +461,7 @@ func describe(i: int):
 		status.text+=" · пунктир прогнозирует положение, жёлтый показывает результат"
 
 func manual():
-	if not active(list.selected) or not anchors or right.read_only:
+	if right.owner_editing or not active(list.selected) or not anchors or right.read_only:
 		return
 	cancel_scan()
 	records.erase(list.selected)
@@ -364,7 +469,7 @@ func manual():
 
 func toggle_hidden():
 	var i:=list.selected
-	if not active(i):
+	if right.owner_editing or not active(i):
 		return
 	cancel_scan()
 	if records.get(i,{}).get("status")=="occluded":
@@ -378,7 +483,7 @@ func _exit_tree():
 		worker.wait_to_finish()
 
 func scan_all():
-	if not source or pairs.is_empty() or scan.disabled:
+	if not source or right.owner_editing or pairs.is_empty() or scan.disabled:
 		return
 	serial+=1
 	var run := serial
@@ -397,7 +502,7 @@ func scan_all():
 			await get_tree().process_frame
 			if serial!=run or not visible:
 				return
-		var search:=P.search.bind(source,target,groups[n].base,pairs[n],entry.map.guides[i])
+		var search:=P.search.bind(source,target,groups[n].base,pairs[n],entry.map.guides[i],regions.get(n,[]).duplicate(true))
 		var answer:Dictionary
 		if worker.start(search)==OK:
 			while worker.is_alive():
@@ -414,7 +519,7 @@ func scan_all():
 
 func correction():
 	var i:=list.selected
-	if add_note.disabled or not active(i) or panel.current_result().get("id")!=result.id:
+	if right.owner_editing or add_note.disabled or not active(i) or panel.current_result().get("id")!=result.id:
 		return
 	var m:=measurement(i)
 	if m.is_empty():
@@ -427,6 +532,7 @@ func correction():
 	if not panel.notes.text.contains(text):
 		var before: String=panel.notes.text
 		panel.notes.text=(before+" "+text).strip_edges()
+		owner_note_groups[current]=true
 		if entry.map.guides[i].kind=="Лицо":
 			angular_notes.append({"before":before,"after":panel.notes.text})
 	inform("Добавлено в замечания. Проверьте текст перед экспортом исправления.")
@@ -434,19 +540,21 @@ func correction():
 func demo():
 	if standalone and panel.demo_points:
 		cancel_scan()
-		pairs.merge(panel.demo_points.duplicate(true))
+		for n in panel.demo_points:
+			if P.region_segment(regions.get(n,[]),panel.demo_points[n]):
+				pairs[n]=panel.demo_points[n].duplicate(true)
 		scan.disabled=false
 		show_line(0)
 		await scan_all()
 
 func report() -> String:
-	if not pairs and not records:
+	if not pairs and not records and not regions:
 		return ""
 	var lines:=PackedStringArray(["Почерк · "+entry.title])
 	if not standalone:
 		lines.append(angle_info.text)
 	for n in groups.size():
-		lines.append("Ориентир · "+groups[n].anchor)
+		lines.append("Ориентир · "+groups[n].anchor+(" · область владельца задана" if regions.has(n) else " · без области владельца"))
 		for i in list.item_count:
 			if group_id(i)!=n:
 				continue
@@ -489,15 +597,15 @@ func pick_session(save_file: bool):
 	picker.popup_centered_ratio(0.85)
 
 func save_session(path:String):
-	if not source or (not pairs and not records):
+	if not source or right.owner_editing or (not pairs and not records and not regions):
 		inform("Сначала отметьте ориентир или скрытую деталь.")
 		return
 	if not path.to_lower().ends_with(".json"):
 		path+=".json"
-	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,Session.pack(entry.map,source_id(),target_id(),pairs,records)):
+	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".tmp") or not Store.write(path,Session.pack(entry.map,source_id(),target_id(),pairs,records,regions)):
 		inform("Выберите свободное имя в доступной папке.")
 		return
-	inform("Сохранены опоры, ручные измерения и скрытые детали. Поиск можно повторить." if standalone else "Сохранены опоры и меры, но не наблюдаемый угол. При повторном открытии проверьте его вручную.")
+	inform("Сохранены опоры, области, ручные измерения и скрытые детали. Поиск можно повторить." if standalone else "Сохранены опоры, области и меры, но не наблюдаемый угол. При повторном открытии проверьте его вручную.")
 
 func load_session(path:String):
 	if not source:
@@ -508,12 +616,18 @@ func load_session(path:String):
 		return
 	cancel_scan()
 	pairs=restored.pairs
+	var changed_regions: bool=regions!=restored.regions
+	if changed_regions:
+		angular_notes.clear()
+	regions=restored.regions
 	records=restored.records
 	for i in records.keys():
 		if not active(i):
 			records.erase(i)
 	scan.disabled=not has_active_anchors()
 	show_line(list.selected)
+	if changed_regions and not owner_note_groups.is_empty():
+		inform("Области изменены при загрузке. Проверьте прежние замечания вручную.")
 
 func export_map(folder: String):
 	if not source or not Maps.intact(panel.book,entry):

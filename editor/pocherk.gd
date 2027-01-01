@@ -42,6 +42,73 @@ static func segment(v, size: Vector2i, minimum := 4.0) -> bool:
 				return false
 	return distance(v) >= minimum
 
+# An optional author-defined convex area in the actual target image. Every
+# nonadjacent vertex must lie strictly on the same inward side of every edge;
+# this rejects duplicate, collinear, concave, and self-crossing point orders.
+static func valid_region(region, size: Vector2i) -> bool:
+	if not region is Array or region.size()<3 or region.size()>8:
+		return false
+	for vertex in region:
+		if not vertex is Array or vertex.size()!=2:
+			return false
+		for axis in 2:
+			if not finite(vertex[axis]) or vertex[axis]<0 or vertex[axis]>=size[axis]:
+				return false
+	var winding := 0.0
+	for i in region.size():
+		var a := pair(region[i])
+		var j: int = (i+1)%region.size()
+		var edge := pair(region[j])-a
+		if edge.length()<0.001:
+			return false
+		for k in region.size():
+			if k==i or k==j:
+				continue
+			var cross := edge.normalized().cross(pair(region[k])-a)
+			if absf(cross)<0.001:
+				return false
+			if winding==0.0:
+				winding=signf(cross)
+			elif cross*winding<=0.0:
+				return false
+	return true
+
+# Call only on validated nonempty polygons (empty = no restriction). Each
+# plane is inward unit normal and offset, in original image pixels.
+static func region_planes(region: Array) -> Array[Vector3]:
+	var planes: Array[Vector3] = []
+	if region.is_empty():
+		return planes
+	var direction := signf((pair(region[1])-pair(region[0])).cross(pair(region[2])-pair(region[0])))
+	for i in region.size():
+		var a := pair(region[i])
+		var edge := (pair(region[(i+1)%region.size()])-a).normalized()
+		var normal := direction*Vector2(-edge.y,edge.x)
+		planes.append(Vector3(normal.x,normal.y,-normal.dot(a)))
+	return planes
+
+static func inside_planes(planes: Array[Vector3], point: Vector2, edge := 0.0) -> bool:
+	if not point.is_finite():
+		return false
+	for plane in planes:
+		# The minimum dot product over the entire enclosing square is at a
+		# corner. This is conservative for rotated or sparse sample patterns.
+		if plane.x*point.x+plane.y*point.y+plane.z < edge*(absf(plane.x)+absf(plane.y))-0.0001:
+			return false
+	return true
+
+static func region_contains(region: Array, point: Vector2) -> bool:
+	return inside_planes(region_planes(region),point)
+
+static func region_segment(region: Array, points: Array) -> bool:
+	if points.size()!=2:
+		return false
+	var planes := region_planes(region)
+	for p in points:
+		if not p is Array or p.size()!=2 or not finite(p[0]) or not finite(p[1]) or not inside_planes(planes,pair(p)):
+			return false
+	return true
+
 # Single-reference files (v1) are immutable in existing projects. Do not
 # upgrade their JSON in place or change the text in historical prompts.
 static func frames(map: Dictionary) -> Array:
@@ -195,9 +262,12 @@ static func score(values: PackedFloat32Array, origin: int, indices: PackedInt32A
 	var variance := sq-sum*sum/model.size()
 	return dot/sqrt(variance) if variance >= model.size()*MIN_CONTRAST*MIN_CONTRAST else -1.0
 
-static func locate(source: Image, target: Image, base: Array, anchors: Array, points: Array) -> Dictionary:
+static func locate(source: Image, target: Image, base: Array, anchors: Array, points: Array, owner_region: Array = []) -> Dictionary:
 	if not source or not target or not segment(base,source.get_size(),12.0) or not segment(anchors,target.get_size(),12.0) or not segment(points,source.get_size()):
 		return {"status":"anchors"}
+	if owner_region and (not valid_region(owner_region,target.get_size()) or not region_segment(owner_region,anchors)):
+		return {"status":"outside_owner"}
+	var planes := region_planes(owner_region)
 	var projected := project(base,anchors,points)
 	var span := distance(projected)
 	var center := Vector2i(midpoint(projected).round())
@@ -241,6 +311,7 @@ static func locate(source: Image, target: Image, base: Array, anchors: Array, po
 			scales = []
 			for k in range(-4,5):
 				scales.append(factor+(0.03 if phase==1 else 0.02)*k)
+		var eligible := false
 		for scale in scales:
 			var shape := pattern(span*1.32*scale,axis,stride,width)
 			if 2*shape.edge >= mini(area.rect.size.x,area.rect.size.y):
@@ -251,6 +322,11 @@ static func locate(source: Image, target: Image, base: Array, anchors: Array, po
 			for y in range(box.position.y,box.end.y,jump):
 				for x in range(box.position.x,box.end.x,jump):
 					var pos := Vector2i(x,y)
+					# A one-pixel reserve covers rounding when the inverse pass reads
+					# the proposed patch from this very same target.
+					if planes and not inside_planes(planes,Vector2(pos),shape.edge+1.0):
+						continue
+					eligible=true
 					var local: Vector2i = pos-area.rect.position
 					var quality := score(area.values,local.y*stride+local.x,shape.offsets,model)
 					if quality>best:
@@ -259,6 +335,8 @@ static func locate(source: Image, target: Image, base: Array, anchors: Array, po
 						factor=scale
 					if not phase and quality>=0.56:
 						candidates.append([pos,quality])
+		if planes and not eligible:
+			return {"status":"outside_owner"}
 	if best<0.72:
 		return {"status":"weak"}
 	for candidate in candidates:
@@ -268,6 +346,8 @@ static func locate(source: Image, target: Image, base: Array, anchors: Array, po
 		return {"status":"limit"}
 	var half := (pair(projected[1])-pair(projected[0]))*factor*0.5
 	var match_points := [coordinates(Vector2(peak)-half),coordinates(Vector2(peak)+half)]
+	if planes and not region_segment(owner_region,match_points):
+		return {"status":"outside_owner"}
 	return {"status":"suggested","points":match_points,"measurement":compare(base,anchors,points,match_points)}
 
 # Build a standalone reference note without exporting paths, personal notes
@@ -352,12 +432,27 @@ static func edges(a: PackedFloat32Array, b: PackedFloat32Array, index: int) -> D
 			return {"status":"ambiguous"}
 	return {"status":"section","shift":best-offset}
 
-static func section(source: Image,target: Image,base: Array,anchors: Array,points: Array) -> Dictionary:
+static func section(source: Image,target: Image,base: Array,anchors: Array,points: Array, owner_region: Array = []) -> Dictionary:
 	if not source or not target or not segment(base,source.get_size(),12.0) or not segment(anchors,target.get_size(),12.0) or not segment(points,source.get_size()):
 		return {"status":"anchors"}
+	if owner_region and (not valid_region(owner_region,target.get_size()) or not region_segment(owner_region,anchors)):
+		return {"status":"outside_owner"}
 	var projected:=project(base,anchors,points)
 	if minf(distance(points),distance(projected))<16:
 		return {"status":"size"}
+	if owner_region:
+		# Exact rounded points are used by the median profile. Verify every
+		# pixel first; a valid centre/segment alone does not establish safety.
+		var normal := (pair(projected[1])-pair(projected[0])).normalized()
+		var along := Vector2(-normal.y,normal.x)
+		var start := midpoint(projected)
+		var span := distance(projected)
+		var planes := region_planes(owner_region)
+		for i in range(-50,51):
+			for j in range(-4,5):
+				var pixel := (start+normal*(i*span/60.0)+along*(j*span/16.0)).round()
+				if not inside_planes(planes,pixel):
+					return {"status":"outside_owner"}
 	var a:=edge_profile(source,points)
 	var b:=edge_profile(target,projected)
 	if a.is_empty() or b.is_empty():
@@ -371,12 +466,14 @@ static func section(source: Image,target: Image,base: Array,anchors: Array,point
 		found.append(coordinates(pair(projected[i])+step*float(edge.shift)))
 	if absf(distance(found)/distance(projected)-1.0)>0.3:
 		return {"status":"limit"}
+	if owner_region and not region_segment(owner_region,found):
+		return {"status":"outside_owner"}
 	return {"status":"section","points":found,"measurement":compare(base,anchors,points,found)}
 
-static func search(source: Image,target: Image,base: Array,anchors: Array,line: Dictionary) -> Dictionary:
+static func search(source: Image,target: Image,base: Array,anchors: Array,line: Dictionary, owner_region: Array = []) -> Dictionary:
 	if line.kind==BAND:
-		return section(source,target,base,anchors,line.points)
-	var result:=round_trip(source,target,base,anchors,line.points)
+		return section(source,target,base,anchors,line.points,owner_region)
+	var result:=round_trip(source,target,base,anchors,line.points,owner_region)
 	if result.has("points"):
 		# Even a reversible match can be a new, identical article. If
 		# the centre has left the projected radius, ask the artist.
@@ -386,12 +483,21 @@ static func search(source: Image,target: Image,base: Array,anchors: Array,line: 
 			return {"status":"displaced","shift_px":snappedf(shift,0.01)}
 	return result
 
-static func round_trip(source:Image,target:Image,base:Array,anchors:Array,points:Array) -> Dictionary:
-	var forward := locate(source,target,base,anchors,points)
+static func round_trip(source:Image,target:Image,base:Array,anchors:Array,points:Array, owner_region: Array = []) -> Dictionary:
+	var forward := locate(source,target,base,anchors,points,owner_region)
 	if not forward.has("points"):
 		return forward
 	# A strong local match can be the wrong button. Start the inverse
 	# search from the proposed detail, never from the known original.
+	if owner_region:
+		var planes := region_planes(owner_region)
+		# Verify the actual reverse template's rounded coordinates, including
+		# both sampling densities. This protects future changes to pattern
+		# rounding and measurements as well as today's enclosing-square test.
+		for width in [GRID,23]:
+			for offset in offsets(distance(forward.points)*1.32,basis(anchors).x,width):
+				if not inside_planes(planes,(midpoint(forward.points)+offset).round()):
+					return {"status":"outside_owner"}
 	var back := locate(target,source,anchors,base,forward.points)
 	if not back.has("points"):
 		return {"status":"unverified", "reason":back.status}

@@ -35,12 +35,14 @@ static func run(args: PackedStringArray) -> Dictionary:
 	var groups:=P.frames(map)
 	var pairs:={}
 	var records:={}
+	var owner_regions:={}
 	if args.size()==4:
 		var session:=Session.unpack(Store.read(args[3]),map,digest,candidate,target.get_size())
 		if not session:
 			return {"error":"Invalid session for this pair and map"}
 		pairs=session.pairs
 		records=session.records
+		owner_regions=session.get("regions",{})
 	else:
 		if args.size()!=3+4*groups.size():
 			return {"error":"Expected four coordinates per reference pair"}
@@ -55,6 +57,8 @@ static func run(args: PackedStringArray) -> Dictionary:
 			pairs[n]=points
 	var report: Dictionary={"version":map.version,"source":digest,"target":candidate,"results":[]}
 	report.anchors=pairs.get(0,[]) if map.version==1 else Session.pack(map,digest,candidate,pairs,{}).anchors
+	if not owner_regions.is_empty():
+		report.owner_regions=Session.pack(map,digest,candidate,pairs,records,owner_regions).regions
 	for i in map.guides.size():
 		var line:Dictionary=map.guides[i]
 		var n:=P.frame_index(line)
@@ -62,7 +66,7 @@ static func run(args: PackedStringArray) -> Dictionary:
 		if match_info.get("status")=="manual":
 			match_info.measurement=P.compare(groups[n].base,pairs[n],line.points,match_info.points)
 		elif not match_info:
-			match_info=P.search(source,target,groups[n].base,pairs[n],line) if pairs.has(n) else {"status":"anchors"}
+			match_info=P.search(source,target,groups[n].base,pairs[n],line,owner_regions.get(n,[])) if pairs.has(n) else {"status":"anchors"}
 		match_info.name=line.name
 		match_info.kind=line.kind
 		match_info.anchor=groups[n].anchor

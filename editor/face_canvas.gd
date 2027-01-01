@@ -1,6 +1,10 @@
 extends Control
 
 signal changed
+signal owner_changed
+
+# Owner region capture is independent of ordinary landmark/measure input.
+const MAX_OWNER_VERTICES := 8
 var marks := []
 var artwork: Texture2D
 var zoom := 1.0
@@ -11,6 +15,10 @@ var measure_mode := false
 var fixed_count := 0
 var guide := []
 var read_only := false
+var owner_region: Array = []
+var owner_draft: Array = []
+var owner_editing := false
+var owner_drag := -1
 
 func _init():
 	clip_contents = true
@@ -24,7 +32,38 @@ func show_image(image: Image, points: Array):
 	artwork = ImageTexture.create_from_image(image)
 	marks = points.duplicate(true)
 	drag = -1
+	owner_drag = -1
+	owner_editing = false
+	owner_region.clear()
+	owner_draft.clear()
 	fit()
+
+# The caller validates and commits geometry explicitly. Editing never mutates
+# a committed polygon, and the landmarks remain untouched.
+func set_owner_region(points: Array):
+	owner_region = points.duplicate(true)
+	queue_redraw()
+
+func begin_owner_edit():
+	owner_draft = owner_region.duplicate(true)
+	owner_editing = true
+	owner_drag = -1
+	drag = -1
+	queue_redraw()
+
+func clear_owner_draft():
+	if not owner_editing:
+		return
+	owner_draft.clear()
+	owner_drag = -1
+	owner_changed.emit()
+	queue_redraw()
+
+func end_owner_edit():
+	owner_editing = false
+	owner_draft.clear()
+	owner_drag = -1
+	queue_redraw()
 
 func fit():
 	zoom = 1.0
@@ -42,6 +81,7 @@ func _draw():
 		return
 	var tr := placement()
 	draw_texture_rect(artwork,Rect2(tr.origin,artwork.get_size()*tr.x.x),false)
+	_draw_owner_polygon(tr,owner_draft if owner_editing else owner_region,owner_editing)
 	if guide.size()==2:
 		var start := tr*Vector2(guide[0][0],guide[0][1])
 		var end := tr*Vector2(guide[1][0],guide[1][1])
@@ -68,6 +108,24 @@ func _draw():
 		if zone_mode or (measure_mode and i<2):
 			draw_string(ThemeDB.fallback_font,p+Vector2(7,-6),str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,15)
 
+func _draw_owner_polygon(tr: Transform2D, points: Array, editing: bool):
+	if points.is_empty():
+		return
+	var color := Color("ea84ff") if editing else Color("96d85f")
+	var path := PackedVector2Array()
+	for point in points:
+		path.append(tr*Vector2(point[0],point[1]))
+	if path.size()>=3:
+		path.append(path[0])
+	if path.size()>1:
+		draw_polyline(path,Color.BLACK,4.0,true)
+		draw_polyline(path,color,2.0,true)
+	for i in points.size():
+		var p := path[i]
+		draw_circle(p,6.0,Color.BLACK)
+		draw_circle(p,4.0,color)
+		draw_string(ThemeDB.fallback_font,p+Vector2(7,-6),str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,15,color)
+
 func _gui_input(event):
 	if not artwork:
 		return
@@ -76,6 +134,13 @@ func _gui_input(event):
 		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
 			shift += event.relative
 			queue_redraw()
+		elif owner_editing:
+			if owner_drag >= 0 and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+				var p: Vector2 = tr.affine_inverse()*event.position
+				if Rect2(Vector2.ZERO,artwork.get_size()).has_point(p):
+					owner_draft[owner_drag] = [p.x,p.y]
+					owner_changed.emit()
+					queue_redraw()
 		elif drag >= 0 and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			var p: Vector2 = tr.affine_inverse()*event.position
 			if Rect2(Vector2.ZERO,artwork.get_size()).has_point(p):
@@ -87,6 +152,7 @@ func _gui_input(event):
 		return
 	if not event.pressed:
 		drag = -1
+		owner_drag = -1
 		return
 	var point: Vector2 = tr.affine_inverse()*event.position
 	if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
@@ -95,6 +161,16 @@ func _gui_input(event):
 		if zoom == 1:
 			shift = Vector2.ZERO
 		queue_redraw()
+	elif event.button_index == MOUSE_BUTTON_LEFT and owner_editing:
+		for i in owner_draft.size():
+			if event.position.distance_to(tr*Vector2(owner_draft[i][0],owner_draft[i][1])) < 9:
+				owner_drag = i
+				return
+		if owner_draft.size() < MAX_OWNER_VERTICES and Rect2(Vector2.ZERO,artwork.get_size()).has_point(point):
+			owner_drag = owner_draft.size()
+			owner_draft.append([point.x,point.y])
+			owner_changed.emit()
+			queue_redraw()
 	elif event.button_index == MOUSE_BUTTON_LEFT and not read_only:
 		for i in range(fixed_count,marks.size()):
 			if event.position.distance_to(tr*Vector2(marks[i][0],marks[i][1])) < 9:

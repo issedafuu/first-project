@@ -45,6 +45,7 @@ def smoke(folder):
     for test, marker in [("test_pocherk.gd", "PASS pocherk core"),
                          ("test_pocherk_lab.gd", "PASS pocherk lab"),
                          ("test_pocherk_frames.gd", "PASS pocherk frames"),
+                         ("test_pocherk_owner.gd", "PASS pocherk owner"),
                          (None, "Godot Engine")]:
         args = ["godot", "--headless"]
         if test:

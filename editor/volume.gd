@@ -29,7 +29,6 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 		if rim_power > 0:
 			secondary = LightMap.new(self,state,rig,"2")
 	var inv := camera.inverse()
-	var energy := maxf(.0001,power+rim_power)
 	near_limit = 1e6
 	far_limit = 0.0
 	for d in depth:
@@ -62,10 +61,21 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 			var pos := Vector3((x+.5-width*.5)*d/lens,(height*.5-y-.5)*d/lens,-d)
 			var key := primary.sample(i,pos,normal,facets[i]) if power else 0.0
 			var direct := key*power
-			var blocked := primary.coverage[i]*power if power else 0.0
+			var blocked := float(primary.coverage[i]) if power else 0.
+			var skyline := key
 			if secondary:
-				direct += secondary.sample(i,pos,normal,facets[i])*rim_power
-				blocked += secondary.coverage[i]*rim_power
+				var other := secondary.sample(i,pos,normal,facets[i])
+				direct += other*rim_power
+				# A shadow belongs to its lamp. Ambient ink darkening only
+				# survives where both lamps are blocked.
+				var cover := float(secondary.coverage[i])
+				if not power:
+					blocked = cover
+					skyline = other
+				else:
+					blocked = minf(blocked,cover)
+					# Keep the old unit-response skyline as a lower bound.
+					skyline = maxf(maxf(key,other),direct)
 			# Neutral proxy materials. The reflected floor light keeps unlit
 			# faces legible, with a darker value under the jaw and sleeves.
 			var fill := .45+.10*normal.y
@@ -76,7 +86,7 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 			elif kind == Surface.ROOM:
 				fill -= .18
 			fill *= ambient
-			fill -= .13*blocked/(255*energy)
+			fill -= .13*blocked/255.
 			# One diffuse floor bounce, modulated by hemisphere and height.
 			# The original ambient term is still present when both lamps are off.
 			if reflected > 0:
@@ -86,7 +96,7 @@ func study(state: Dictionary, size: int, mode: int, shared := {}) -> Image:
 			if kind == Surface.EYE:
 				tone = .055
 			elif kind == Surface.CITY:
-				tone = .83*ambient+.14*(direct/energy if secondary else key)
+				tone = .83*ambient+.14*skyline
 			if relief:
 				tone = ink_tone(i,x,y,tone)
 			elif (x > 0 and outline(i,i-1)) or (y > 0 and outline(i,i-width)):

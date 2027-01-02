@@ -9,7 +9,7 @@ os.chdir(root)
 # Every engine file and headless suite belongs to at least one focused entry.
 # Labels keep the offline handoff useful even when there is no shell.
 TOPICS = {
-    "drape": ("Физика ткани и объём", "tools/self_scan.gd tools/cloth_study.gd tools/light_study.gd editor/light_map.gd editor/guide_marks.gd editor/drape.gd editor/relief.gd editor/ink_probe.gd editor/blocking.gd editor/blocking_render.gd editor/volume.gd editor/blocking_dialog.gd editor/brief.gd editor/characters.gd", "test_desk tools/cloth_study test_relief test_drape test_lighting test_volume test_ink test_blocking"),
+    "drape": ("Физика ткани и объём", "tools/self_scan.gd tools/cloth_study.gd tools/light_study.gd editor/light_map.gd editor/guide_marks.gd editor/drape.gd editor/relief.gd editor/ink_probe.gd editor/blocking.gd editor/blocking_render.gd editor/volume.gd editor/blocking_dialog.gd editor/brief.gd editor/characters.gd", "test_layers test_desk tools/cloth_study test_relief test_drape test_lighting test_volume test_ink test_blocking"),
     "ink": ("Тушь и планы", "tools/velm.py tools/test_velm.py assets/story_projects/velm/look.py assets/story_projects/velm/story.py assets/story_projects/velm/style/v1/boards.gd tools/ink_style.py tools/check_ink_style.gd editor/ink_style.gd editor/ink_planes.gd editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_relief test_drape test_lighting test_volume test_ink test_identity test_identity_generation test_identity_review test_publish"),
     "pocherk": ("Почерк · пропорции и поиск деталей", "editor/pocherk.gd editor/pocherk_session.gd editor/pocherk_portable.gd editor/pocherk_book.gd editor/pocherk_dialog.gd editor/pocherk_review.gd editor/face_canvas.gd editor/identity.gd editor/brief.gd editor/characters.gd tools/pocherk.gd tools/pocherk_lab.gd tools/pocherk_benchmark.gd tools/pack_pocherk.py tools/pocherk_trial.py tools/test_pocherk_trial.py", "test_pocherk test_pocherk_lab test_pocherk_frames test_pocherk_workflow test_pocherk_angles test_pocherk_owner test_pocherk_visibility test_pocherk_portable test_wardrobe test_face test_identity test_identity_history test_identity_generation test_identity_review test_blocking test_publish"),
     "wardrobe": ("Гардероб и проверка вещей", "editor/wardrobe.gd editor/wardrobe_dialog.gd editor/wardrobe_scale.gd editor/accessory_patch.gd editor/face_canvas.gd editor/identity.gd editor/brief.gd editor/characters.gd", "test_wardrobe test_face test_identity test_identity_generation test_identity_history test_identity_review test_identity_review_drafts test_blocking test_publish"),
@@ -242,6 +242,7 @@ def verify():
     checks = [
         ("test_relief.gd", [], "PASS relief"),
         ("test_drape.gd", [], "PASS drape"),
+        ("test_layers.gd", [], "PASS layers"),
         ("test_desk.gd", [], "PASS desk"),
         ("test_volume.gd", [], "PASS volume"),
         ("test_lighting.gd", [], "PASS lighting"),

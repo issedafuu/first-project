@@ -64,7 +64,7 @@ static func chain(a: Dictionary, side: int) -> Dictionary:
 	if a.has("fabric") and a.pose!=4:
 		var close := 1-smoothstep(12,65,absf(a[prefix+"s"]))
 		var fold := smoothstep(75,145,a[prefix+"e"])
-		arm_angle = lerpf(arm_angle,maxf(arm_angle,14+fold*17),close)
+		arm_angle = lerpf(arm_angle,maxf(arm_angle,14+fold*22),close)
 	var upper := trunk*Basis(Vector3.BACK,side*deg_to_rad(arm_angle))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"s"]))
 	var lower := upper*Basis(Vector3.UP,-side*deg_to_rad(81 if a.pose == 4 else 9))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"e"]))
 	var elbow := shoulder-upper.y*.302
@@ -160,6 +160,8 @@ static func solve(a: Dictionary, desk := false) -> Array:
 			var panel := new()
 			panel.build(a,part,desk)
 			result.append(panel)
+		result[0].fit_layers(a,result[1].arm_pose,result[2].arm_pose)
+		result[0].measure_strain(a.fabric)
 	return result
 
 func build(a: Dictionary, part: int, desk := false):
@@ -183,6 +185,10 @@ func build(a: Dictionary, part: int, desk := false):
 	relax(f)
 	if supported:
 		press_sleeve(a)
+	if side:
+		measure_strain(f)
+
+func measure_strain(f: Dictionary):
 	strain.resize(points.size())
 	for i in points.size():
 		var j := i+sides if i < rows*sides else i-sides
@@ -410,3 +416,65 @@ func join_body(a: Dictionary):
 				var pos := lerpf(start,10.,float(row)/10.)
 				var k := floori(pos)*sides+j
 				points[row*sides+j] = trace[k].lerp(trace[k+sides],pos-floor(pos))
+
+
+# Furthest positive intersection of a radial fibre with an ellipsoid.
+# The pelvis stays upright while chest and waist follow the spine.
+static func shell_distance(origin: Vector3, direction: Vector3, radii: Vector3) -> float:
+	var p := origin/radii
+	var v := direction/radii
+	var a := v.length_squared()
+	var b := p.dot(v)
+	var det := b*b-a*(p.length_squared()-1.)
+	return maxf(0,(sqrt(det)-b)/a) if det>0 else 0.
+
+func fit_layers(a: Dictionary, left: Dictionary, right: Dictionary):
+	var hip := Model.hip(a)
+	var inv := torso.transposed()
+	var radius := minf(.082,.071+float(material[4])*.55+a.fabric.ease*.0016)+.020
+	var shell := PackedFloat32Array()
+	shell.resize(points.size())
+	var segments := [[left.root,left.joint],[left.joint,left.end],[right.root,right.joint],[right.joint,right.end]]
+	for i in points.size():
+		if fixed[i]:
+			continue
+		var p := points[i]
+		var y := (p-hip).dot(torso.y)
+		var origin := hip+torso.y*y
+		var radial := (p-origin).normalized()
+		var local := inv*radial
+		var limit := shell_distance(origin-hip,radial,Vector3(.187,.145,.130))
+		limit = maxf(limit,shell_distance(Vector3.UP*(y-.373),local,Vector3(.224,.221,.139)))
+		limit = maxf(limit,shell_distance(Vector3.UP*(y-.190),local,Vector3(.156,.225,.110)))
+		shell[i] = limit
+		var distance := p.distance_to(origin)
+		for segment in segments:
+			var q := Geometry3D.get_closest_point_to_segment(p,segment[0],segment[1])
+			if p.distance_squared_to(q)>(radius+.060)*(radius+.060):
+				continue
+			# Stop at the near side of the sleeve even if the original
+			# vertex popped out on the opposite side.
+			var along := radial.dot(q-origin)
+			var det := radius*radius-(q-origin).length_squared()+along*along
+			if det>0 and along>0:
+				distance = minf(distance,along-sqrt(det))
+		points[i] = origin+radial*maxf(distance,limit)
+
+	# Spread compression along the grain. Intersect each radial fibre with
+	# a sphere about its neighbour, leaving room for the body underneath.
+	for sweep in 4:
+		for k in rows*sides:
+			var i := k+sides if sweep%2==0 else rows*sides-1-k
+			if fixed[i]:
+				continue
+			var j := i-sides if sweep%2==0 else i+sides
+			var span := 1.32*maxf(.693/rows,anchors[i].distance_to(anchors[j]))
+			if points[i].distance_squared_to(points[j])<=span*span:
+				continue
+			var centre := hip+torso.y*(points[i]-hip).dot(torso.y)
+			var radial := (points[i]-centre).normalized()
+			var delta := points[j]-centre
+			var along := radial.dot(delta)
+			var cap := along+sqrt(maxf(0,span*span-delta.length_squared()+along*along))
+			if cap<points[i].distance_to(centre):
+				points[i] = centre+radial*maxf(shell[i],cap)

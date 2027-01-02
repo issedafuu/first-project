@@ -2,7 +2,33 @@ extends SceneTree
 const Model = preload("res://editor/blocking.gd")
 const Volume = preload("res://editor/volume.gd")
 
+func check_additive():
+	var s := Model.fresh()
+	s.set_id = 1
+	s.actors[0].fabric = Model.fabric_settings(2)
+	s.view.merge({"orbit":0,"azimuth":-68,"altitude":26,"power":.6},true)
+	s.light = Model.defaults(Model.LIGHT)
+	var v := Volume.new()
+	for relief in [false,true]:
+		s.relief = relief
+		s.light.power2 = 0
+		var before := v.study(s,224,1).get_data()
+		var z := v.depth.duplicate()
+		var strain := v.strain_buffer.duplicate()
+		var shadow := v.shadow.duplicate()
+		for angle in [68,160]:
+			s.light.merge({"azimuth2":angle,"altitude2":26,"power2":.6},true)
+			var after := v.study(s,224,1,v.panels).get_data()
+			assert(v.depth == z and v.strain_buffer == strain and v.shadow == shadow)
+			var brighter := 0
+			for i in z.size():
+				assert(after[3*i]>=before[3*i])
+				if strain[i]!=-10 and after[3*i]>before[3*i]:
+					brighter += 1
+			assert(brighter>0)
+
 func _initialize():
+	check_additive()
 	var s := Model.fresh()
 	s.set_id = 1
 	s.view.merge({"orbit":0,"azimuth":-68,"altitude":26,"power":.6},true)

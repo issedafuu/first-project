@@ -62,6 +62,13 @@ function run(choices,target) {
  const e=hist.find(k=>/^cut(drive|coat|family|phone)$/.test(k));assert.ok(e);paths.add(e);
  assert.equal(hist.includes('bath'),hist.includes('eveningida'));
  assert.equal(hist.includes('duet'),!hist.includes('tired'));
+ assert.equal(hist.includes('pocket'),hist.includes('repaired'));
+ assert.equal(hist.includes('borrow'),hist.includes('repaired'));
+ assert.equal(hist.includes('measure'),hist.includes('trust'));
+ assert.equal(hist.includes('practice'),hist.includes('yeseyes'));
+ assert.equal(hist.includes('quiettake'),hist.includes('lastframe'));
+ assert.equal(hist.includes('invitecoffee'),hist.includes('outside'));
+ assert.equal(hist.includes('record'),hist.includes('still')||hist.includes('neighbour'));
  assert.equal(hist.includes('cutphone'),hist.includes('outside'));
  assert.equal(hist.includes('cutcoat'),hist.includes('lastframe'));
  assert.equal(hist.includes('request'),hist.includes('grand')&&!hist.includes('cutphone'));

@@ -1,5 +1,12 @@
 # Переменные и отложенные последствия
 
+## consent
+
+- 18 pocket → mirrorhouse · set consent=ask
+- 18 trust → mirrorhouse · set consent=usual
+- 19 mustard → borrow · if consent=ask
+- 19 mustard → measure · if consent=usual
+
 ## cut
 
 - 19 laptop → justbook · set cut=book
@@ -13,8 +20,8 @@
 - 01 noise → mouth · set duet=yes
 - 01 noise → glass · set duet=yes
 - 01 noise → tired · set duet=no
-- 25 now → duet · if duet=yes
-- 25 now → alone · if duet=no
+- 25 bellfilm → duet · if duet=yes
+- 25 bellfilm → alone · if duet=no
 
 ## entry
 
@@ -24,14 +31,15 @@
 - 09 spill → deflect · set entry=door
 - 13 piebox → invite · if entry=open
 - 13 piebox → stairs · if entry=door
-- 13 stairs → repaired · set entry=open
+- 13 stairs → repaired · set entry=mended
 - 18 gate → trust · if entry=open
 - 18 gate → boundary · if entry=door
+- 18 gate → pocket · if entry=mended
 
 ## line
 
 - 19 hello → keyreturn · set line=phone
-- 19 givefile → goodnight · set line=coat
+- 19 quiettake → goodnight · set line=coat
 - 20 shift → still · set line=drive
 - 20 shift → neighbour · set line=family
 - 20 bin → routestay · if line=drive

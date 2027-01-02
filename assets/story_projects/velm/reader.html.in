@@ -145,7 +145,7 @@ article{padding:1.9rem 0}#opts{margin-top:1.3rem}.pick{padding:13px;font-size:ca
 <div id="frontBtns"><button id="begin" class="cta">Начать <b>→</b></button><button id="startover" hidden>Сначала</button></div>
 <noscript>Для чтения откройте файл в браузере с включённым JavaScript.</noscript>
 </section>
-<footer><span>Вельм 04 &nbsp;·&nbsp; 18+ &nbsp;·&nbsp; Ненормативная лексика</span><button id="help">Как читать</button></footer>
+<footer><span>Вельм 05 &nbsp;·&nbsp; 18+ &nbsp;·&nbsp; Ненормативная лексика</span><button id="help">Как читать</button></footer>
 </main>
 <main class="stage" id="reader" hidden>
 <header>
@@ -177,7 +177,7 @@ article{padding:1.9rem 0}#opts{margin-top:1.3rem}.pick{padding:13px;font-size:ca
 'use strict';
 const {book,cards}=JSON.parse(document.getElementById('data').textContent);
 const $=id=>document.getElementById(id);
-const slot='velm.underwater.3';
+const slot='velm.underwater.5';
 let allowed=true;
 function read(key){try{return JSON.parse(localStorage.getItem(slot+key))}catch(e){allowed=false;return null}}
 function write(key,val){try{localStorage.setItem(slot+key,JSON.stringify(val))}catch(e){allowed=false}}

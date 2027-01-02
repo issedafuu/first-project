@@ -179,11 +179,10 @@ func study(a: Dictionary,label: String,details: bool):
 	print("M%d %s solve=%.2f ms stretch=%.2f%% cuff=%.3f side:stretch/long-edge-mm=%s own %s" %
 		[a.fabric.material,label,ms,100*stretch,cuff*1000,",".join(sides),total.report()])
 	print("  nonadjacent pairs R,L ",pairs)
-	if label != "cross-legacy":
-		assert(pairs == [0,0] and total.hits == Vector3i.ZERO)
-		assert(stretch < .45)
-		if label in ["cross-preset","flex-145"]:
-			assert(bands.all(func(b): return b.inside == 0 and b.capsule_hits == Vector2i.ZERO))
+	assert(pairs == [0,0] and total.hits == Vector3i.ZERO)
+	assert(stretch < .45)
+	if label in ["cross-preset","cross-legacy","flex-145"]:
+		assert(bands.all(func(b): return b.inside == 0 and b.capsule_hits == Vector2i.ZERO))
 	if details:
 		for i in 3:
 			print("  ",["seam","upper","forearm"][i]," ",bands[i].report())
@@ -218,7 +217,11 @@ func _initialize():
 		Model.pose(a,4)
 		var old := a.duplicate(true)
 		old.merge(OLD,true)
+		var saved := old.duplicate(true)
+		assert(not Drape.clear_forearms(old,Drape.chain(old,1),Drape.chain(old,-1)))
+		assert(Drape.clear_forearms(old,Drape.arm(old,1),Drape.arm(old,-1)))
 		study(old,"cross-legacy",true)
+		assert(old == saved)
 		if old != a:
 			study(a,"cross-preset",true)
 		cameras(a)

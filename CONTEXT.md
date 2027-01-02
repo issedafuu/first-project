@@ -1,9 +1,9 @@
 # Художественная постановка · T15/T16
 Текущая карточка — A04
 Ветка development/a03-a05 от 7112764. Разрешены A03–A05 по docs/A03-A05.md, без слияния в main до приёмки.
-A01–A03 готовы, см. docs/LIGHT_STUDY.md. A04.1 — скрещивание и сгиб исправлены, замеры в docs/CLOTH_STUDY.md. godot --headless -s tools/cloth_study.gd. Старые углы сознательно сохранены. A04.2 — пройма проверена на трёх материалах, далее вторая рука, стол и слои. python tools/context.py --art, --focus drape, --verify.
+A01–A03 готовы, см. docs/LIGHT_STUDY.md. A04.1 — скрещивание и сгиб исправлены, замеры в docs/CLOTH_STUDY.md. godot --headless -s tools/cloth_study.gd. Старые углы сознательно сохранены. A04.2 — пройма и вторая рука проверены на трёх материалах (76 проверок), далее опора на стол и соседние слои. python tools/context.py --art, --focus drape, --verify.
 Эталоны не менять. Техника — --style, Вельм — --velm till и --velm jump. Лист шести видов остаётся пробой, в профиле вытянута шея. Windows и художественная приёмка отдельно. T12 готов, T13–14 отложены.
-PASS Linux headless · 8f0090b5b3e551b9
+PASS Linux headless · a11cffe99dd5ff59
 python tools/context.py <имя> | --focus <модуль> | --affected <файл> | --brief
 drape · Физика ткани и объём — tools/self_scan.gd tools/cloth_study.gd tools/light_study.gd editor/light_map.gd editor/guide_marks.gd editor/drape.gd editor/relief.gd editor/ink_probe.gd editor/blocking.gd editor/blocking_render.gd editor/volume.gd editor/blocking_dialog.gd editor/brief.gd editor/characters.gd → tools/cloth_study test_relief test_drape test_lighting test_volume test_ink test_blocking
 ink · Тушь и планы — tools/velm.py tools/test_velm.py assets/story_projects/velm/look.py assets/story_projects/velm/story.py assets/story_projects/velm/style/v1/boards.gd tools/ink_style.py tools/check_ink_style.gd editor/ink_style.gd editor/ink_planes.gd editor/ink_probe.gd editor/volume.gd editor/ink.gd editor/ink_proof.gd editor/ink_dialog.gd editor/identity.gd editor/brief.gd editor/characters.gd → test_relief test_drape test_lighting test_volume test_ink test_identity test_identity_generation test_identity_review test_publish

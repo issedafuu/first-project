@@ -21,7 +21,42 @@ static func note(f: Dictionary) -> String:
 		breeze = "Ветер к %s плечу персонажа." % ("левому" if f.wind > 0 else "правому")
 	return "Ткань на схеме · %s Свобода %.2f см, напуск у манжеты %.1f см. %s Уточняй только видимые вещи из гардероба, сохрани крой и длину рукава." % [NOTES[int(f.material)-1],f.ease,f.length,breeze]
 
+# The designer's angles remain in the file. If crossed forearms actually
+# overlap, solve toward the separated pose, stopping at first clearance.
+# Both the mannequin and the two pieces must use the same corrected chain.
 static func arm(a: Dictionary, side: int) -> Dictionary:
+	if a.pose != 4 or not a.has("fabric"):
+		return chain(a,side)
+	var target := a.duplicate(true)
+	Model.pose(target,4)
+	var candidate := a.duplicate()
+	for step in 13:
+		var t := step/12.
+		for key in ["ls","rs","la","ra","le","re"]:
+			candidate[key] = lerpf(a[key],target[key],t)
+		var left := chain(candidate,1)
+		var right := chain(candidate,-1)
+		if clear_forearms(a,left,right) or step==12:
+			return left if side>0 else right
+	return chain(a,side)
+
+static func clear_forearms(a: Dictionary, left: Dictionary, right: Dictionary) -> bool:
+	var closest := Geometry3D.get_closest_points_between_segments(left.joint,left.end,right.joint,right.end)
+	if closest[0].distance_to(closest[1]) < .176:
+		return false
+	var inv := Basis(Vector3.RIGHT,-deg_to_rad(a.bend))
+	for b in [left,right]:
+		var start: Vector3 = inv*(b.joint-Model.hip(a))
+		var finish: Vector3 = inv*(b.end-Model.hip(a))
+		for y in [.373,.19]:
+			var centre: Vector3 = Vector3.UP*y
+			var r := Vector3(.302,.299,.217) if y>.2 else Vector3(.234,.303,.188)
+			var q := Geometry3D.get_closest_point_to_segment(Vector3.ZERO,(start-centre)/r,(finish-centre)/r)
+			if q.length_squared()<1:
+				return false
+	return true
+
+static func chain(a: Dictionary, side: int) -> Dictionary:
 	var trunk := Basis(Vector3.RIGHT,deg_to_rad(a.bend))
 	var shoulder := Model.hip(a)+trunk*Vector3(side*.207,.46,0)
 	var prefix := "l" if side==1 else "r"

@@ -30,6 +30,8 @@ static func arm(a: Dictionary, side: int) -> Dictionary:
 	var elbow := shoulder-upper.y*.302
 	return {"root":shoulder,"joint":elbow,"end":elbow-lower.y*.26,"upper":upper,"lower":lower}
 
+var open_seam := false
+var piece := ""
 var rows: int
 var sides: int
 var points := PackedVector3Array()
@@ -67,16 +69,11 @@ func build(a: Dictionary, part: int):
 		arm_pose = arm(a,side)
 	for row in rows+1:
 		ring(a,f,float(row)/rows,row)
+	if side:
+		fit_sleeve(a)
 	anchors = points.duplicate()
 	constrain(f)
 	relax(f)
-	if side:
-		clear_elbow()
-		# Distribute exceptional stretch near the hinge over adjacent rings.
-		# Below this threshold do not disturb already settled cloth.
-		var bend: float = arm_pose.upper.y.angle_to(arm_pose.lower.y)
-		if bend > 2.10:
-			limit_hinge(rest_length(f)*lerpf(2.5,1.32,smoothstep(2.10,2.52,bend)))
 	strain.resize(points.size())
 	for i in points.size():
 		var j := i+sides if i < rows*sides else i-sides
@@ -205,10 +202,11 @@ func relax(f: Dictionary):
 			var r := clearance[row]
 			if side:
 				var b := arm_pose
+				points[i] = anchors[i]+(points[i]-anchors[i]).limit_length(.002 if absf(i/sides-10)>2 else .0003)
 				var p := Geometry3D.get_closest_point_to_segment(points[i],b.root,b.joint)
 				var q := Geometry3D.get_closest_point_to_segment(points[i],b.joint,b.end)
-				points[i] = outside(i,p,.066+float(material[4]))
-				points[i] = outside(i,q,.054+float(material[4]))
+				points[i] = outside(i,p,.070)
+				points[i] = outside(i,q,.057)
 			else:
 				var local := torso.transposed()*(points[i]-c)
 				var ellipse := Vector2(local.x/r.x,local.z/r.y)
@@ -223,41 +221,52 @@ func outside(i: int, centre: Vector3, radius: float) -> Vector3:
 	return centre+(d.normalized() if d.length_squared() > 1e-10 else outward[i])*radius
 
 
-# At maximum flexion the forearm can push a projected sample back into the
-# upper-arm capsule. Both segment axes lie in one plane. Moving along its
-# normal keeps the closest locations fixed and clears both radii at once.
-func clear_elbow():
-	var b := arm_pose
-	var axis: Vector3 = b.upper.y.cross(b.lower.y)
-	if axis.length_squared() < .000001:
-		return
-	axis = axis.normalized()
-	for i in points.size():
-		if fixed[i]:
-			continue
-		var p := points[i]
-		var upper := Geometry3D.get_closest_point_to_segment(p,b.root,b.joint)
-		var lower := Geometry3D.get_closest_point_to_segment(p,b.joint,b.end)
-		var slack := maxf(.066*.066-p.distance_squared_to(upper),
-			.054*.054-p.distance_squared_to(lower))
-		if slack <= .0000001:
-			continue
-		var d := axis.dot(p-b.joint)
-		var direction := signf(d) if absf(d)>.0001 else (1.0 if axis.dot(outward[i])>=0 else -1.0)
-		points[i] += axis*(direction*sqrt(d*d+slack)-d)
-
-func limit_hinge(limit: float):
-	for sweep in 12:
-		for k in rows*sides:
-			var i := k if sweep%2 else rows*sides-1-k
-			var j := i+sides
-			var delta := points[j]-points[i]
-			var length := delta.length()
-			if length <= limit:
-				continue
-			var shift := delta*((length-limit)/length/(2-fixed[i]-fixed[j]))
-			if not fixed[i]:
-				points[i] += shift
-			if not fixed[j]:
-				points[j] -= shift
-		clear_elbow()
+# A uniform angular interpolation reverses whole rings on the inside of a
+# bent sleeve. Lay out each longitudinal fibre by its own arc length.
+func fit_sleeve(a: Dictionary):
+	var u: Vector3 = -arm_pose.upper.y
+	var v: Vector3 = -arm_pose.lower.y
+	var bend := u.angle_to(v)
+	var axis := u.cross(v).normalized() if bend>.0001 else Vector3(arm_pose.upper.x)
+	var joint: Vector3 = arm_pose.joint
+	var peak := minf(.082,.071+float(material[4])*.55+a.fabric.ease*.0016)
+	var elbow_radius := minf(peak,.226/maxf(.001,tan(.5*bend)))
+	for j in sides:
+		var n := outward[j]
+		var inside := axis.cross(u).dot(n)
+		var inset := maxf(0,inside)*elbow_radius*tan(.5*bend)
+		var arc := maxf(0,-inside)*peak*bend
+		var first := .302-inset
+		var path := .562-2*inset+arc
+		for row in rows+1:
+			var i := row*sides+j
+			var t := float(row)/rows
+			var dist := path*t
+			if inside > 0:
+				dist = lerpf(0,first,row/10.) if row<=10 else lerpf(first,path,(row-10)/8.)
+			var at := joint
+			var theta := 0.0
+			if dist <= first:
+				at += u*(dist-.302)
+			elif dist >= first+arc:
+				at += v*(dist-first-arc+inset)
+				theta = bend
+			else:
+				theta = bend*(dist-first)/arc
+			var radial := n.rotated(axis,theta)
+			var r := elbow_radius if inside>0 else peak
+			r = lerpf(points[j].distance_to(centres[0]),r,smoothstep(0,.35,t))
+			r = lerpf(r,points[rows*sides+j].distance_to(centres[-1]),smoothstep(.72,1,t))
+			if row and row<rows:
+				var ease := float(a.fabric.ease)*.01
+				var fold := (.001+.0004*float(a.fabric.length)+.08*ease)*sin(32*t+TAU*j/sides)*sin(PI*t)
+				var softness := 1-float(material[2])*.7
+				var crease := smoothstep(.5,.95,inside)*smoothstep(1.7,2.52,bend)
+				r = lerpf(r+fold*softness,elbow_radius,crease*sin(PI*t))
+				if inside>0:
+					# Keep both sides of the compressed fold on their side
+					# of the bisector. Avoid crossing it on thickness changes.
+					var gap := absf(dist-first)
+					r = lerpf(elbow_radius,r,smoothstep(0,.085,gap))
+				points[i] = at+radial*r
+				outward[i] = radial

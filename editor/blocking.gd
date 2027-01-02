@@ -157,7 +157,7 @@ static func pose(a: Dictionary, id: int):
 		1: a.merge({"stride":24,"ls":-23,"rs":18,"le":25,"re":23,"bend":5},true)
 		2: a.merge({"ls":20,"rs":20,"le":65,"re":65,"bend":8,"nod":8},true)
 		3: a.merge({"rs":83,"re":8,"ra":13,"head":-18},true)
-		4: a.merge({"ls":18,"rs":12,"le":108,"re":102,"la":2,"ra":1},true)
+		4: a.merge({"ls":75,"rs":39,"le":110,"re":88,"la":5,"ra":4},true)
 		5: a.merge({"bend":11,"head":-32,"ls":18,"le":110,"rs":-10,"re":27,"nod":-4},true)
 
 static func preset(id: int) -> Dictionary:

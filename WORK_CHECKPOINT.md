@@ -1,5 +1,5 @@
 # Художественная постановка · T15/T16
 Текущая карточка — A04
 Ветка development/a03-a05 от 7112764. Разрешены A03–A05 по docs/A03-A05.md, без слияния в main до приёмки.
-A01–A03 готовы, см. docs/LIGHT_STUDY.md. A04.1 — скрещивание и сгиб исправлены, замеры в docs/CLOTH_STUDY.md. godot --headless -s tools/cloth_study.gd. Старые углы сознательно сохранены. Далее A04.2 — пройма, вторая рука, стол, слои. python tools/context.py --art, --focus drape, --verify.
+A01–A03 готовы, см. docs/LIGHT_STUDY.md. A04.1 — скрещивание и сгиб исправлены, замеры в docs/CLOTH_STUDY.md. godot --headless -s tools/cloth_study.gd. Старые углы сознательно сохранены. A04.2 — пройма проверена на трёх материалах, далее вторая рука, стол и слои. python tools/context.py --art, --focus drape, --verify.
 Эталоны не менять. Техника — --style, Вельм — --velm till и --velm jump. Лист шести видов остаётся пробой, в профиле вытянута шея. Windows и художественная приёмка отдельно. T12 готов, T13–14 отложены.

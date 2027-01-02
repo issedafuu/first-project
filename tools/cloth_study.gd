@@ -182,10 +182,8 @@ func study(a: Dictionary,label: String,details: bool):
 	if label != "cross-legacy":
 		assert(pairs == [0,0] and total.hits == Vector3i.ZERO)
 		assert(stretch < .45)
-		if label == "cross-preset":
-			assert(bands[2].inside == 0 and bands[2].capsule_hits == Vector2i.ZERO)
-		if label=="flex-145":
-			assert(bands.all(func(b): return b.capsule_hits.x == 0))
+		if label in ["cross-preset","flex-145"]:
+			assert(bands.all(func(b): return b.inside == 0 and b.capsule_hits == Vector2i.ZERO))
 	if details:
 		for i in 3:
 			print("  ",["seam","upper","forearm"][i]," ",bands[i].report())

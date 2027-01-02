@@ -25,7 +25,12 @@ static func arm(a: Dictionary, side: int) -> Dictionary:
 	var trunk := Basis(Vector3.RIGHT,deg_to_rad(a.bend))
 	var shoulder := Model.hip(a)+trunk*Vector3(side*.207,.46,0)
 	var prefix := "l" if side==1 else "r"
-	var upper := trunk*Basis(Vector3.BACK,side*deg_to_rad(a[prefix+"a"]))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"s"]))
+	var arm_angle: float = a[prefix+"a"]
+	if a.has("fabric") and a.pose!=4:
+		var close := 1-smoothstep(12,65,absf(a[prefix+"s"]))
+		var fold := smoothstep(75,145,a[prefix+"e"])
+		arm_angle = lerpf(arm_angle,maxf(arm_angle,14+fold*17),close)
+	var upper := trunk*Basis(Vector3.BACK,side*deg_to_rad(arm_angle))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"s"]))
 	var lower := upper*Basis(Vector3.UP,-side*deg_to_rad(81 if a.pose == 4 else 9))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"e"]))
 	var elbow := shoulder-upper.y*.302
 	return {"root":shoulder,"joint":elbow,"end":elbow-lower.y*.26,"upper":upper,"lower":lower}
@@ -71,6 +76,7 @@ func build(a: Dictionary, part: int):
 		ring(a,f,float(row)/rows,row)
 	if side:
 		fit_sleeve(a)
+		join_body(a)
 	anchors = points.duplicate()
 	constrain(f)
 	relax(f)
@@ -202,7 +208,8 @@ func relax(f: Dictionary):
 			var r := clearance[row]
 			if side:
 				var b := arm_pose
-				points[i] = anchors[i]+(points[i]-anchors[i]).limit_length(.002 if absf(i/sides-10)>2 else .0003)
+				var cap := minf(anchors[i].distance_to(anchors[i+sides]),anchors[i].distance_to(anchors[i-sides]))*.12
+				points[i] = anchors[i]+(points[i]-anchors[i]).limit_length(minf(cap,.002 if absf(i/sides-10)>2 else .0003))
 				var p := Geometry3D.get_closest_point_to_segment(points[i],b.root,b.joint)
 				var q := Geometry3D.get_closest_point_to_segment(points[i],b.joint,b.end)
 				points[i] = outside(i,p,.070)
@@ -270,3 +277,33 @@ func fit_sleeve(a: Dictionary):
 					r = lerpf(elbow_radius,r,smoothstep(0,.085,gap))
 				points[i] = at+radial*r
 				outward[i] = radial
+
+func join_body(a: Dictionary):
+	var centre := Model.hip(a)+torso.y*.373
+	var radii := Vector3(.213,.21,.128)+Vector3.ONE*.008
+	var trace := points.duplicate()
+	var starts := PackedFloat32Array()
+	for j in sides:
+		var start := 0.
+		for row in 9:
+			var i := row*sides+j
+			var x := (torso.transposed()*(points[i]-centre))/radii
+			var y := (torso.transposed()*(points[i+sides]-centre))/radii
+			var v := y-x
+			var aa := v.length_squared()
+			if aa < .00000001:
+				continue
+			var b := v.dot(x)
+			var det := b*b-aa*(x.length_squared()-1)
+			if det>0 and (x.length()<1 or y.length()<1):
+				start = maxf(start,row+clampf((-b+sqrt(det))/aa,0,1))
+		starts.append(start)
+	for j in sides:
+		var start := starts[j]
+		for k in sides:
+			start = maxf(start,starts[k]-1.8*mini(absi(j-k),sides-absi(j-k)))
+		if start>0:
+			for row in 10:
+				var pos := lerpf(start,10.,float(row)/10.)
+				var k := floori(pos)*sides+j
+				points[row*sides+j] = trace[k].lerp(trace[k+sides],pos-floor(pos))

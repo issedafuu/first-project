@@ -617,12 +617,12 @@ static func draw_preview(snapshot: Dictionary, size_px: int, display: int, cache
 	# The solver and head mesh are independent of the light and camera.
 	# Keep only the previous pose, and copy the outer table before mutation.
 	var meshes := {}
-	if cache.get("actors") == snapshot.actors and cache.get("relief") == snapshot.get("relief",false):
+	if cache.get("desk") == (snapshot.set_id == 2) and cache.get("actors") == snapshot.actors and cache.get("relief") == snapshot.get("relief",false):
 		meshes = cache.panels.duplicate()
 	var volume := Volume.new()
 	var image := volume.study(snapshot,size_px,display,meshes) if display else volume.render(snapshot,size_px,meshes)
 	return {"image":image,"sample":volume if display in [1,4] else null,"serial":serial,
-		"cache":{"actors":snapshot.actors,"relief":snapshot.get("relief",false),"panels":volume.panels}}
+		"cache":{"desk":snapshot.set_id == 2,"actors":snapshot.actors.duplicate(true),"relief":snapshot.get("relief",false),"panels":volume.panels}}
 
 func install(result: Dictionary):
 	geometry = result.cache

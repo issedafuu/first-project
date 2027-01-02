@@ -5,6 +5,13 @@ const POSES = ["Стоит","Идёт","Сидит","Указывает","Скр
 const COLORS = ["Охра","Бирюзовый","Сиреневый","Кирпичный","Синий","Оливковый"]
 const SETS = ["Павильон","Окно","Рабочий стол","Два стула"]
 const MAX_ACTORS = 6
+const HAND_RADII := Vector3(.041,.088,.036)
+# One finite slab shared by the prop, support solver and contact tests.
+const DESK := AABB(Vector3(-.77,.7025,.38),Vector3(1.54,.055,.68))
+
+static func placement(a: Dictionary) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP,deg_to_rad(a.turn)).scaled(Vector3.ONE*(a.height/1.78)),Vector3(a.x,0,a.z))
+
 # [caption, minimum, maximum, step, default]
 const VIEW = {
 	"orbit":["Обход, °",-180,180,1,16],

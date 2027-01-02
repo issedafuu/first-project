@@ -83,11 +83,11 @@ func render(state: Dictionary, size := 640, shared := {}) -> Image:
 		image.fill_rect(Rect2i(0,y,width,1),col)
 	setting(state.set_id)
 	for actor in state.actors:
-		local = Transform3D(Basis(Vector3.UP,deg_to_rad(actor.turn)).scaled(Vector3.ONE*(actor.height/1.78)),Vector3(actor.x,0,actor.z))
+		local = Model.placement(actor)
+		if actor.has("fabric") and not panels.has(actor.color):
+			panels[actor.color] = Drape.solve(actor,state.set_id == 2)
 		figure(actor)
 		if actor.has("fabric"):
-			if not panels.has(actor.color):
-				panels[actor.color] = Drape.solve(actor)
 			for panel in panels[actor.color]:
 				clothing(panel,Color(PALETTE[int(actor.color)]))
 	return image
@@ -246,7 +246,7 @@ func setting(id: int):
 	if id == 2:
 		surface = Surface.OBJECT
 		var desk := Color("b2a696")
-		box(Vector3(0,0.73,0.72),Vector3(1.54,0.055,0.68),desk)
+		box(Model.DESK.get_center(),Model.DESK.size,desk)
 		for x in [-0.69,0.69]:
 			box(Vector3(x,0.35,0.72),Vector3(0.06,0.70,0.6),desk)
 		box(Vector3(0.28,1.08,0.89),Vector3(0.56,0.34,0.046),Color("454c5a"))
@@ -321,11 +321,11 @@ func figure(a: Dictionary):
 		ellipsoid(knee,Vector3.ONE*0.068,joint)
 		limb(knee,foot,0.067,col)
 		ellipsoid(foot+Vector3(0,-0.042,0.074),Vector3(0.063,0.058,0.145),joint)
-		var arm := Drape.arm(a,sign_side)
+		var arm: Dictionary = panels[a.color][1 if sign_side<0 else 2].arm_pose if a.has("fabric") else Drape.arm(a,sign_side)
 		var shoulder: Vector3 = arm.root
 		var elbow: Vector3 = arm.joint
 		var wrist: Vector3 = arm.end
-		var lower: Basis = arm.lower
+		var lower: Basis = arm.get("palm",arm.lower)
 		var cap := .076
 		if a.has("fabric"):
 			cap = .081+float(Drape.MATERIALS[int(a.fabric.material)-1][4])+a.fabric.ease*.0065
@@ -334,7 +334,7 @@ func figure(a: Dictionary):
 		ellipsoid(elbow,Vector3.ONE*0.052,joint)
 		limb(elbow,wrist,0.054,col)
 		surface = Surface.SKIN
-		ellipsoid(wrist-lower.y*0.058,Vector3(0.041,0.088,0.036),col,lower)
+		ellipsoid(wrist-lower.y*0.058,Model.HAND_RADII,col,lower)
 
 # All passes, including the two shadow passes, rasterize the same settled
 # triangles. Recompute just the projection, never the simulation, per pass.

@@ -89,24 +89,90 @@ var torso := Basis.IDENTITY
 var clearance := PackedVector2Array()
 var arm_pose := {}
 
-static func solve(a: Dictionary) -> Array:
+# Raise a forward-reaching segment in the sagittal plane, preserving its
+# length, lateral displacement and transported frame. Angles in the book
+# remain the authored pose. The support exists only in the desk set.
+static func supported_axes(axes: Basis, rise: float) -> Basis:
+	var v := -axes.y
+	var r := Vector2(v.y,v.z).length()
+	if v.y >= rise or r < .00001:
+		return axes
+	var turn := atan2(v.y,v.z)-asin(clampf(rise/r,-1,1))
+	return Basis(Vector3.RIGHT,turn)*axes
+
+func support_arm(a: Dictionary) -> bool:
+	var b := arm_pose
+	var tr := Model.placement(a)
+	var scale: float = a.height/1.78
+	var slab := Model.DESK
+	var wrist: Vector3 = tr*b.end
+	var hand: Vector3 = tr*(b.end-b.lower.y*.145)
+	var reach := Rect2(Vector2(slab.position.x,slab.position.z),Vector2(slab.size.x,slab.size.z))
+	# Ignore a hand beside the desk or an arm explicitly drawn back to rest.
+	if b.lower.y.z > -.4 or not reach.grow(.035*scale).intersects(
+			Rect2(Vector2(wrist.x,wrist.z),Vector2(hand.x-wrist.x,hand.z-wrist.z)).abs(),true):
+		return false
+	var top := slab.end.y/scale
+	var cuff: float = .056+float(material[4])+a.fabric.ease*.00117+.001
+	if minf(b.joint.y,b.end.y)>top+.09:
+		return false
+	# Support a compressed elbow and a pinned cuff separately. Use the same
+	# corrected chain for the skin, the cloth and every light-map pass.
+	b.upper = supported_axes(b.upper,(top+.068-b.root.y)/.302)
+	b.joint = b.root-b.upper.y*.302
+	b.lower = supported_axes(b.lower,(top+cuff-b.joint.y)/.26)
+	b.end = b.joint-b.lower.y*.26
+	# Lower the palm until the oriented ellipsoid touches the slab. The
+	# wrist stays pinned even when a thick cuff raises it off the table.
+	var lo := 0.
+	var hi := .65
+	for step in 12:
+		var mid := (lo+hi)*.5
+		var axes: Basis = Basis(Vector3.RIGHT,mid)*b.lower
+		var radius := ((axes.transposed()*Vector3.UP)*Model.HAND_RADII).length()
+		if b.end.y-axes.y.y*.058-radius < top+.0005:
+			hi = mid
+		else:
+			lo = mid
+	b.palm = Basis(Vector3.RIGHT,lo)*b.lower
+	return true
+
+func press_sleeve(a: Dictionary):
+	var tr := Model.placement(a)
+	var scale: float = a.height/1.78
+	var slab := Model.DESK
+	# Extend the support by one edge around the rim so triangles spanning
+	# the edge cannot sink between two vertex tests.
+	var area := Rect2(Vector2(slab.position.x,slab.position.z),Vector2(slab.size.x,slab.size.z))
+	for i in points.size():
+		if fixed[i]:
+			continue
+		var p := tr*points[i]
+		var xz := Vector2(p.x,p.z)
+		var d := xz.distance_to(xz.clamp(area.position,area.end))/scale
+		var y := (slab.end.y+.0005)/scale-maxf(0,d-.065)*.45
+		points[i].y = maxf(points[i].y,y)
+
+static func solve(a: Dictionary, desk := false) -> Array:
 	var result := []
 	if a.has("fabric"):
 		for part in [0,-1,1]:
 			var panel := new()
-			panel.build(a,part)
+			panel.build(a,part,desk)
 			result.append(panel)
 	return result
 
-func build(a: Dictionary, part: int):
+func build(a: Dictionary, part: int, desk := false):
 	side = part
 	var f: Dictionary = a.fabric
 	material = MATERIALS[int(f.material)-1]
 	torso = Basis(Vector3.RIGHT,deg_to_rad(a.bend))
 	rows = 18 if side else 16
 	sides = 14 if side else 24
+	var supported := false
 	if side:
 		arm_pose = arm(a,side)
+		supported = desk and a.pose == 2 and support_arm(a)
 	for row in rows+1:
 		ring(a,f,float(row)/rows,row)
 	if side:
@@ -115,6 +181,8 @@ func build(a: Dictionary, part: int):
 	anchors = points.duplicate()
 	constrain(f)
 	relax(f)
+	if supported:
+		press_sleeve(a)
 	strain.resize(points.size())
 	for i in points.size():
 		var j := i+sides if i < rows*sides else i-sides

@@ -7,13 +7,14 @@ const book=html.split('id="data" type="application/json">')[1].split('</script>'
 const script=html.split('<script>')[1].split('</script>')[0];
 const ids=[...html.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size,ids.length);
+let clock=0;
 function boot(memory,blocked=false){
  class E{
   constructor(tag='DIV'){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.classList={toggle(){}};this.firstChild={};this.hidden=false;this.open=false;this.textContent=''}
   append(...e){this.children.push(...e)}
   replaceChildren(...e){this.children=[...e]}
-  addEventListener(){}
-  close(){this.open=false}
+  addEventListener(name,fn){this["on"+name]=fn}
+  close(){this.open=false;this.onclose?.()}
   showModal(){this.open=true}
   blur(){}
   click(){if(!this.disabled&&!this.hidden)this.onclick()}
@@ -22,10 +23,10 @@ function boot(memory,blocked=false){
  nodes.data.textContent=book;nodes.media.textContent=media;
  const doc={getElementById:i=>{assert.ok(nodes[i],i);return nodes[i]},documentElement:new E(),createElement:t=>new E(t),createTextNode:t=>t,activeElement:new E(),addEventListener:(name,f)=>doc[name]=f};
  const store={getItem:k=>{if(blocked)throw Error('disabled');return memory[k]??null},setItem:(k,v)=>{if(blocked)throw Error('disabled');memory[k]=v}};
- const context={window:{scrollTo(){},matchMedia:()=>({matches:true}),innerHeight:900},innerHeight:900,scrollY:0,document:doc,HTMLElement:E,localStorage:store};
+ const context={performance:{now:()=>clock},window:{scrollTo(){},matchMedia:()=>({matches:true}),innerHeight:900},innerHeight:900,scrollY:0,document:doc,HTMLElement:E,localStorage:store};
  doc.documentElement.scrollHeight=900;
  vm.runInNewContext(script+'\nthis.test={here,options,move:go,trail,enabled:()=>allowed};',context);
- return {...context.test,nodes,key:key=>doc.keydown({key,preventDefault(){}})}
+ return {...context.test,nodes,hidden:flag=>{doc.hidden=flag;doc.visibilitychange()},key:key=>doc.keydown({key,preventDefault(){}})}
 }
 const photos=JSON.parse(media).wide;
 for(const k of ['jump','till']){
@@ -39,6 +40,18 @@ function run(choices,target) {
  r.nodes.begin.click();const hist=[];
  while(true){
   let key=r.here().k,n=r.nodes,opts=r.options();
+  if(key==='silentwalk'){
+   clock+=10000;r.hidden(true);clock+=65000;r.hidden(false);
+   clock+=20000;n.prefs.click();clock+=5000;n.close.click();clock+=10000
+  }
+  if(key==='elapsed'){
+   assert.equal(r.here().sec,40);
+   assert.equal(n.words.children[1].children[1].textContent,'40 секунд.');
+   r=boot(mem);n=r.nodes;n.begin.click();assert.equal(r.here().sec,40);
+   n.back.click();assert.equal(r.here().k,'silentwalk');
+   clock+=2000;n.next.click();assert.equal(r.here().sec,2);
+   assert.equal(n.words.children[1].children[1].textContent,'2 секунды.');
+  }
   if(photos[key]){
    assert.equal(n.sheet.src,photos[key]);assert.equal(n.pane.className,'wide');assert.equal(n.sheet.style.top,'0')
   }else if(!n.pane.hidden){assert.ok(!n.pane.className.includes('wide'),key)}
@@ -58,6 +71,14 @@ function run(choices,target) {
   }
   assert.ok(hist.length<450)
  }
+ assert.equal(hist.includes('playvoice'),hist.includes('outside')&&hist.includes('yeseyes'));
+ assert.equal(hist.includes('saylive'),!hist.includes('outside')&&hist.includes('yeseyes'));
+ assert.equal(hist.includes('tellsky'),hist.includes('outside')&&hist.includes('sky'));
+ assert.equal(hist.includes('letfelix'),!hist.includes('outside')&&hist.includes('sky'));
+ assert.equal(hist.includes('elapsed'),hist.includes('fortylong'));
+ assert.equal(hist.includes('redlight'),hist.includes('still'));
+ assert.ok(hist.includes('palm')!==hist.includes('lampcheck'));
+ assert.ok(hist.includes('pencilcase')!==hist.includes('flipdeck'));
  if(target)assert.ok(hist.includes('cut'+target));
  const e=hist.find(k=>/^cut(drive|coat|family|phone)$/.test(k));assert.ok(e);paths.add(e);
  assert.equal(hist.includes('bath'),hist.includes('eveningida'));
@@ -79,7 +100,8 @@ run({laptop:'tram',firstframe:'trim',shift:'stay',lastsat:'grandma'},'drive');
 run({laptop:'tram',firstframe:'finish',lastsat:'grandma'},'coat');
 run({mirror:'look',spill:'lie',stairs:'repair',laptop:'book',shift:'out'},'family');
 run({mirror:'look',spill:'lie',stairs:'leave',lastsat:'grandma'},'phone');
-run({mirror:'look',spill:'lie',stairs:'leave',bookhome:'pause',lastsat:'ida'},'phone');
+run({mirror:'look',spill:'lie',stairs:'leave',halves:'pause',lastsat:'ida'},'phone');
+run({mirror:'look',spill:'lie',stairs:'leave',onthelanding:'fromsky',forty:'secondslong',lastsat:'grandma'},'phone');
 // One complete route per interactive option, including low-frequency alternatives.
 const cards=JSON.parse(book).cards,got=new Set(),q=[['start',{},{}]],requests={};
 for(let i=0;i<q.length;i++){

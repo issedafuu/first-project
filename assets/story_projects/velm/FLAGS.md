@@ -57,9 +57,9 @@
 - 23 lock → unseen · if line=coat
 - 23 lock → confess2 · if line=phone
 - 23 walkaway → message · if line=drive
-- 23 walkaway → under · if line=family
-- 23 walkaway → under · if line=coat
-- 23 walkaway → under · if line=phone
+- 23 walkaway → lastsat · if line=family
+- 23 walkaway → lastsat · if line=coat
+- 23 walkaway → lastsat · if line=phone
 - 24 parking → request · if line=drive
 - 24 parking → request · if line=family
 - 24 parking → request · if line=coat
@@ -103,8 +103,8 @@
 
 ## sat
 
-- 22 lastsat → eveningida · set sat=ida
-- 22 lastsat → grand · set sat=free
+- 24 lastsat → eveningida · set sat=ida
+- 24 lastsat → grand · set sat=free
 - 24 under → bath · if sat=ida
 - 24 under → parking · if sat=free
 - 24 ride → ding · if sat=ida
@@ -130,3 +130,12 @@
 - 01 wet → nose · set view=face
 - 06 mittenplan → handrec · if view=hand
 - 06 mittenplan → facerec · if view=face
+
+## witness
+
+- 18 onthelanding → yeseyes · set witness=voice
+- 18 onthelanding → sky · set witness=sky
+- 19 bookhome → playvoice · if witness=voice
+- 19 bookhome → tellsky · if witness=sky
+- 19 why → saylive · if witness=voice
+- 19 why → letfelix · if witness=sky

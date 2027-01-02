@@ -132,6 +132,10 @@ article{padding:1.9rem 0}#opts{margin-top:1.3rem}.pick{padding:13px;font-size:ca
 #page.withart #pane{width:min(100%,51vh)}#page.withart #opts:not(:empty){margin-top:.95rem}#page.withart .pick{padding:10px 12px}
 #reader .shell>div:last-child{white-space:nowrap}#count{margin-right:5px}
 }
+#reader.waiting #words{font-style:italic;text-align:center}
+#reader.waiting #next{white-space:normal}
+#words p,.pick,.shell,#when{overflow-wrap:anywhere}
+@media(max-width:480px){nav{flex-wrap:wrap;gap:4px}#reader.waiting #next{font-size:.92rem;padding-inline:.65rem}}
 </style></head>
 <body>
 <main id="cover">
@@ -145,7 +149,7 @@ article{padding:1.9rem 0}#opts{margin-top:1.3rem}.pick{padding:13px;font-size:ca
 <div id="frontBtns"><button id="begin" class="cta">Начать <b>→</b></button><button id="startover" hidden>Сначала</button></div>
 <noscript>Для чтения откройте файл в браузере с включённым JavaScript.</noscript>
 </section>
-<footer><span>Вельм 05 &nbsp;·&nbsp; 18+ &nbsp;·&nbsp; Ненормативная лексика</span><button id="help">Как читать</button></footer>
+<footer><span>Вельм 06 &nbsp;·&nbsp; 18+ &nbsp;·&nbsp; Ненормативная лексика</span><button id="help">Как читать</button></footer>
 </main>
 <main class="stage" id="reader" hidden>
 <header>
@@ -177,7 +181,7 @@ article{padding:1.9rem 0}#opts{margin-top:1.3rem}.pick{padding:13px;font-size:ca
 'use strict';
 const {book,cards}=JSON.parse(document.getElementById('data').textContent);
 const $=id=>document.getElementById(id);
-const slot='velm.underwater.5';
+const slot='velm.underwater.6';
 let allowed=true;
 function read(key){try{return JSON.parse(localStorage.getItem(slot+key))}catch(e){allowed=false;return null}}
 function write(key,val){try{localStorage.setItem(slot+key,JSON.stringify(val))}catch(e){allowed=false}}
@@ -187,9 +191,29 @@ function here(){return trail[trail.length-1]}
 function options(){
  const a=here();return cards[a.k][2].filter(e=>Object.entries(e.if||{}).every(([k,v])=>a.flags[k]===v))
 }
-function take(e){trail.push({k:e.to,flags:{...here().flags,...e.set},by:e.id})}
-if(Array.isArray(saved)){for(const id of saved.slice(0,500)){const e=options().find(e=>e.id===id);if(!e)break;take(e)}}
-function checkpoint(){write('.read',trail.slice(1).map(a=>a.by))}
+// The quiet walk is always skippable. Measure only visible time while reading.
+let walked=0, since=null;
+function nowMs(){return typeof performance==='undefined'?Date.now():performance.now()}
+function pauseWalk(){if(since!==null){walked+=Math.max(0,nowMs()-since);since=null}}
+function resumeWalk(){
+ if(here().k==='silentwalk'&&!document.hidden&&!$('reader').hidden&&!$('settings').open&&!$('ask').open&&since===null)since=nowMs()
+}
+function take(e,restored=null){
+ const a={k:e.to,flags:{...here().flags,...e.set},by:e.id};
+ if(e.to==='elapsed'){
+  pauseWalk();
+  a.sec=Number.isSafeInteger(restored)&&restored>=0?restored:Math.round(walked/1000);
+ }
+ trail.push(a)
+}
+if(Array.isArray(saved)){for(const step of saved.slice(0,500)){const id=typeof step==='string'?step:step?.id;const e=options().find(e=>e.id===id);if(!e)break;take(e,step?.sec)}}
+function checkpoint(){write('.read',trail.slice(1).map(a=>a.sec===undefined?a.by:{id:a.by,sec:a.sec}))}
+document.addEventListener('visibilitychange',()=>document.hidden?pauseWalk():resumeWalk());
+for(const box of [$('settings'),$('ask')])box.addEventListener('close',resumeWalk);
+function silence(sec,lines){
+ const clock=sec<1?'Меньше секунды.':sec>120?'Больше двух минут.':sec===120?'Две минуты.':sec+' '+(sec%100>=11&&sec%100<=14?'секунд':({1:'секунда',2:'секунды',3:'секунды',4:'секунды'}[sec%10]||'секунд'))+'.';
+ return [lines[0],['Мартин',clock],['Феликс',sec<4?'Я не хочу, чтобы ты сейчас молчал.':sec<32?'Так мало?':sec===40?'Серьёзно?':sec<=47?'Я в конце немного считал.': 'А чего ты меня не остановил?'],...lines.slice(3)]
+}
 function prefs(){
  document.documentElement.classList.toggle('paper',!!pref.day);
  document.documentElement.style.setProperty('--em',pref.size/100);
@@ -247,6 +271,7 @@ function picture(k){
  ink.style.animation='none';void ink.offsetWidth;ink.style.animation=''
 }
 function front(){
+ pauseWalk();
  Object.keys(players).forEach(stop);lastCard='';bed='';viewKey='';
  $('cover').hidden=false;$('reader').hidden=true;
  const played=trail.length>1, nr=cards[here().k][0];
@@ -263,7 +288,10 @@ function film(k,idx=-1){
 }
 function draw(){
  $('cover').hidden=true;$('reader').hidden=false;
- const k=here().k;picture(k);const [nr,lines]=cards[k];const choices=options();
+ const k=here().k;picture(k);const [nr,source]=cards[k];const choices=options();
+ pauseWalk(); walked=0; resumeWalk();
+ const lines=k==='elapsed'?silence(here().sec,source):source;
+ $('reader').classList.toggle('waiting',k==='silentwalk');
  $('count').textContent=nr;$('chapter').textContent=book[nr][0];$('when').textContent=book[nr][1];
  $('progress').style.width=(k==='show'?100:(Number(nr)-.5)*4)+'%';
  $('words').replaceChildren();$('opts').replaceChildren();film(k);
@@ -274,7 +302,7 @@ function draw(){
   $('words').append(p)
  }
  $('next').hidden=choices.length!==1;$('end').hidden=choices.length!==0;
- $('next').textContent=k==='empty'?'Глава 06':k==='credits'?'После титров':'Дальше';
+ $('next').textContent=k==='silentwalk'?'Феликс · «Всё»':k==='empty'?'Глава 06':k==='credits'?'После титров':'Дальше';
  $('back').disabled=trail.length<2;$('rewind').hidden=!trail.slice(0,-1).some(a=>cards[a.k][2].some(e=>e.label!=='Далее'));
  if(choices.length>1){
   choices.forEach((v,i)=>{const b=document.createElement('button');const n=document.createElement('b');n.textContent=i+1;
@@ -290,6 +318,7 @@ function next(){if(here().k!=='empty'&&options().length===1)go(0)}
 function back(){if(trail.length>1){trail.pop();draw()}}
 function rewind(){while(trail.length>1){trail.pop();if(options().length>1)break}draw()}
 function dialog(){
+ pauseWalk();
  $('saving').textContent=allowed?'Закладка сохраняется в этом браузере на этом устройстве. Для продолжения открывайте тот же файл.':'Браузер заблокировал хранение закладки. Пока вкладка открыта, навигация работает.';
  $('tocover').hidden=$('reader').hidden;$('restart').hidden=trail.length===1;
  $('settings').showModal()

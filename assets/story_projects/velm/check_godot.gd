@@ -29,7 +29,7 @@ func _initialize():
     for s in scan.states:
         if s.id in ["cutdrive","cutfamily","cutphone","cutcoat"]:
             paths[s.id]=true
-        if s.id not in ["credits","gate","show","nextweek","nextdays","laptop","doorbell","cutdrive","cutfamily","cutphone","cutcoat","landing","busbychoice","stillbook","stillway","outside","ding","ceiling","request"]:
+        if s.id not in ["silentwalk","elapsed","playvoice","tellsky","letfelix","saylive","twokitchens","splice","credits","gate","show","nextweek","nextdays","laptop","doorbell","cutdrive","cutfamily","cutphone","cutcoat","landing","busbychoice","stillbook","stillway","outside","ding","ceiling","request"]:
             continue
         var state=scan.replay(scan.index[scan.state_key(s.id,s.flags)])
         var session=Story.new(data)

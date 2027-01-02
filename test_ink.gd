@@ -429,6 +429,7 @@ func run():
 	stage.set_key(0)
 	stage.toggle_relief(true)
 	stage.set_fabric(2)
+	stage.set_garment(2)
 	stage.sliders.ease.value = 3.25
 	stage.set_fabric(1)
 	stage.display_mode(4)
@@ -462,6 +463,8 @@ func run():
 	assert(not Brief.Ink.valid_job(panel.book.data,removed))
 	assert(panel.current_job().prompt.contains("Поплин") and panel.current_job().prompt.contains("3.25 см"))
 	assert(Brief.new(root_dir).data.stages.start.actors[0].fabric.material == 1)
+	assert(Brief.new(root_dir).data.stages.start.actors[0].fabric.garment == 2)
+	assert(panel.current_job().prompt.contains("Спущенный капюшон"))
 	assert(panel.current_job().files[2].reference_role == "ink_light")
 	assert(panel.current_job().prompt.contains(Brief.Ink.light_note(panel.current_job().files[2].name)))
 	panel.submit(temp+"/3.png")

@@ -32,6 +32,7 @@ var worker := Thread.new()
 const Volume = preload("res://editor/volume.gd")
 var relief := CheckBox.new()
 var fabrics := OptionButton.new()
+var garments := OptionButton.new()
 var volume_mode := OptionButton.new()
 var light_phase := HSlider.new()
 var phase_box := VBoxContainer.new()
@@ -117,11 +118,13 @@ func _init(parent):
 	var fabric = page(tabs,"Ткань")
 	options(fabric,fabrics,Model.FABRICS)
 	fabrics.item_selected.connect(set_fabric)
+	options(fabric,garments,Model.GARMENTS)
+	garments.item_selected.connect(set_garment)
 	for key in Model.CUT:
 		control(fabric,key,Model.CUT[key])
 	panel.host.action(fabric,"Показать натяжение",display_mode.bind(4))
 	panel.host.action(fabric,"Вернуться к свету",display_mode.bind(1))
-	var fabric_hint: Label = panel.host.label_at(fabric,"Синий — сжатие, красный — растяжение вдоль кроя. Серый — вне сетки. Наведите мышь для замера. Расчёт для верха с длинными рукавами.")
+	var fabric_hint: Label = panel.host.label_at(fabric,"Синий — сжатие, красный — растяжение вдоль кроя. Серый — вне сетки. Наведите мышь для замера. Крой на схеме уточняйте по гардеробу.")
 	fabric_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var camera = page(tabs,"Камера")
 	for key in FRAMING_KEYS:
@@ -260,6 +263,8 @@ func sync():
 	poses.select(current.pose)
 	sliders.stride.editable = current.pose != 2
 	fabrics.select(current.get("fabric",{}).get("material",0))
+	garments.disabled = not current.has("fabric")
+	garments.select(current.get("fabric",{}).get("garment",0))
 	for key in sliders:
 		if key in PRIMARY_LIGHT or key in Model.LIGHT:
 			continue
@@ -302,6 +307,16 @@ func toggle_relief(enabled: bool):
 		state.erase("relief")
 	relief.set_pressed_no_signal(enabled)
 	display_mode(1)
+
+func set_garment(i: int):
+	var actor: Dictionary = state.actors[selected]
+	if not actor.has("fabric"):
+		return
+	if i:
+		actor.fabric.garment = i
+	else:
+		actor.fabric.erase("garment")
+	sync()
 
 func set_fabric(i: int):
 	var actor: Dictionary = state.actors[selected]

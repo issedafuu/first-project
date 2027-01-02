@@ -2,6 +2,7 @@ extends RefCounted
 
 # A static equilibrium study in actor-local metres. Rings run from shoulder
 # to hem/cuff. The three panels share a pose, never a camera or a clock.
+const BODY_ROWS := 16
 const Model = preload("res://editor/blocking.gd")
 # Stretch, shear, bend, effective weight, thickness (m).
 const MATERIALS := [
@@ -19,6 +20,8 @@ static func note(f: Dictionary) -> String:
 	var breeze := "Без ветра."
 	if absf(f.wind) > .01:
 		breeze = "Ветер к %s плечу персонажа." % ("левому" if f.wind > 0 else "правому")
+	if f.has("garment"):
+		breeze += " Деталь кроя на схеме · "+Model.GARMENTS[int(f.garment)]+"."
 	return "Ткань на схеме · %s Свобода %.2f см, напуск у манжеты %.1f см. %s Уточняй только видимые вещи из гардероба, сохрани крой и длину рукава." % [NOTES[int(f.material)-1],f.ease,f.length,breeze]
 
 # The designer's angles remain in the file. If crossed forearms actually
@@ -64,7 +67,10 @@ static func chain(a: Dictionary, side: int) -> Dictionary:
 	if a.has("fabric") and a.pose!=4:
 		var close := 1-smoothstep(12,65,absf(a[prefix+"s"]))
 		var fold := smoothstep(75,145,a[prefix+"e"])
-		arm_angle = lerpf(arm_angle,maxf(arm_angle,14+fold*22),close)
+		var flare := 0.
+		if a.fabric.get("garment",0)>=3:
+			flare = 11.+float(a.fabric.ease)*1.3+smoothstep(15.,50.,a.bend)*19.
+		arm_angle = lerpf(arm_angle,maxf(arm_angle,14+fold*22+flare*(1.-fold)),close)
 	var upper := trunk*Basis(Vector3.BACK,side*deg_to_rad(arm_angle))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"s"]))
 	var lower := upper*Basis(Vector3.UP,-side*deg_to_rad(81 if a.pose == 4 else 9))*Basis(Vector3.RIGHT,-deg_to_rad(a[prefix+"e"]))
 	var elbow := shoulder-upper.y*.302
@@ -161,6 +167,10 @@ static func solve(a: Dictionary, desk := false) -> Array:
 			panel.build(a,part,desk)
 			result.append(panel)
 		result[0].fit_layers(a,result[1].arm_pose,result[2].arm_pose)
+		if a.fabric.has("garment"):
+			var extra := new()
+			extra.cut_panel(a,result[0])
+			result.append(extra)
 		result[0].measure_strain(a.fabric)
 	return result
 
@@ -169,7 +179,7 @@ func build(a: Dictionary, part: int, desk := false):
 	var f: Dictionary = a.fabric
 	material = MATERIALS[int(f.material)-1]
 	torso = Basis(Vector3.RIGHT,deg_to_rad(a.bend))
-	rows = 18 if side else 16
+	rows = 18 if side else BODY_ROWS
 	sides = 14 if side else 24
 	var supported := false
 	if side:
@@ -251,7 +261,7 @@ func ring(a: Dictionary, f: Dictionary, t: float, row: int):
 		fixed.append(int(row == 0 or (side and row == rows)))
 
 func rest_length(f: Dictionary) -> float:
-	return (.562+float(f.length)*.01)/rows if side else .693/rows
+	return (.562+float(f.length)*.01)/rows if side else .693/BODY_ROWS
 
 func link(i: int, j: int, length: float, strength: float):
 	links.append(i)
@@ -478,3 +488,136 @@ func fit_layers(a: Dictionary, left: Dictionary, right: Dictionary):
 			var cap := along+sqrt(maxf(0,span*span-delta.length_squared()+along*along))
 			if cap<points[i].distance_to(centre):
 				points[i] = centre+radial*maxf(shell[i],cap)
+
+
+# Tailor a second surface to the already settled upper layer. The fold at
+# the neck follows the back and shoulder columns, never the head or camera.
+func cut_panel(a: Dictionary, body):
+	var cut := int(a.fabric.garment)
+	piece = ["","collar","hood","coat","skirt"][cut]
+	material = body.material
+	torso = body.torso
+	open_seam = cut!=4
+	var collar := cut==1
+	var hood := cut==2
+	if collar or hood:
+		rows = 6 if collar else 9
+		sides = 21 if collar else 7
+		for row in rows+1:
+			var u := float(row)/rows
+			for j in sides:
+				var col: int = (j+(8 if collar else 15))%body.sides
+				var x := 2.*j/(sides-1)-1
+				var fullness := 1.-x*x
+				var drop := (.82+1.22*pow(absf(x),12)) if collar else 1.65+5.0*fullness
+				if collar:
+					# Keep the raised shoulder clear as the arm swings forward.
+					var shoulder: float = a.ls if body.outward[col].x>0 else a.rs
+					drop *= 1.-(.21+.21*smoothstep(3.,6.,a.fabric.ease))*smoothstep(50,90,shoulder)
+				var t := u*drop
+				var index: int = floori(t)*int(body.sides)+col
+				var base: Vector3 = body.points[index].lerp(body.points[index+body.sides],t-floorf(t))
+				var n: Vector3 = body.outward[col]
+				var lift := .021 if collar else .022+.041*fullness
+				var gap := .014+float(material[4])*.6+.14*maxf(0,a.fabric.ease*.01-.025)
+				var fold := lift*sin(PI*u)+gap*smoothstep(0,.35,u)
+				var p := base+n*fold+torso.y*(.022*sin(PI*u)+(.009*u*u if collar else 0.))
+				var slack := (1.-float(material[2]))*u*u
+				var drift: Vector3 = Vector3.RIGHT*a.fabric.wind*.01*slack-Vector3.UP*.009*slack
+				if collar:
+					# Wind slides the folded edge along the support, with no
+					# inward component through the shirt at the shoulder.
+					drift -= n*n.dot(drift)
+				# Keep a layer of air over the shoulder in steep forward bends.
+				drift += n*((.005 if collar else .011)*smoothstep(15.,50.,a.bend)*u)
+				add_vertex(p,drift,row==0)
+	else:
+		hem(a,body,cut==3)
+	strain.resize(points.size())
+	for i in points.size():
+		var j := i+sides if i<rows*sides else i-sides
+		strain[i] = points[i].distance_to(points[j])/maxf(.0001,anchors[i].distance_to(anchors[j]))-1.
+
+func add_vertex(p: Vector3, offset: Vector3, pin: bool):
+	fixed.append(int(pin))
+	anchors.append(p)
+	points.append(p if pin else p+offset)
+
+# Hang from the waist, expanding the pattern around the stride. Seated
+# sections turn over the knees and fall short of the chair seat.
+func hem(a: Dictionary, body, coat: bool):
+	rows = 16
+	var n := int(body.sides)
+	sides = n+1 if coat else n
+	var hip := Model.hip(a)
+	var seated: bool = a.pose==2
+	var stride := sin(deg_to_rad(a.stride))
+	var thick := float(material[4])
+	var soft := 1.-float(material[2])
+	var ease: float = .006*a.fabric.ease
+	# Continue the existing regular grid at the belt. The two fronts share
+	# one anchor at the waist, then diverge. No invisible bridge in the slit.
+	body.rows = 9 if seated else 10
+	# Prevent the leaning belt itself from starting inside the thighs.
+	# Follow the lap up the front panel before attaching the hem.
+	if seated:
+		for i in range(n,(body.rows+1)*n):
+			var q: Vector3 = body.points[i]-hip
+			var lap: float = .111+.006*(body.rows-i/n)
+			if q.z>0 and q.y<lap:
+				q.y = lap
+				# Lifting a vertex alone would put it behind the front of a
+				# tilted rib cage. Find the forward exit in the new plane.
+				var direction := torso.transposed()*Vector3.BACK
+				var origin := torso.transposed()*Vector3(q.x,q.y,0)
+				var chest := shell_distance(origin-Vector3.UP*.373,direction,Vector3(.228,.225,.143))
+				var waist := shell_distance(origin-Vector3.UP*.19,direction,Vector3(.16,.229,.114))
+				q.z = maxf(q.z,maxf(chest,waist))
+				body.points[i] = hip+q
+	for buffer in [body.points,body.anchors,body.fixed,body.outward]:
+		buffer.resize((body.rows+1)*n)
+	for row in rows+1:
+		var t := float(row)/rows
+		var flare := smoothstep(0,1,t)
+		var gap := .43*smoothstep(.15,1,t) if coat else 0.
+		var hem_height := -.10 if seated else -.425+(.095*smoothstep(.15,1,t) if coat else 0.)
+		var y := lerpf(.17,hem_height,t)
+		var release := smoothstep(.08 if seated else 0.,.42 if seated else .36,t)
+		for j in sides:
+			var start: Vector3 = body.points[body.rows*n+(j+n/4)%n]
+			var angle := PI*.5+gap+(TAU-2*gap)*j/n
+			var x := cos(angle)
+			var z := sin(angle)
+			var pleat := sin(angle*(6 if coat else 8)+t)*(.007+.011*soft)*flare
+			var w := .207+ease+thick+.043*flare+pleat
+			var d := .149+ease+thick+.052*flare+pleat
+			var centre := 0.
+			if seated:
+				centre = .191
+				d += .204
+				x = signf(x)*pow(absf(x),.55)
+				z = signf(z)*pow(absf(z),.55)
+			else:
+				d += absf(stride)*maxf(0,-y)*1.3
+			var target := hip+Vector3(w*x,y,centre+d*z)
+			if seated:
+				# At the sides of the lap avoid dragging the side seam across
+				# the adjacent front fold while it is still under the belt.
+				var side_weight := smoothstep(.60,.97,absf(x))*smoothstep(8.,40.,a.bend)
+				target.z = lerpf(target.z,start.z,side_weight)
+				target.x = lerpf(target.x,start.x+signf(x)*.015,side_weight*(1.-flare))
+			var p := start.lerp(target,release)
+			var lap := smoothstep(.34,.48,t) if seated else 1.
+			p.y = lerpf(start.y,hip.y+hem_height,t*lerpf(.23,1.,lap))
+			if seated and row:
+				# The belt tilts with the torso. Stop successive folds from
+				# doubling back under a compressed front panel.
+				var advance := maxf(0,p.z-start.z)
+				var slope := clampf(tan(deg_to_rad(a.bend)),0,.55)*smoothstep(.15,.80,absf(x))*smoothstep(10.,22.,a.bend)
+				var limit := maxf(hip.y-.05,start.y-slope*advance-.004*row)
+				p.y = minf(p.y,lerpf(limit,p.y,smoothstep(.22,.62,t)))
+				p.y = minf(p.y,points[points.size()-sides].y-.002)
+				if row<=6 and absf(p.x)<.23 and p.z>0:
+					p.y = maxf(p.y,hip.y+.108-.002*row)
+			var swing: float = a.fabric.wind*soft*.043*t*t
+			add_vertex(p,Vector3(swing,-.012*soft*flare,0),row==0)

@@ -350,10 +350,17 @@ func clothing(panel: Drape, col: Color):
 		for i in view.size():
 			var before := i-1 if i%panel.sides else i+panel.sides-1
 			var after := i+1 if (i+1)%panel.sides else i+1-panel.sides
+			if panel.open_seam:
+				if i%panel.sides==0:
+					before = i
+				if (i+1)%panel.sides==0:
+					after = i
 			var up := i-panel.sides if i >= panel.sides else i
 			var down := i+panel.sides if i < panel.rows*panel.sides else i
 			normals[i] = (view[after]-view[before]).cross(view[down]-view[up]).normalized()
 	for i in panel.rows*panel.sides:
+		if panel.open_seam and (i+1)%panel.sides==0:
+			continue
 		var j := i+1 if (i+1)%panel.sides else i+1-panel.sides
 		var k := i+panel.sides
 		var l := j+panel.sides

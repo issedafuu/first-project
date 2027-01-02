@@ -111,6 +111,7 @@ const FACE = {
 }
 
 const FABRICS := ["Без ткани","Поплин","Трикотаж","Плотное сукно"]
+const GARMENTS := ["Верх с рукавами","Отложной воротник","Спущенный капюшон","Полы пальто","Юбка"]
 const CUT := {
 	"ease":["Свобода, см",0,6,.25,2.5],
 	"length":["Напуск у манжеты, см",0,9,.5,4],
@@ -122,7 +123,11 @@ static func fabric_settings(material: int) -> Dictionary:
 	return f
 
 static func valid_fabric(f) -> bool:
-	return fields(f,CUT) and f.size() == CUT.size()+1 and option(f.get("material"),FABRICS.size()) and f.material > 0
+	if not fields(f,CUT) or not option(f.get("material"),FABRICS.size()) or f.material == 0:
+		return false
+	if f.has("garment"):
+		return f.size()==CUT.size()+2 and option(f.garment,GARMENTS.size()) and f.garment>0
+	return f.size()==CUT.size()+1
 
 static func face_value(a: Dictionary, key: String) -> float:
 	return float(a.get("face",{}).get(key,FACE[key][4]))
